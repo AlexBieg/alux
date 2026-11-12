@@ -277,6 +277,23 @@ func (p *Poller) Files(ctx context.Context, repo string, number int) ([]string, 
 	return out, nil
 }
 
+// Patches is the PR's head and the hash of its patches, as Patches computes it.
+func (p *Poller) Patches(ctx context.Context, repo string, number int) (Fingerprint, error) {
+	owner, name, err := p.resolve(repo, number)
+	if err != nil {
+		return Fingerprint{}, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
+	defer cancel()
+	d, err := FetchDiff(ctx, p.rest, owner, name, number)
+	if err != nil {
+		return Fingerprint{}, err
+	}
+	return Fingerprint{Head: d.HeadSHA, Patches: Patches(d)}, nil
+}
+
+type Fingerprint struct{ Head, Patches string }
+
 func (p *Poller) sawTitle(number int, title string) {
 	if p.OnTitle != nil && title != "" {
 		p.OnTitle(number, title)

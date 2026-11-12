@@ -28,6 +28,11 @@ type fakeSource struct {
 	labelled []string
 	merge    prs.MergeCheck
 	mergeErr error
+	patches  prs.Fingerprint
+}
+
+func (f *fakeSource) Patches(context.Context, string, int) (prs.Fingerprint, error) {
+	return f.patches, nil
 }
 
 func (f *fakeSource) MergeReady(_ context.Context, repo string, number int) (prs.MergeCheck, error) {
@@ -354,6 +359,38 @@ func TestChooseReviewersFlagsARereviewOnlyWhenTheStoredHeadDiffers(t *testing.T)
 			}
 			if in["rereview"] != c.want || in["prior_head"] != wantHead || in["prior"] != wantPrior {
 				t.Errorf("rereview=%v prior_head=%q prior=%q, want %v %q %q", in["rereview"], in["prior_head"], in["prior"], c.want, wantHead, wantPrior)
+			}
+		})
+	}
+}
+
+func TestChooseReviewersMovesTheStoredReviewToANewHeadOnlyWhenItsPatchesMatch(t *testing.T) {
+	withReviewSkill(t, reviewPersonas)
+	oldLoad, oldSave := loadReview, saveReview
+	t.Cleanup(func() { loadReview, saveReview = oldLoad, oldSave })
+	loadReview = func(string, int) (reviewstore.Review, bool, error) {
+		return reviewstore.Review{Head: "old", Patches: "p1"}, true, nil
+	}
+	for _, c := range []struct {
+		name, patches string
+		repin         bool
+	}{
+		{"same patches", "p1", true},
+		{"patches changed", "p2", false},
+		{"patches unprovable", "", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var saved []reviewstore.Review
+			saveReview = func(r reviewstore.Review) error { saved = append(saved, r); return nil }
+			msg := chooseReviewers(&fakeSource{patches: prs.Fingerprint{Head: "new", Patches: c.patches}}, "acme/web", 2, "new")
+			if c.repin {
+				if msg.repinned == nil || msg.repinned.Head != "new" || len(saved) != 1 || saved[0].Head != "new" || msg.inputs != nil {
+					t.Fatalf("got %+v, saved %+v; want the review moved to new and no skill inputs", msg, saved)
+				}
+				return
+			}
+			if msg.repinned != nil || len(saved) != 0 || msg.inputs["rereview"] != true {
+				t.Fatalf("got %+v, saved %+v; want a re-review", msg, saved)
 			}
 		})
 	}

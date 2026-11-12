@@ -25,6 +25,7 @@ import (
 type PRSource interface {
 	Detail(ctx context.Context, repo string, number int) (string, error)
 	Files(ctx context.Context, repo string, number int) ([]string, error)
+	Patches(ctx context.Context, repo string, number int) (prs.Fingerprint, error)
 	ReviewApp(ctx context.Context, repo string, number int) (prs.ReviewApp, error)
 	AddLabel(ctx context.Context, repo string, number int, label string) error
 	MergeReady(ctx context.Context, repo string, number int) (prs.MergeCheck, error)
@@ -99,7 +100,10 @@ type prSyncedMsg struct{}
 type reviewMsg struct {
 	pr     string
 	inputs map[string]any
-	err    error
+	// repinned is the stored review moved to a head whose patches match it, in place of a new review.
+	repinned *reviewstore.Review
+	from     string
+	err      error
 }
 
 var pickerColor = toolColor[agent.KindWeb]
@@ -453,7 +457,8 @@ func (m *Model) onLabelled(msg labelledMsg) tea.Cmd {
 	return m.Notify(fmt.Sprintf("added %s to #%d; press e again once its review app is deployed", msg.label, msg.number))
 }
 
-// chooseReviewers flags a re-review when the stored review is of another head.
+// chooseReviewers flags a re-review when the stored review is of another head, or moves the stored review
+// onto the current head when its patches are byte identical, as after a clean rebase.
 func chooseReviewers(src PRSource, repo string, number int, head string) reviewMsg {
 	pr := fmt.Sprintf("%s#%d", repo, number)
 	dir, err := skills.Dir()
@@ -466,13 +471,28 @@ func chooseReviewers(src PRSource, repo string, number int, head string) reviewM
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
+	stored, ok, _ := loadReview(repo, number)
+	if ok && stored.Patches != "" && stored.Head != head {
+		fp, err := src.Patches(ctx, repo, number)
+		if err != nil {
+			return reviewMsg{pr: pr, err: err}
+		}
+		if fp.Patches == stored.Patches && fp.Head != "" && fp.Head != stored.Head {
+			from := stored.Head
+			stored.Head = fp.Head
+			if err := saveReview(stored); err != nil {
+				return reviewMsg{pr: pr, err: err}
+			}
+			return reviewMsg{pr: pr, repinned: &stored, from: from}
+		}
+	}
 	files, err := src.Files(ctx, repo, number)
 	if err != nil {
 		return reviewMsg{pr: pr, err: err}
 	}
 	inputs := corpus.Select(files).Inputs(pr)
 	inputs["rereview"], inputs["prior_head"], inputs["prior"] = false, "", ""
-	if stored, ok, _ := loadReview(repo, number); ok && stored.Head != "" && stored.Head != head {
+	if ok && stored.Head != "" && stored.Head != head {
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return reviewMsg{pr: pr, err: err}
@@ -489,6 +509,11 @@ func chooseReviewers(src PRSource, repo string, number int, head string) reviewM
 func (m *Model) onReview(msg reviewMsg) tea.Cmd {
 	if msg.err != nil {
 		return m.Notify(fmt.Sprintf("review %s: %v", msg.pr, msg.err))
+	}
+	if r := msg.repinned; r != nil {
+		m.onReviewLoaded(*r)
+		return m.Notify(fmt.Sprintf("%s: its patches are unchanged since the review at %s, so that review now stands for %s; no new review",
+			msg.pr, shortSHA(msg.from), shortSHA(r.Head)))
 	}
 	m.follow = true
 	m.session.RunSkill(reviewers.Skill, msg.inputs)

@@ -119,7 +119,7 @@ func (p *Poller) LoadReview(ctx context.Context, repo string, number int, r revi
 	for _, f := range d.Files {
 		patches[f.Path] = f.Patch
 	}
-	r.Repo, r.Number, r.Head, r.Loaded = owner+"/"+name, number, d.HeadSHA, p.now()
+	r.Repo, r.Number, r.Head, r.Patches, r.Loaded = owner+"/"+name, number, d.HeadSHA, Patches(d), p.now()
 	home := p.home
 	if home == "" {
 		if home, err = os.UserHomeDir(); err != nil {

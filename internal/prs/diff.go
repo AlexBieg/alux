@@ -3,6 +3,8 @@ package prs
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -110,6 +112,22 @@ func FetchDiff(ctx context.Context, rest REST, owner, name string, number int) (
 		}
 	}
 	return d, nil
+}
+
+// Patches hashes every file's path, status and patch, hunk headers included so findings' line numbers still hold
+// when it matches; it is "" when GitHub left a file out or sent no patch for a changed one, since then nothing proves a match.
+func Patches(d Diff) string {
+	if d.ChangedFiles > len(d.Files) {
+		return ""
+	}
+	h := sha256.New()
+	for _, f := range d.Files {
+		if f.Patch == "" && f.Additions+f.Deletions > 0 {
+			return ""
+		}
+		fmt.Fprintf(h, "%s\x00%s\x00%s\x00%d\x00%s\x00", f.Path, f.Previous, f.Status, len(f.Patch), f.Patch)
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // Statuses of FetchSince: GitHub's compare statuses, Gone for a commit GitHub no longer has, and TooLarge past its file cap.

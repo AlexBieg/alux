@@ -207,3 +207,23 @@ func TestDiffSinceOtherFailuresAreErrorsNotAWholeDiffHint(t *testing.T) {
 		t.Error("a since that is not a commit SHA was sent to GitHub")
 	}
 }
+
+func TestPatchesMatchOnlyByteIdenticalPatchesItCanSeeWhole(t *testing.T) {
+	file := DiffFile{Path: "a.go", Status: "modified", Additions: 1, Patch: "@@ -1,1 +1,2 @@\n x\n+y"}
+	moved := file
+	moved.Patch = "@@ -5,1 +5,2 @@\n x\n+y"
+	binary := DiffFile{Path: "b.png", Status: "modified", Additions: 1}
+	base := Patches(Diff{ChangedFiles: 1, Files: []DiffFile{file}})
+	if base == "" || base != Patches(Diff{HeadSHA: "other", ChangedFiles: 1, Files: []DiffFile{file}}) {
+		t.Fatalf("the same patches at another head hashed differently or not at all: %q", base)
+	}
+	for name, d := range map[string]Diff{
+		"hunk moved":      {ChangedFiles: 1, Files: []DiffFile{moved}},
+		"files cut short": {ChangedFiles: 2, Files: []DiffFile{file}},
+		"binary change":   {ChangedFiles: 2, Files: []DiffFile{file, binary}},
+	} {
+		if got := Patches(d); got == base || (name != "hunk moved" && got != "") {
+			t.Errorf("%s: hash %q, want a different one, and none when unprovable", name, got)
+		}
+	}
+}

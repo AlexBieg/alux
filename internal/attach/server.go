@@ -355,7 +355,7 @@ var slow = map[string]bool{
 	opRecap: true, opChatSend: true,
 	opLandList: true, opLandWorkspaces: true, opLandStat: true, opLandDiff: true,
 	opLandPush: true, opLandRebase: true, opLandSweep: true,
-	opPRDetail: true, opPRFiles: true, opPRReviewApp: true, opPRAddLabel: true,
+	opPRDetail: true, opPRFiles: true, opPRPatches: true, opPRReviewApp: true, opPRAddLabel: true,
 	opPRMergeReady: true, opPRAddMergeLabel: true, opPRSync: true,
 	opName: true,
 }
@@ -466,7 +466,7 @@ func (srv *Server) do(op string, a args) (any, error) {
 		return chatReply{Reply: reply, Model: chat.Model()}, nil
 	case opLandList, opLandWorkspaces, opLandStat, opLandDiff, opLandPush, opLandRebase, opLandSweep, opLandCandidates:
 		return srv.land(op, a)
-	case opPRDetail, opPRFiles, opPRReviewApp, opPRAddLabel, opPRMergeReady, opPRAddMergeLabel, opPRSync:
+	case opPRDetail, opPRFiles, opPRPatches, opPRReviewApp, opPRAddLabel, opPRMergeReady, opPRAddMergeLabel, opPRSync:
 		return srv.prs(op, a)
 	case opName:
 		if srv.Name == nil {
@@ -492,6 +492,8 @@ func (srv *Server) prs(op string, a args) (any, error) {
 		return p.Detail(ctx, a.Repo, a.Number)
 	case opPRFiles:
 		return p.Files(ctx, a.Repo, a.Number)
+	case opPRPatches:
+		return p.Patches(ctx, a.Repo, a.Number)
 	case opPRReviewApp:
 		return p.ReviewApp(ctx, a.Repo, a.Number)
 	case opPRAddLabel:

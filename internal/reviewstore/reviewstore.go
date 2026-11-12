@@ -55,9 +55,11 @@ type Message struct {
 }
 
 type Review struct {
-	Repo     string    `json:"repo"`
-	Number   int       `json:"number"`
-	Head     string    `json:"head"`
+	Repo   string `json:"repo"`
+	Number int    `json:"number"`
+	Head   string `json:"head"`
+	// Patches is the hash of the PR's patches at Head; a later head with the same hash needs no new review.
+	Patches  string    `json:"patches,omitempty"`
 	Verdict  string    `json:"verdict"`
 	Summary  string    `json:"summary"`
 	Findings []Finding `json:"findings"`

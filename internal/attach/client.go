@@ -419,6 +419,12 @@ func (p poller) Files(ctx context.Context, repo string, number int) ([]string, e
 	return out, err
 }
 
+func (p poller) Patches(ctx context.Context, repo string, number int) (prs.Fingerprint, error) {
+	var out prs.Fingerprint
+	err := p.c.call(ctx, opPRPatches, args{Repo: repo, Number: number}, &out)
+	return out, err
+}
+
 func (p poller) ReviewApp(ctx context.Context, repo string, number int) (prs.ReviewApp, error) {
 	var out prs.ReviewApp
 	err := p.c.call(ctx, opPRReviewApp, args{Repo: repo, Number: number}, &out)

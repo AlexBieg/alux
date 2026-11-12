@@ -50,6 +50,7 @@ const (
 
 	opPRDetail        = "prDetail"
 	opPRFiles         = "prFiles"
+	opPRPatches       = "prPatches"
 	opPRReviewApp     = "prReviewApp"
 	opPRAddLabel      = "prAddLabel"
 	opPRMergeReady    = "prMergeReady"
@@ -69,7 +70,7 @@ const errViewing = "this pane is viewing; another pane drives the session"
 var viewerOK = map[string]bool{
 	opLiveProcs: true, opFileDiff: true,
 	opLandList: true, opLandWorkspaces: true, opLandStat: true, opLandDiff: true, opLandCandidates: true,
-	opPRDetail: true, opPRFiles: true, opPRReviewApp: true, opPRMergeReady: true, opPRSync: true,
+	opPRDetail: true, opPRFiles: true, opPRPatches: true, opPRReviewApp: true, opPRMergeReady: true, opPRSync: true,
 	opName: true, opTake: true,
 }
 
