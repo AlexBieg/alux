@@ -140,6 +140,27 @@ func TestAPausedTurnIsResentAsIsAndCarriesOn(t *testing.T) {
 	}
 }
 
+func TestAPausedServerToolCallLeftUnresumedIsDroppedFromHistory(t *testing.T) {
+	paused := anthropic.MessageParam{
+		Role: anthropic.MessageParamRoleAssistant,
+		Content: []anthropic.ContentBlockParamUnion{
+			anthropic.NewTextBlock("Searching."),
+			{OfServerToolUse: &anthropic.ServerToolUseBlockParam{ID: "srvtoolu_1", Name: "tool_search_tool_regex", Input: map[string]any{}}},
+		},
+	}
+
+	got := result(append(user("hi"), paused), StepLimit, nil, Usage{}).History
+
+	for _, b := range got[len(got)-1].Content {
+		if b.OfServerToolUse != nil {
+			t.Fatalf("history keeps a server_tool_use with no result: %+v", got[len(got)-1])
+		}
+	}
+	if text := got[len(got)-1].Content[0].GetText(); text == nil || *text != "Searching." {
+		t.Errorf("the reply's text should survive, got %+v", got[len(got)-1])
+	}
+}
+
 // A reply cut off at max_tokens partway through a tool call must not leave that call in history:
 // it has no result, so every request after it would be rejected until the conversation is cleared.
 func TestAToolCallCutOffAtMaxTokensDoesNotPoisonHistory(t *testing.T) {

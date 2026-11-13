@@ -398,12 +398,42 @@ type Result struct {
 // cannot drift apart as the exits multiply.
 func result(messages []anthropic.MessageParam, stop string, replies []string, usage Usage) Result {
 	return Result{
-		History:    messages,
+		History:    settled(messages),
 		StopReason: stop,
 		Text:       joined(replies),
 		Final:      last(replies),
 		Usage:      usage,
 	}
+}
+
+// settled is messages with any server tool call the last reply left unanswered removed. A paused
+// turn that exits before it is resumed would otherwise fail every later request with a 400.
+func settled(messages []anthropic.MessageParam) []anthropic.MessageParam {
+	n := len(messages)
+	if n == 0 || messages[n-1].Role != anthropic.MessageParamRoleAssistant {
+		return messages
+	}
+	answered := map[string]bool{}
+	for _, b := range messages[n-1].Content {
+		if id := b.GetToolUseID(); id != nil {
+			answered[*id] = true
+		}
+	}
+	var kept []anthropic.ContentBlockParamUnion
+	for _, b := range messages[n-1].Content {
+		if b.OfServerToolUse != nil && !answered[b.OfServerToolUse.ID] {
+			continue
+		}
+		kept = append(kept, b)
+	}
+	if len(kept) == len(messages[n-1].Content) {
+		return messages
+	}
+	if !slices.ContainsFunc(kept, func(b anthropic.ContentBlockParamUnion) bool { return b.OfText != nil }) {
+		kept = []anthropic.ContentBlockParamUnion{anthropic.NewTextBlock("[My tool search was interrupted and never finished.]")}
+	}
+	out := append([]anthropic.MessageParam(nil), messages[:n-1]...)
+	return append(out, anthropic.MessageParam{Role: anthropic.MessageParamRoleAssistant, Content: kept})
 }
 
 func ok(id, content string) anthropic.ContentBlockParamUnion {
