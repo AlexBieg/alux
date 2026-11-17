@@ -57,6 +57,8 @@ type Info struct {
 	Detached bool `json:"detached,omitempty"`
 	// Tasks is the subagents and background commands still running for the session.
 	Tasks int `json:"tasks,omitempty"`
+	// Dumps is a served session that writes its goroutines to its log on SIGUSR1, which would kill one that does not.
+	Dumps bool `json:"dumps,omitempty"`
 }
 
 // Registry is this session's view of every running alux.
@@ -136,6 +138,7 @@ type Patch struct {
 	Log          *string
 	Detached     *bool
 	Tasks        *int
+	Dumps        *bool
 }
 
 // Publish updates this session's entry. Written to a temporary file and renamed, so a reader
@@ -201,6 +204,9 @@ func (r *Registry) Publish(patch Patch) {
 	}
 	if patch.Tasks != nil {
 		r.own.Tasks = *patch.Tasks
+	}
+	if patch.Dumps != nil {
+		r.own.Dumps = *patch.Dumps
 	}
 	r.own.UpdatedAt = time.Now().UnixMilli()
 	own := r.own

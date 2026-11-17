@@ -184,6 +184,28 @@ type frame struct {
 	Guardian *guardianResult     `json:"guardian,omitempty"`
 }
 
+func (f frame) kind() string {
+	switch {
+	case f.Viewing != nil:
+		return "viewing"
+	case f.Hello != nil:
+		return "hello"
+	case f.Notice != "":
+		return "notice"
+	case f.PRs != nil:
+		return "prs"
+	case f.Review != nil:
+		return "review"
+	case f.Guardian != nil:
+		return "guardian"
+	case f.Snap != nil:
+		return "snapshot"
+	case f.Reply != 0:
+		return "reply"
+	}
+	return "unknown"
+}
+
 type chatReply struct {
 	Reply string `json:"reply"`
 	Model string `json:"model"`

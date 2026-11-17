@@ -733,7 +733,7 @@ func run() error {
 
 	switch {
 	case *serve:
-		err = serveSession(s, server.Load(), run)
+		err = serveSession(s, server.Load(), reg, run)
 	default:
 		_, err = program.Run()
 		// A terminal may keep a quit program's last status on the pane until it is cleared.

@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
+	"strings"
 	"sync"
 	"time"
 
@@ -26,6 +28,9 @@ const callTimeout = 5 * time.Second
 // ErrDetached is what every call returns once the server has gone.
 var ErrDetached = errors.New("detached from the session")
 
+// ErrNoSnapshot is Dial giving up on a session that accepted but sent no snapshot in time.
+var ErrNoSnapshot = errors.New("the session sent no snapshot")
+
 // Client is a TUI's end of an attached session. Snapshot reads a local mirror the server keeps current.
 type Client struct {
 	c  net.Conn
@@ -43,6 +48,8 @@ type Client struct {
 	// pane is what the pane last reported, which a viewer holds back until it takes the session.
 	pane  *Pane
 	hello Hello
+	// before is the kinds of frame that arrived ahead of the first snapshot.
+	before []string
 }
 
 // Events are what the session tells the attached TUI unasked; any may be nil. Each is called from
@@ -75,8 +82,14 @@ func Dial(path string, ev Events) (*Client, error) {
 	case <-c.done:
 		return nil, ErrDetached
 	case <-time.After(callTimeout):
+		c.mu.Lock()
+		got := "nothing"
+		if len(c.before) > 0 {
+			got = strings.Join(c.before, ", ")
+		}
+		c.mu.Unlock()
 		nc.Close()
-		return nil, errors.New("the session sent no snapshot")
+		return nil, fmt.Errorf("%w within %s (got %s)", ErrNoSnapshot, callTimeout, got)
 	}
 }
 
@@ -113,6 +126,11 @@ func (c *Client) read(first chan struct{}) {
 		var f frame
 		if json.Unmarshal(sc.Bytes(), &f) != nil {
 			return
+		}
+		if first != nil {
+			c.mu.Lock()
+			c.before = append(c.before, f.kind())
+			c.mu.Unlock()
 		}
 		switch {
 		case f.Viewing != nil:

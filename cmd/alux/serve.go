@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime/pprof"
 	"slices"
 	"strconv"
 	"strings"
@@ -36,10 +37,13 @@ import (
 
 // serveSession keeps the session running for whichever TUI attaches, until SIGTERM or SIGINT, or for a
 // worker until it finishes.
-func serveSession(s *session.Session, srv *attach.Server, run *workerRun) error {
+func serveSession(s *session.Session, srv *attach.Server, reg *registry.Registry, run *workerRun) error {
 	signal.Ignore(syscall.SIGHUP)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
+	dumpOnSignal()
+	dumps := true
+	reg.Publish(registry.Patch{Dumps: &dumps})
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve() }()
 	var finished <-chan workers.Final
@@ -59,6 +63,18 @@ func serveSession(s *session.Session, srv *attach.Server, run *workerRun) error 
 	}
 	s.Cancel()
 	return errors.Join(err, srv.Close())
+}
+
+// dumpOnSignal writes every goroutine's stack to the serve log on SIGUSR1, which a TUI sends when attaching stalls.
+func dumpOnSignal() {
+	usr1 := make(chan os.Signal, 1)
+	signal.Notify(usr1, syscall.SIGUSR1)
+	go func() {
+		for range usr1 {
+			fmt.Fprintf(os.Stderr, "alux: goroutine dump at %s\n", time.Now().Format(time.RFC3339))
+			pprof.Lookup("goroutine").WriteTo(os.Stderr, 2)
+		}
+	}()
 }
 
 // servedState returns a publisher of the session's state for other panes, which runs whether or not a
@@ -387,6 +403,9 @@ func attachOnce(pid int) (int, error) {
 		Guardian: func(err error) { send(ui.GuardianMsg{Err: err}) },
 		Demoted:  func() { send(ui.NoticeMsg{Text: "viewing — another pane took over"}) },
 	})
+	if errors.Is(err, attach.ErrNoSnapshot) && reg.Own().Dumps && syscall.Kill(pid, syscall.SIGUSR1) == nil {
+		err = fmt.Errorf("%w; its goroutines are dumped to its log in ~/%s", err, filepath.Join(paths.State, "serve"))
+	}
 	if err != nil {
 		return 0, fmt.Errorf("attaching to %d: %w", pid, err)
 	}
