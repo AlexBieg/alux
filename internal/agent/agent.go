@@ -398,7 +398,7 @@ type Result struct {
 // cannot drift apart as the exits multiply.
 func result(messages []anthropic.MessageParam, stop string, replies []string, usage Usage) Result {
 	return Result{
-		History:    settled(messages),
+		History:    settled(messages, false),
 		StopReason: stop,
 		Text:       joined(replies),
 		Final:      last(replies),
@@ -406,45 +406,65 @@ func result(messages []anthropic.MessageParam, stop string, replies []string, us
 	}
 }
 
-// settled is messages with every server tool call that never got its result removed, or every
-// later request fails with a 400. The API joins adjacent assistant messages into one turn, so a
-// result counts anywhere in the call's run of them.
-func settled(messages []anthropic.MessageParam) []anthropic.MessageParam {
-	var out []anthropic.MessageParam
+// settled is messages with every tool call answered, since one left unanswered fails every later
+// request with a 400: a client call is closed as interrupted (cutting it would break thinking
+// signatures) and a server call is dropped. While resuming, the trailing run is the pause itself.
+func settled(messages []anthropic.MessageParam, resuming bool) []anthropic.MessageParam {
+	out := make([]anthropic.MessageParam, 0, len(messages)+1)
 	for start := 0; start < len(messages); {
+		if messages[start].Role != anthropic.MessageParamRoleAssistant {
+			out = append(out, messages[start])
+			start++
+			continue
+		}
+		// The API joins adjacent assistant messages into one turn, so the run is the unit.
 		end := start + 1
-		if messages[start].Role == anthropic.MessageParamRoleAssistant {
-			for end < len(messages) && messages[end].Role == anthropic.MessageParamRoleAssistant {
-				end++
-			}
+		for end < len(messages) && messages[end].Role == anthropic.MessageParamRoleAssistant {
+			end++
+		}
+		if resuming && end == len(messages) {
+			return append(out, messages[start:]...)
+		}
+		var reply []anthropic.ContentBlockParamUnion
+		if end < len(messages) {
+			reply = messages[end].Content
 		}
 		answered := map[string]bool{}
-		for _, m := range messages[start:end] {
+		for _, m := range append(slices.Clone(messages[start:end]), anthropic.MessageParam{Content: reply}) {
 			for _, b := range m.Content {
 				if id := b.GetToolUseID(); id != nil {
 					answered[*id] = true
 				}
 			}
 		}
-		for i, m := range messages[start:end] {
+		var closing []anthropic.ContentBlockParamUnion
+		for _, m := range messages[start:end] {
 			kept := slices.DeleteFunc(slices.Clone(m.Content), func(b anthropic.ContentBlockParamUnion) bool {
 				return b.OfServerToolUse != nil && !answered[b.OfServerToolUse.ID]
 			})
-			if len(kept) == len(m.Content) {
-				continue
+			for _, b := range kept {
+				if b.OfToolUse != nil && !answered[b.OfToolUse.ID] {
+					closing = append(closing, interruptedResult(b.OfToolUse.ID))
+				}
 			}
-			if out == nil {
-				out = slices.Clone(messages)
+			if len(kept) == len(m.Content) {
+				out = append(out, m)
+				continue
 			}
 			if !slices.ContainsFunc(kept, func(b anthropic.ContentBlockParamUnion) bool { return b.OfText != nil }) {
 				kept = append(kept, anthropic.NewTextBlock("[My tool search was interrupted and never finished.]"))
 			}
-			out[start+i] = anthropic.MessageParam{Role: m.Role, Content: kept}
+			out = append(out, anthropic.MessageParam{Role: m.Role, Content: kept})
 		}
 		start = end
-	}
-	if out == nil {
-		return messages
+		if len(closing) == 0 {
+			continue
+		}
+		// tool_result blocks must open the user turn that follows the call.
+		out = append(out, anthropic.MessageParam{Role: anthropic.MessageParamRoleUser, Content: append(closing, reply...)})
+		if end < len(messages) {
+			start++
+		}
 	}
 	return out
 }
@@ -478,7 +498,7 @@ func (a *Agent) RunTurn(ctx context.Context, history []anthropic.MessageParam, c
 	defer a.lapse(cb.suggestions)
 
 	// Copied once, up front: everything below appends to this slice and only this slice.
-	messages := append([]anthropic.MessageParam(nil), settled(history)...)
+	messages := append([]anthropic.MessageParam(nil), history...)
 	if a.OnTurnStart != nil {
 		if text := a.OnTurnStart(ctx, cb); text != "" {
 			messages = toLastUser(messages, text)
@@ -512,6 +532,8 @@ func (a *Agent) RunTurn(ctx context.Context, history []anthropic.MessageParam, c
 			cb.OnStep(spent)
 		}
 
+		// Every request passes here, and only a pause resend ends on an assistant message.
+		messages = settled(messages, true)
 		msg, said, err := a.stream(ctx, messages, cb)
 		if err != nil {
 			if ctx.Err() != nil || errors.Is(err, context.Canceled) {

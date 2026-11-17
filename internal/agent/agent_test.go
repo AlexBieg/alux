@@ -182,6 +182,48 @@ func TestAServerToolCallLeftUnansweredBehindALaterReplyIsNotResent(t *testing.T)
 	}
 }
 
+func TestAClientToolCallLeftUnansweredIsClosedAsInterruptedBeforeTheNextRequest(t *testing.T) {
+	a, server := testAgent(t, mockapi.Turn{Text: "answering"})
+	history := []anthropic.MessageParam{
+		anthropic.NewUserMessage(anthropic.NewTextBlock("run it")),
+		anthropic.NewAssistantMessage(anthropic.NewToolUseBlock("toolu_1", map[string]any{"command": "true"}, "bash")),
+		anthropic.NewUserMessage(anthropic.NewTextBlock("and now?")),
+	}
+
+	a.RunTurn(context.Background(), history, (&recorder{}).callbacks())
+
+	var sent struct {
+		Messages []struct {
+			Role    string `json:"role"`
+			Content []struct {
+				Type      string `json:"type"`
+				ToolUseID string `json:"tool_use_id"`
+			} `json:"content"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal(server.Requests[0], &sent); err != nil {
+		t.Fatal(err)
+	}
+	if len(sent.Messages) != 3 {
+		t.Fatalf("messages = %d, want the reply merged into one user turn", len(sent.Messages))
+	}
+	if first := sent.Messages[2].Content[0]; first.Type != "tool_result" || first.ToolUseID != "toolu_1" {
+		t.Errorf("the user turn after the call should open with its result, got %+v", sent.Messages[2])
+	}
+}
+
+func TestAPauseBeingResumedKeepsItsUnansweredServerCall(t *testing.T) {
+	paused := anthropic.MessageParam{Role: anthropic.MessageParamRoleAssistant, Content: []anthropic.ContentBlockParamUnion{
+		{OfServerToolUse: &anthropic.ServerToolUseBlockParam{ID: "srvtoolu_1", Name: "tool_search_tool_regex", Input: map[string]any{}}},
+	}}
+
+	got := settled(append(user("hi"), paused), true)
+
+	if last := got[len(got)-1]; last.Content[0].OfServerToolUse == nil {
+		t.Errorf("the resend must carry the paused call as-is, got %+v", last)
+	}
+}
+
 // A reply cut off at max_tokens partway through a tool call must not leave that call in history:
 // it has no result, so every request after it would be rejected until the conversation is cleared.
 func TestAToolCallCutOffAtMaxTokensDoesNotPoisonHistory(t *testing.T) {

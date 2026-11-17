@@ -74,3 +74,20 @@ func TestEachTurnsToolCallsReachTheSequenceLogAndNewStartsAConversation(t *testi
 		t.Fatalf("turns = %+v, want jj_log in conversation 0 then a turn in conversation 1", turns)
 	}
 }
+
+func TestAnAPIErrorThatStopsATurnIsWrittenToTheSessionLog(t *testing.T) {
+	s, _ := newTestSession(t, mockapi.Turn{Status: 400})
+	dir := t.TempDir()
+	s.Transcript = subagent.NewTranscript(dir, "sess1")
+
+	s.Submit("hello")
+	settled(t, s, "stopped: error: ")
+
+	events, err := subagent.ReadTranscript(dir, "sess1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 2 || events[1].Kind != subagent.TranscriptError || !strings.HasPrefix(events[1].Text, "error: ") || !strings.Contains(events[1].Text, "400") {
+		t.Fatalf("events = %+v, want the prompt then an error event carrying the 400", events)
+	}
+}

@@ -1630,6 +1630,9 @@ func (s *Session) finish(res agent.Result, sent []anthropic.MessageParam) {
 	case res.StopReason == "end_turn":
 	default:
 		s.push(KindError, "stopped: "+res.StopReason, "", "")
+		if strings.HasPrefix(res.StopReason, "error: ") {
+			s.Transcript.Error(res.StopReason)
+		}
 	}
 	if len(history) == 0 {
 		history = sent

@@ -88,6 +88,13 @@ func (t *Transcript) User(text string) {
 	}
 }
 
+// Error records why a turn ended in failure.
+func (t *Transcript) Error(text string) {
+	if t != nil {
+		t.r.add(TranscriptEvent{Kind: TranscriptError, Text: text})
+	}
+}
+
 func (t *Transcript) Watch(cb *agent.Callbacks) {
 	if t != nil {
 		t.r.watch(cb)
