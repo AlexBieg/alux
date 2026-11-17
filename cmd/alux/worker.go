@@ -98,6 +98,29 @@ func startWorkerRun(s *session.Session, reg *registry.Registry, key string, mode
 	return t, nil
 }
 
+// adopt makes parent this worker's parent session, refused while the current parent is among others and not a worker.
+func (t *workerRun) adopt(parent string, others []registry.Info) error {
+	if !sessionShape.MatchString(parent) {
+		return fmt.Errorf("%q is not a session id", parent)
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	path := filepath.Join(t.dir, "worker.json")
+	var meta workers.Meta
+	if err := workers.ReadJSON(path, &meta); err != nil {
+		return err
+	}
+	if workers.ParentLive(meta, "", others) {
+		return fmt.Errorf("its parent session %s is still running", meta.ParentSession)
+	}
+	meta.ParentSession = parent
+	if err := workers.WriteJSON(path, meta); err != nil {
+		return err
+	}
+	t.reg.Publish(registry.Patch{ParentSession: &parent})
+	return nil
+}
+
 // publish is called on every change to the session.
 func (t *workerRun) publish() {
 	snap := t.s.Snapshot()

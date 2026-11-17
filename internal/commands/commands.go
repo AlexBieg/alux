@@ -3,10 +3,12 @@
 package commands
 
 import (
+	"errors"
 	"regexp"
 	"strings"
 	"time"
 
+	"github.com/alexbieg/alux/internal/registry"
 	"github.com/alexbieg/alux/internal/report"
 	"github.com/alexbieg/alux/internal/skills"
 	"github.com/alexbieg/alux/internal/workers"
@@ -114,6 +116,12 @@ var LandCandidates func() []Suggestion
 
 // SendWorker hands /workers send's text to the worker running as pid; nil leaves the command unable to.
 var SendWorker func(pid int, text string) error
+
+// AdoptWorker makes parent the parent session of the worker running as pid; nil leaves /workers adopt unable to.
+var AdoptWorker func(pid int, parent string) error
+
+// Own is this session's registry entry, which /workers adopt names as the parent; nil leaves it unable to.
+var Own func() registry.Info
 
 // Unconfigured is left out of completion; typed in full, each still runs.
 var Unconfigured = map[string]bool{}
@@ -268,7 +276,7 @@ var table = []Command{
 	},
 	{
 		Name:        "workers",
-		Description: "show this repo's headless workers; /workers KEY shows where one's transcript, log and channel are; /workers send KEY text sends a live one a line as a user message",
+		Description: "show this repo's headless workers; /workers KEY shows where one's transcript, log and channel are; /workers send KEY text sends a live one a line as a user message; /workers adopt KEY makes this session the parent of a live one whose parent has ended",
 		Run: func(ctx Context, args string) {
 			var list []workers.Worker
 			if ctx.Workers != nil {
@@ -283,6 +291,10 @@ var table = []Command{
 					return
 				}
 				ctx.Show("sent to " + sent)
+				return
+			}
+			if verb, rest, _ := strings.Cut(key, " "); verb == "adopt" {
+				ctx.Show(adopt(list, strings.TrimSpace(rest)))
 				return
 			}
 			if key == "" {
@@ -430,6 +442,27 @@ func showTable(ctx Context, t report.Table) {
 	default:
 		ctx.Show(t.Plain())
 	}
+}
+
+// adopt is /workers adopt KEY's notice, having made this session the parent of key when it can.
+func adopt(list []workers.Worker, key string) string {
+	var own registry.Info
+	if Own != nil {
+		own = Own()
+	}
+	var err error
+	switch {
+	case own.Worker != "":
+		err = errors.New("a worker cannot be a parent")
+	case own.Session == "":
+		err = errors.New("this pane has no session id")
+	default:
+		var adopted string
+		if adopted, err = workers.Adopt(list, key, own.Session, AdoptWorker); err == nil {
+			return "adopted " + adopted
+		}
+	}
+	return "could not adopt " + key + ": " + err.Error()
 }
 
 // All returns the command table.

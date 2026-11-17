@@ -84,6 +84,26 @@ func Send(list []Worker, key, text string, deliver func(pid int, text string) er
 	if key == "" || text == "" {
 		return "", errors.New("usage: /workers send KEY text")
 	}
+	t, err := live(list, key, deliver != nil)
+	if err != nil {
+		return "", err
+	}
+	return t.Key, deliver(t.PID, text)
+}
+
+// Adopt hands parent to adopt for key, which must be one of list's live workers, and returns the key as listed.
+func Adopt(list []Worker, key, parent string, adopt func(pid int, parent string) error) (string, error) {
+	if key == "" {
+		return "", errors.New("usage: /workers adopt KEY")
+	}
+	t, err := live(list, key, adopt != nil)
+	if err != nil {
+		return "", err
+	}
+	return t.Key, adopt(t.PID, parent)
+}
+
+func live(list []Worker, key string, reachable bool) (Worker, error) {
 	for _, t := range list {
 		if !strings.EqualFold(t.Key, key) {
 			continue
@@ -91,12 +111,12 @@ func Send(list []Worker, key, text string, deliver func(pid int, text string) er
 		switch t.State {
 		case "running", "waiting", "stalled", "idle":
 		default:
-			return "", fmt.Errorf("%s is %s, not live", t.Key, t.State)
+			return Worker{}, fmt.Errorf("%s is %s, not live", t.Key, t.State)
 		}
-		if deliver == nil {
-			return "", errors.New("this pane cannot reach workers")
+		if !reachable {
+			return Worker{}, errors.New("this pane cannot reach workers")
 		}
-		return t.Key, deliver(t.PID, text)
+		return t, nil
 	}
-	return "", fmt.Errorf("no worker %s in this repo", key)
+	return Worker{}, fmt.Errorf("no worker %s in this repo", key)
 }

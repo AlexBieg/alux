@@ -622,6 +622,7 @@ func run() error {
 				return err
 			}
 			publishServed = func() { publish(); run.publish() }
+			ctl.Adopt = func(parent string) error { return run.adopt(parent, registry.Default("", "").Others()) }
 		}
 		server.Store(srv)
 	default:

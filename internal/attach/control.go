@@ -20,13 +20,14 @@ import (
 // controlTimeout bounds one control request, which a TUI makes from its event loop.
 const controlTimeout = time.Second
 
-// controlRequest is the one line a control connection sends; Op is "prompt", "answer", "message", "stop" or "watched".
+// controlRequest is the one line a control connection sends; Op is "prompt", "answer", "message", "stop", "watched" or "adopt".
 type controlRequest struct {
 	Op      string      `json:"op"`
 	ID      string      `json:"id,omitempty"`
 	Approve bool        `json:"approve,omitempty"`
 	Answer  *ask.Answer `json:"answer,omitempty"`
 	Text    string      `json:"text,omitempty"`
+	Parent  string      `json:"parent,omitempty"`
 }
 
 type controlReply struct {
@@ -60,6 +61,8 @@ type Control struct {
 	Stop func() error
 	// Watched reports whether a TUI is attached; nil answers that none is.
 	Watched func() bool
+	// Adopt makes the session parent this worker's parent, or says why it will not; nil refuses every adoption.
+	Adopt   func(parent string) error
 	session ui.SessionClient
 	ln      *net.UnixListener
 	refuse  func(pid int) error
@@ -158,6 +161,14 @@ func (ctl *Control) do(r controlRequest) controlReply {
 		return controlReply{}
 	case "watched":
 		return controlReply{Watched: ctl.Watched != nil && ctl.Watched()}
+	case "adopt":
+		if ctl.Adopt == nil {
+			return controlReply{Err: "this session is not a worker"}
+		}
+		if err := ctl.Adopt(r.Parent); err != nil {
+			return controlReply{Err: err.Error()}
+		}
+		return controlReply{}
 	default:
 		return controlReply{Err: fmt.Sprintf("unknown op %q", r.Op)}
 	}
@@ -220,5 +231,11 @@ func Watched(pid int) (bool, error) {
 // SendMessage submits text to the session in pid as a user message.
 func SendMessage(pid int, text string) error {
 	_, err := control(pid, controlRequest{Op: "message", Text: text})
+	return err
+}
+
+// Adopt makes the session parent the parent of the worker in pid, which refuses while its parent is live.
+func Adopt(pid int, parent string) error {
+	_, err := control(pid, controlRequest{Op: "adopt", Parent: parent})
 	return err
 }

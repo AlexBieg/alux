@@ -2,8 +2,10 @@ package commands
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
+	"github.com/alexbieg/alux/internal/registry"
 	"github.com/alexbieg/alux/internal/workers"
 )
 
@@ -22,5 +24,41 @@ func TestWorkersSendHandsTheRestOfTheLineToTheNamedWorker(t *testing.T) {
 	}
 	if len(sent) != 1 || sent[0] != "41 hi there" {
 		t.Errorf("sent %v, want hi there to pid 41", sent)
+	}
+}
+
+func adoptingAs(t *testing.T, own registry.Info) *[]string {
+	t.Helper()
+	var adopted []string
+	AdoptWorker = func(pid int, parent string) error {
+		adopted = append(adopted, fmt.Sprintf("%d %s", pid, parent))
+		return nil
+	}
+	Own = func() registry.Info { return own }
+	t.Cleanup(func() { AdoptWorker, Own = nil, nil })
+	return &adopted
+}
+
+var liveWorker = Context{Workers: func() []workers.Worker {
+	return []workers.Worker{{Key: "ABC-1", PID: 41, State: "idle"}}
+}}
+
+func TestWorkersAdoptSendsThisSessionIDToTheNamedWorker(t *testing.T) {
+	adopted := adoptingAs(t, registry.Info{Session: "bbbbbbbbbbbbbbbb"})
+	if got := run(t, "workers", "adopt abc-1", liveWorker); got != "adopted ABC-1" {
+		t.Errorf("adopting a live worker showed %q", got)
+	}
+	if len(*adopted) != 1 || (*adopted)[0] != "41 bbbbbbbbbbbbbbbb" {
+		t.Errorf("adopted %v, want this session's id sent to pid 41", *adopted)
+	}
+}
+
+func TestWorkersAdoptFromAPaneAttachedToAWorkerIsRefused(t *testing.T) {
+	adopted := adoptingAs(t, registry.Info{Session: "bbbbbbbbbbbbbbbb", Worker: "ABC-2"})
+	if got := run(t, "workers", "adopt ABC-1", liveWorker); !strings.HasPrefix(got, "could not adopt ABC-1: ") {
+		t.Errorf("adopting from a worker showed %q", got)
+	}
+	if len(*adopted) != 0 {
+		t.Errorf("a worker asked to adopt: %v", *adopted)
 	}
 }

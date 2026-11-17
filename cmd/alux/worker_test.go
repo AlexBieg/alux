@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/alexbieg/alux/internal/agent"
@@ -53,6 +54,46 @@ func TestAWorkerEndsOnlyOnceItsSkillRunClosedAndTheSessionIsIdle(t *testing.T) {
 	}
 	if got := <-run.finished; got != final || len(run.finished) != 0 {
 		t.Fatalf("finished %+v, and %d more", got, len(run.finished))
+	}
+}
+
+func adoptable(t *testing.T) (*workerRun, workers.Meta) {
+	t.Helper()
+	dir := t.TempDir()
+	meta := workers.Meta{V: workers.Version, Origin: "acme/app", PID: 41, Session: "1111111111111111", Mode: "auto", Log: "w.log", ParentSession: "aaaaaaaaaaaaaaaa"}
+	if err := workers.WriteJSON(filepath.Join(dir, "worker.json"), meta); err != nil {
+		t.Fatal(err)
+	}
+	return &workerRun{key: "ABC-1", dir: dir, reg: registry.New(filepath.Join(dir, "sessions"), "t", dir)}, meta
+}
+
+func TestAWorkerRefusesAdoptionWhileItsParentIsLive(t *testing.T) {
+	run, meta := adoptable(t)
+	err := run.adopt("bbbbbbbbbbbbbbbb", []registry.Info{{Session: "aaaaaaaaaaaaaaaa"}})
+	if err == nil || !strings.Contains(err.Error(), "aaaaaaaaaaaaaaaa") {
+		t.Fatalf("adopting from a live parent returned %v, want a refusal naming it", err)
+	}
+	var got workers.Meta
+	if err := workers.ReadJSON(filepath.Join(run.dir, "worker.json"), &got); err != nil || got != meta {
+		t.Errorf("worker.json after a refusal = %+v, %v", got, err)
+	}
+}
+
+func TestAdoptingAnOrphanPublishesAndRecordsTheNewParent(t *testing.T) {
+	run, meta := adoptable(t)
+	if err := run.adopt("bbbbbbbbbbbbbbbb", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := run.reg.Own().ParentSession; got != "bbbbbbbbbbbbbbbb" {
+		t.Errorf("registry publishes parent %q", got)
+	}
+	var got workers.Meta
+	if err := workers.ReadJSON(filepath.Join(run.dir, "worker.json"), &got); err != nil {
+		t.Fatal(err)
+	}
+	meta.ParentSession = "bbbbbbbbbbbbbbbb"
+	if got != meta {
+		t.Errorf("worker.json = %+v, want %+v", got, meta)
 	}
 }
 
