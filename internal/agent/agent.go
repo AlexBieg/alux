@@ -406,34 +406,47 @@ func result(messages []anthropic.MessageParam, stop string, replies []string, us
 	}
 }
 
-// settled is messages with any server tool call the last reply left unanswered removed. A paused
-// turn that exits before it is resumed would otherwise fail every later request with a 400.
+// settled is messages with every server tool call that never got its result removed, or every
+// later request fails with a 400. The API joins adjacent assistant messages into one turn, so a
+// result counts anywhere in the call's run of them.
 func settled(messages []anthropic.MessageParam) []anthropic.MessageParam {
-	n := len(messages)
-	if n == 0 || messages[n-1].Role != anthropic.MessageParamRoleAssistant {
+	var out []anthropic.MessageParam
+	for start := 0; start < len(messages); {
+		end := start + 1
+		if messages[start].Role == anthropic.MessageParamRoleAssistant {
+			for end < len(messages) && messages[end].Role == anthropic.MessageParamRoleAssistant {
+				end++
+			}
+		}
+		answered := map[string]bool{}
+		for _, m := range messages[start:end] {
+			for _, b := range m.Content {
+				if id := b.GetToolUseID(); id != nil {
+					answered[*id] = true
+				}
+			}
+		}
+		for i, m := range messages[start:end] {
+			kept := slices.DeleteFunc(slices.Clone(m.Content), func(b anthropic.ContentBlockParamUnion) bool {
+				return b.OfServerToolUse != nil && !answered[b.OfServerToolUse.ID]
+			})
+			if len(kept) == len(m.Content) {
+				continue
+			}
+			if out == nil {
+				out = slices.Clone(messages)
+			}
+			if !slices.ContainsFunc(kept, func(b anthropic.ContentBlockParamUnion) bool { return b.OfText != nil }) {
+				kept = append(kept, anthropic.NewTextBlock("[My tool search was interrupted and never finished.]"))
+			}
+			out[start+i] = anthropic.MessageParam{Role: m.Role, Content: kept}
+		}
+		start = end
+	}
+	if out == nil {
 		return messages
 	}
-	answered := map[string]bool{}
-	for _, b := range messages[n-1].Content {
-		if id := b.GetToolUseID(); id != nil {
-			answered[*id] = true
-		}
-	}
-	var kept []anthropic.ContentBlockParamUnion
-	for _, b := range messages[n-1].Content {
-		if b.OfServerToolUse != nil && !answered[b.OfServerToolUse.ID] {
-			continue
-		}
-		kept = append(kept, b)
-	}
-	if len(kept) == len(messages[n-1].Content) {
-		return messages
-	}
-	if !slices.ContainsFunc(kept, func(b anthropic.ContentBlockParamUnion) bool { return b.OfText != nil }) {
-		kept = []anthropic.ContentBlockParamUnion{anthropic.NewTextBlock("[My tool search was interrupted and never finished.]")}
-	}
-	out := append([]anthropic.MessageParam(nil), messages[:n-1]...)
-	return append(out, anthropic.MessageParam{Role: anthropic.MessageParamRoleAssistant, Content: kept})
+	return out
 }
 
 func ok(id, content string) anthropic.ContentBlockParamUnion {
@@ -465,7 +478,7 @@ func (a *Agent) RunTurn(ctx context.Context, history []anthropic.MessageParam, c
 	defer a.lapse(cb.suggestions)
 
 	// Copied once, up front: everything below appends to this slice and only this slice.
-	messages := append([]anthropic.MessageParam(nil), history...)
+	messages := append([]anthropic.MessageParam(nil), settled(history)...)
 	if a.OnTurnStart != nil {
 		if text := a.OnTurnStart(ctx, cb); text != "" {
 			messages = toLastUser(messages, text)

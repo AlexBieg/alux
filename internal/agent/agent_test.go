@@ -161,6 +161,27 @@ func TestAPausedServerToolCallLeftUnresumedIsDroppedFromHistory(t *testing.T) {
 	}
 }
 
+func TestAServerToolCallLeftUnansweredBehindALaterReplyIsNotResent(t *testing.T) {
+	a, server := testAgent(t, mockapi.Turn{Text: "answering"})
+	history := []anthropic.MessageParam{
+		anthropic.NewUserMessage(anthropic.NewTextBlock("find it")),
+		{Role: anthropic.MessageParamRoleAssistant, Content: []anthropic.ContentBlockParamUnion{
+			{OfServerToolUse: &anthropic.ServerToolUseBlockParam{ID: "srvtoolu_1", Name: "tool_search_tool_regex", Input: map[string]any{}}},
+		}},
+		anthropic.NewAssistantMessage(anthropic.NewTextBlock("Cancelled while resuming.")),
+		anthropic.NewUserMessage(anthropic.NewTextBlock("and now?")),
+	}
+
+	res := a.RunTurn(context.Background(), history, (&recorder{}).callbacks())
+
+	if res.StopReason != "end_turn" {
+		t.Fatalf("stop reason = %q", res.StopReason)
+	}
+	if body := string(server.Requests[0]); strings.Contains(body, "srvtoolu_1") {
+		t.Errorf("the request resent a server tool call with no result:\n%s", body)
+	}
+}
+
 // A reply cut off at max_tokens partway through a tool call must not leave that call in history:
 // it has no result, so every request after it would be rejected until the conversation is cleared.
 func TestAToolCallCutOffAtMaxTokensDoesNotPoisonHistory(t *testing.T) {
