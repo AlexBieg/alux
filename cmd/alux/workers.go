@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/alexbieg/alux/internal/agent"
+	"github.com/alexbieg/alux/internal/ask"
 	"github.com/alexbieg/alux/internal/orchestrator"
 	"github.com/alexbieg/alux/internal/paths"
 	"github.com/alexbieg/alux/internal/project"
@@ -27,6 +28,7 @@ const (
 	workersTool     = "workers"
 	workerStartTool = "worker_start"
 	workerStopTool  = "worker_stop"
+	workerReplyTool = "worker_reply"
 )
 
 func workersParam() anthropic.ToolUnionParam {
@@ -92,6 +94,94 @@ func workerStopParam() anthropic.ToolUnionParam {
 			ExtraFields: map[string]any{"additionalProperties": false},
 		},
 	}}
+}
+
+func workerReplyParam() anthropic.ToolUnionParam {
+	return anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{
+		Name: workerReplyTool,
+		Description: anthropic.String("Answer a question a worker this session started is parked on, using the key and id from its " +
+			"worker-question block. The answer is one of the question's option labels exactly, or free text when the block says it " +
+			"accepts it. A question about intent or approval goes to the user through ask_user first. Refused when the question was " +
+			"already answered or has moved on; a worker's approvals are the user's and cannot be answered here."),
+		InputSchema: anthropic.ToolInputSchemaParam{
+			Properties: map[string]any{
+				"key":    map[string]any{"type": "string", "description": "The worker key, as the block names it."},
+				"id":     map[string]any{"type": "string", "description": "The prompt id, as the block prints it."},
+				"answer": map[string]any{"type": "string", "description": "An option label exactly, or free text when the question accepts it."},
+				"note":   map[string]any{"type": "string", "description": "Optional: a note sent with the answer."},
+			},
+			Required:    []string{"key", "id", "answer"},
+			ExtraFields: map[string]any{"additionalProperties": false},
+		},
+	}}
+}
+
+type workerReplyInput struct {
+	Key    string `json:"key"`
+	ID     string `json:"id"`
+	Answer string `json:"answer"`
+	Note   string `json:"note"`
+}
+
+type answerFunc func(pid int, id string, approve bool, a *ask.Answer) (bool, error)
+
+// replyWorker answers in.ID on the child in.Key; the id is sent as given, so a late reply cannot land on a newer question.
+func replyWorker(in workerReplyInput, self string, children []registry.Info, parked func(int) (workers.Prompt, bool), answer answerFunc) (string, error) {
+	key, err := checkKey(in.Key)
+	if err != nil || key == "" {
+		return "", fmt.Errorf("%q is not a worker key", in.Key)
+	}
+	text := strings.TrimSpace(in.Answer)
+	if text == "" {
+		return "", errors.New("an answer is required")
+	}
+	pid, found := 0, false
+	for _, c := range childrenOf(children, self) {
+		if strings.EqualFold(c.Worker, key) {
+			pid, found = c.PID, true
+		}
+	}
+	if !found {
+		return "", fmt.Errorf("worker %s was not started by this session", key)
+	}
+	p, ok := parked(pid)
+	if ok && p.Kind != "question" {
+		return "", fmt.Errorf("worker %s is parked on an approval, which is the user's to give", key)
+	}
+	if !ok || p.Question == nil {
+		return "", fmt.Errorf("no question is parked for %s", key)
+	}
+	note := strings.TrimSpace(in.Note)
+	a := &ask.Answer{Label: "Other", Note: strings.TrimSpace(text + "\n\n" + note), Custom: true}
+	var labels []string
+	for _, o := range p.Question.Options {
+		labels = append(labels, o.Label)
+		if o.Label == text {
+			a = &ask.Answer{Label: o.Label, Note: note}
+		}
+	}
+	if a.Custom && !p.Question.AllowOther {
+		return "", fmt.Errorf("this question takes no free text; answer with one of: %s", strings.Join(labels, ", "))
+	}
+	resolved, err := answer(pid, in.ID, false, a)
+	if err != nil {
+		return "", err
+	}
+	if !resolved {
+		return "", errors.New("that question was already answered or has moved on")
+	}
+	return fmt.Sprintf("answered worker %s's question %s", key, in.ID), nil
+}
+
+func workerReplyHandler(self string, children func() []registry.Info, parked func(int) (workers.Prompt, bool), answer answerFunc) agent.Handler {
+	return func(_ context.Context, call agent.Call, _ agent.Callbacks) anthropic.ContentBlockParamUnion {
+		var in workerReplyInput
+		if err := decodeInput(call.Input, &in); err != nil {
+			return toolResult(call.ID, "", err)
+		}
+		out, err := replyWorker(in, self, children(), parked, answer)
+		return toolResult(call.ID, out, err)
+	}
 }
 
 type workerStartInput struct {
@@ -178,20 +268,86 @@ func workerCommand(exe, origin, key, mode, base, task, parent string) *exec.Cmd 
 
 const parentEnv = "ALUX_PARENT"
 
-// childEvents diffs the live workers parented by self against prev, and says whether one has left.
-func childEvents(prev map[int]bool, others []registry.Info, self string) (next map[int]bool, wake bool) {
-	next = map[int]bool{}
+// childrenOf are the workers in others parented by self.
+func childrenOf(others []registry.Info, self string) []registry.Info {
+	var out []registry.Info
 	for _, o := range others {
 		if o.Worker != "" && self != "" && o.ParentSession == self {
-			next[o.PID] = true
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+// childEvents diffs the live workers parented by self against prev, a map of pid to parked prompt id, and says
+// whether one has left or parked on a new prompt.
+func childEvents(prev map[int]string, others []registry.Info, self string) (next map[int]string, wake bool) {
+	next = map[int]string{}
+	for _, o := range childrenOf(others, self) {
+		next[o.PID] = o.PromptID
+		if old, ok := prev[o.PID]; o.PromptID != "" && (!ok || old != o.PromptID) {
+			wake = true
 		}
 	}
 	for pid := range prev {
-		if !next[pid] {
+		if _, ok := next[pid]; !ok {
 			wake = true
 		}
 	}
 	return next, wake
+}
+
+// questionFetcher pulls the prompts this session's children park on and offers them to the session, retrying
+// each second while a child's published prompt id has not been offered.
+type questionFetcher struct {
+	parked func(pid int) (workers.Prompt, bool)
+	offer  func(key string, p workers.Prompt) bool
+	shown  func(id string) bool
+	wake   func()
+	after  func(d time.Duration, f func())
+
+	mu       sync.Mutex
+	latest   []registry.Info
+	retrying bool
+}
+
+// update records the latest children and fetches in the background, so a slow socket never stalls the caller.
+func (f *questionFetcher) update(children []registry.Info) {
+	f.mu.Lock()
+	f.latest = children
+	f.mu.Unlock()
+	go f.fetch()
+}
+
+func (f *questionFetcher) fetch() {
+	f.mu.Lock()
+	children := f.latest
+	f.mu.Unlock()
+	missing := false
+	for _, c := range children {
+		if c.PromptID == "" || f.shown(c.PromptID) {
+			continue
+		}
+		p, ok := f.parked(c.PID)
+		if !ok || p.ID != c.PromptID || !p.Complete() {
+			missing = true
+			continue
+		}
+		if f.offer(c.Worker, p) {
+			f.wake()
+		}
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if missing && !f.retrying {
+		f.retrying = true
+		f.after(time.Second, func() {
+			f.mu.Lock()
+			f.retrying = false
+			f.mu.Unlock()
+			f.fetch()
+		})
+	}
 }
 
 func startProcess(cmd *exec.Cmd) error {

@@ -241,6 +241,9 @@ type Session struct {
 
 	// workerFinals are claimed worker blocks not yet sent; reset keeps them, since a claim cannot be undone.
 	workerFinals []string
+	// workerQuestions are rendered question blocks not yet sent; shownQuestions holds every prompt id offered. Held under mu.
+	workerQuestions []workerQuestion
+	shownQuestions  map[string]bool
 	// clears counts /clear, not forks; workerGens is clears when each worker key was started. Held under mu.
 	clears     int
 	workerGens map[string]int
@@ -875,7 +878,7 @@ func (s *Session) DropQueued() int {
 func (s *Session) PendingBlock() string {
 	parts := []string{}
 	s.collectWorkers()
-	for _, block := range []string{s.takeSteering(), s.landed(), s.checkIns(), s.takeWorkerFinals()} {
+	for _, block := range []string{s.takeSteering(), s.landed(), s.checkIns(), s.takeWorkerFinals(), s.takeWorkerQuestions()} {
 		if block != "" {
 			parts = append(parts, block)
 		}
@@ -1196,12 +1199,14 @@ func (s *Session) handle(text string) {
 // what keeps the two deliveries from both reporting the same run.
 func (s *Session) resume() {
 	s.collectWorkers()
-	block, notes, finals := s.landed(), s.checkIns(), s.takeWorkerFinals()
+	block, notes, finals, questions := s.landed(), s.checkIns(), s.takeWorkerFinals(), s.takeWorkerQuestions()
 	switch {
 	case block != "":
 		s.push(KindInfo, "↻ a background run landed — picking it up", "", "")
 	case finals != "":
 		s.push(KindInfo, "↻ a worker finished — picking it up", "", "")
+	case questions != "":
+		s.push(KindInfo, "↻ a worker asked a question — picking it up", "", "")
 	case notes != "":
 		s.push(KindInfo, "↻ a subagent check-in — picking it up", "", "")
 	case s.skill.Leading():
@@ -1211,7 +1216,7 @@ func (s *Session) resume() {
 		return
 	}
 	s.update(func(snap *Snapshot) { snap.Woken = true })
-	s.turn(strings.TrimSpace(block + "\n\n" + finals + "\n\n" + notes))
+	s.turn(strings.TrimSpace(block + "\n\n" + finals + "\n\n" + questions + "\n\n" + notes))
 }
 
 // turn runs one exchange against the model, from a prompt already composed. The caller decides
@@ -1398,7 +1403,7 @@ func (s *Session) killHeld() {
 // unchanged in the transcript; only what is sent to the model carries the prefix.
 func (s *Session) withOutcomes(text string) string {
 	s.collectWorkers()
-	block := strings.TrimSpace(s.landed() + "\n\n" + s.checkIns() + "\n\n" + s.takeWorkerFinals())
+	block := strings.TrimSpace(s.landed() + "\n\n" + s.checkIns() + "\n\n" + s.takeWorkerFinals() + "\n\n" + s.takeWorkerQuestions())
 	if block == "" {
 		return text
 	}
@@ -1438,6 +1443,54 @@ func (s *Session) takeWorkerFinals() string {
 	defer s.mu.Unlock()
 	blocks := s.workerFinals
 	s.workerFinals = nil
+	return strings.Join(blocks, "\n\n")
+}
+
+type workerQuestion struct {
+	key, block string
+}
+
+// OfferQuestion queues the question p that worker key is parked on, reporting whether it is new; any other prompt kind is only marked shown.
+func (s *Session) OfferQuestion(key string, p workers.Prompt) bool {
+	s.mu.Lock()
+	if s.shownQuestions[p.ID] {
+		s.mu.Unlock()
+		return false
+	}
+	if s.shownQuestions == nil {
+		s.shownQuestions = map[string]bool{}
+	}
+	s.shownQuestions[p.ID] = true
+	if p.Kind != "question" {
+		s.mu.Unlock()
+		return false
+	}
+	s.workerQuestions = append(s.workerQuestions, workerQuestion{key: key, block: workers.QuestionBlock(key, p)})
+	s.mu.Unlock()
+	s.push(KindInfo, fmt.Sprintf("worker %s asked a question", key), "", "")
+	return true
+}
+
+// QuestionShown reports whether the prompt id has been offered already.
+func (s *Session) QuestionShown(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.shownQuestions[id]
+}
+
+// takeWorkerQuestions marks at delivery rather than offer, so a question queued before a /clear and sent after it is marked too.
+func (s *Session) takeWorkerQuestions() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var blocks []string
+	for _, q := range s.workerQuestions {
+		block := q.block
+		if gen, ok := s.workerGens[q.key]; ok && gen != s.clears {
+			block = fmt.Sprintf("Worker %s was started before /clear; you did not start it in this conversation.\n", q.key) + block
+		}
+		blocks = append(blocks, scrub.Text(block))
+	}
+	s.workerQuestions = nil
 	return strings.Join(blocks, "\n\n")
 }
 

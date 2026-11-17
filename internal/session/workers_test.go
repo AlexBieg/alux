@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alexbieg/alux/internal/ask"
 	"github.com/alexbieg/alux/internal/mockapi"
 	"github.com/alexbieg/alux/internal/workers"
 )
@@ -59,6 +60,33 @@ func TestAWakeWithOnlyAWorkerFinalStartsATurnCarryingIt(t *testing.T) {
 	}
 	if !strings.Contains(transcript(snap), "a worker finished") {
 		t.Errorf("no info line for the woken turn:\n%s", transcript(snap))
+	}
+}
+
+func TestAWakeWithAWorkerQuestionStartsATurnCarryingItOnce(t *testing.T) {
+	s, server := newTestSession(t, mockapi.Turn{Text: "read it"}, mockapi.Turn{Text: "heard"})
+	q := workers.Prompt{ID: "42-1", Kind: "question", Question: &ask.Question{Question: "Which base?", Options: []ask.Option{{Label: "main"}}}}
+	if !s.OfferQuestion("ABC-1", q) || s.OfferQuestion("ABC-1", q) {
+		t.Fatal("the same prompt id was offered twice")
+	}
+	s.Wake()
+	snap := settled(t, s, "read it")
+	if !sentToModel(server, `prompt id \"42-1\"`) {
+		t.Error("the woken turn did not carry the question block")
+	}
+	if !strings.Contains(transcript(snap), "a worker asked a question") {
+		t.Errorf("no info line for the woken turn:\n%s", transcript(snap))
+	}
+
+	s.Wake()
+	s.Submit("hi")
+	settled(t, s, "heard")
+	raw, err := json.Marshal(server.LastRequest()["messages"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(raw), "Which base?"); n != 1 {
+		t.Errorf("the question went to the model %d times, want once:\n%s", n, raw)
 	}
 }
 

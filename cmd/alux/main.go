@@ -384,7 +384,7 @@ func run() error {
 			tools = append(tools, landTools...)
 			tools = append(tools, workersParam())
 			if !isWorker {
-				tools = append(tools, workerStartParam(), workerStopParam())
+				tools = append(tools, workerStartParam(), workerStopParam(), workerReplyParam())
 			}
 			if len(deferred) > 0 {
 				tools = append(tools, toolSearch)
@@ -415,6 +415,8 @@ func run() error {
 	if !isWorker {
 		handlers[workerStartTool] = workerStartHandler(func() string { return string(s.EffectiveMode()) }, sessionID, s.NoteWorker)
 		handlers[workerStopTool] = workerStopHandler(project.Origin())
+		handlers[workerReplyTool] = workerReplyHandler(sessionID, func() []registry.Info { return registry.Default("", "").Others() },
+			attach.ParkedPrompt, attach.AnswerPrompt)
 	}
 	a.Screen = guardian.Gate{Client: judge, Criteria: mainCommands, Allowed: s.Allowed}
 	a.Allows = s.Allows
@@ -722,7 +724,9 @@ func run() error {
 		s.MeasureBaseline(ctx)
 	}()
 
-	var children map[int]bool
+	var children map[int]string
+	questions := &questionFetcher{parked: attach.ParkedPrompt, offer: s.OfferQuestion, shown: s.QuestionShown, wake: s.Wake,
+		after: func(d time.Duration, f func()) { time.AfterFunc(d, f) }}
 	stopWatching := reg.Watch(time.Second, func(others []registry.Info) {
 		if program != nil {
 			program.Send(ui.SessionsMsg{Sessions: others})
@@ -732,6 +736,7 @@ func run() error {
 			if children, wake = childEvents(children, others, sessionID); wake {
 				s.Wake()
 			}
+			questions.update(childrenOf(others, sessionID))
 		}
 	})
 	defer stopWatching()
