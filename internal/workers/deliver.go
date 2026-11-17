@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/alexbieg/alux/internal/registry"
 )
 
 // Finished is a worker's final.json, claimed by one TUI for its agent.
@@ -15,7 +17,8 @@ type Finished struct {
 }
 
 // Claim takes every final.json of origin's workers by renaming it to final.delivered.<pid>.json; only the TUI whose rename succeeds gets it.
-func Claim(origin string, pid int) []Finished {
+// A worker whose parent session is live is left for that parent.
+func Claim(origin string, pid int, self string, others []registry.Info) []Finished {
 	root, err := Dir("")
 	if err != nil {
 		return nil
@@ -35,6 +38,9 @@ func Claim(origin string, pid int) []Finished {
 		if ReadJSON(filepath.Join(dir, "worker.json"), &m) != nil || m.Origin != origin {
 			continue
 		}
+		if self != m.ParentSession && ParentLive(m, self, others) {
+			continue
+		}
 		path := filepath.Join(dir, "final.json")
 		var f Final
 		if ReadJSON(path, &f) != nil {
@@ -46,6 +52,23 @@ func Claim(origin string, pid int) []Finished {
 		out = append(out, Finished{Key: key, Final: f})
 	}
 	return out
+}
+
+// ParentLive says meta's parent session is running: the caller itself, or a non-worker among others.
+func ParentLive(meta Meta, self string, others []registry.Info) bool {
+	if meta.ParentSession == "" {
+		return false
+	}
+	// Others never lists the caller's own process, so the caller must be matched first.
+	if self == meta.ParentSession {
+		return true
+	}
+	for _, o := range others {
+		if o.Session == meta.ParentSession && o.Worker == "" {
+			return true
+		}
+	}
+	return false
 }
 
 // Block is what the agent is told about a finished worker.

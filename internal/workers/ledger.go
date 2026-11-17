@@ -37,6 +37,8 @@ type Meta struct {
 	Mode       string `json:"mode,omitempty"`
 	Transcript string `json:"transcript,omitempty"`
 	Log        string `json:"log,omitempty"`
+	// ParentSession is written only by the worker; empty means no parent.
+	ParentSession string `json:"parentSession,omitempty"`
 }
 
 const (

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -61,8 +62,14 @@ type workerRun struct {
 	done   bool
 }
 
+// sessionShape is subagent.NewID's output.
+var sessionShape = regexp.MustCompile(`^[0-9a-f]{16}$`)
+
 // startWorkerRun writes worker.json and the registry's worker fields, then hands the session its task.
-func startWorkerRun(s *session.Session, reg *registry.Registry, key string, mode session.Mode, prompt, logPath, sessionID string) (*workerRun, error) {
+func startWorkerRun(s *session.Session, reg *registry.Registry, key string, mode session.Mode, prompt, logPath, sessionID, parent string) (*workerRun, error) {
+	if !sessionShape.MatchString(parent) {
+		parent = ""
+	}
 	dir, err := workers.Dir(key)
 	if err != nil {
 		return nil, err
@@ -71,9 +78,9 @@ func startWorkerRun(s *session.Session, reg *registry.Registry, key string, mode
 		return nil, err
 	}
 	origin, m, transcript := project.Origin(), string(mode), s.Transcript.Path()
-	reg.Publish(registry.Patch{Worker: &key, Mode: &m, Transcript: &transcript, Origin: &origin, Log: &logPath})
+	reg.Publish(registry.Patch{Worker: &key, Mode: &m, Transcript: &transcript, Origin: &origin, Log: &logPath, ParentSession: &parent})
 	meta := workers.Meta{V: workers.Version, Origin: origin, PID: os.Getpid(), Session: sessionID, Workspace: project.Workspace(),
-		Mode: m, Transcript: transcript, Log: logPath}
+		Mode: m, Transcript: transcript, Log: logPath, ParentSession: parent}
 	if err := workers.WriteJSON(filepath.Join(dir, "worker.json"), meta); err != nil {
 		return nil, err
 	}

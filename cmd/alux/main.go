@@ -413,7 +413,7 @@ func run() error {
 	}
 	s.WireSkills()
 	if !isWorker {
-		handlers[workerStartTool] = workerStartHandler(func() string { return string(s.EffectiveMode()) })
+		handlers[workerStartTool] = workerStartHandler(func() string { return string(s.EffectiveMode()) }, sessionID, s.NoteWorker)
 		handlers[workerStopTool] = workerStopHandler(project.Origin())
 	}
 	a.Screen = guardian.Gate{Client: judge, Criteria: mainCommands, Allowed: s.Allowed}
@@ -450,7 +450,9 @@ func run() error {
 	if !isWorker {
 		s.Mine = func() { _ = mine.Run(mine.DefaultDir()) }
 		go s.Mine()
-		s.ClaimWorkers = func() []workers.Finished { return workers.Claim(project.Origin(), os.Getpid()) }
+		s.ClaimWorkers = func() []workers.Finished {
+			return workers.Claim(project.Origin(), os.Getpid(), sessionID, registry.Default("", "").Others())
+		}
 	}
 	if path := subagent.DefaultOutcomeLog(); path != "" {
 		s.Followups = subagent.FollowupLog(path)
@@ -614,7 +616,7 @@ func run() error {
 		publish := servedState(s, srv, reg)
 		publishServed = publish
 		if isWorker {
-			if run, err = startWorkerRun(s, reg, key, mode, *prompt, logPath, sessionID); err != nil {
+			if run, err = startWorkerRun(s, reg, key, mode, *prompt, logPath, sessionID, os.Getenv(parentEnv)); err != nil {
 				return err
 			}
 			publishServed = func() { publish(); run.publish() }
@@ -720,9 +722,16 @@ func run() error {
 		s.MeasureBaseline(ctx)
 	}()
 
+	var children map[int]bool
 	stopWatching := reg.Watch(time.Second, func(others []registry.Info) {
 		if program != nil {
 			program.Send(ui.SessionsMsg{Sessions: others})
+		}
+		if !isWorker {
+			var wake bool
+			if children, wake = childEvents(children, others, sessionID); wake {
+				s.Wake()
+			}
 		}
 	})
 	defer stopWatching()

@@ -111,6 +111,9 @@ type workerDeps struct {
 	// checkTrunk and await are skipped when nil.
 	checkTrunk func(ctx context.Context) error
 	await      func(key string, pid int, logPath string) error
+	// parent is the starting session's id, handed to the worker; started hears each key once it is up. Both optional.
+	parent  string
+	started func(key string)
 }
 
 const (
@@ -162,11 +165,33 @@ func checkKey(raw string) (string, error) {
 }
 
 // workerCommand is the served alux a worker runs as, in its own session so the TUI's hangup does not reach it.
-func workerCommand(exe, origin, key, mode, base, task string) *exec.Cmd {
+func workerCommand(exe, origin, key, mode, base, task, parent string) *exec.Cmd {
 	cmd := exec.Command(exe, "--serve", "--worker", key, "--mode", mode, "--base", base, "--prompt", task)
 	cmd.Dir = origin
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	// An env var, not a flag: an older binary's flag.Parse exits on a flag it does not know.
+	if parent != "" {
+		cmd.Env = append(os.Environ(), parentEnv+"="+parent)
+	}
 	return cmd
+}
+
+const parentEnv = "ALUX_PARENT"
+
+// childEvents diffs the live workers parented by self against prev, and says whether one has left.
+func childEvents(prev map[int]bool, others []registry.Info, self string) (next map[int]bool, wake bool) {
+	next = map[int]bool{}
+	for _, o := range others {
+		if o.Worker != "" && self != "" && o.ParentSession == self {
+			next[o.PID] = true
+		}
+	}
+	for pid := range prev {
+		if !next[pid] {
+			wake = true
+		}
+	}
+	return next, wake
 }
 
 func startProcess(cmd *exec.Cmd) error {
@@ -212,7 +237,7 @@ func startWorker(ctx context.Context, in workerStartInput, d workerDeps, require
 	}
 	label := "start worker " + shown + " on " + named
 	body := fmt.Sprintf("key: %s\ntask: %s\nbase: %s\nmode: %s\n%s", shown, task, base, d.mode,
-		strings.Join(workerCommand(d.exe, d.origin, shown, d.mode, base, task).Args, " "))
+		strings.Join(workerCommand(d.exe, d.origin, shown, d.mode, base, task, d.parent).Args, " "))
 	if !require(label, body, "a worker runs an agent of its own in the background") {
 		return "", errors.New("the user declined to " + label + "; nothing started")
 	}
@@ -262,6 +287,9 @@ func startWorker(ctx context.Context, in workerStartInput, d workerDeps, require
 			return "", err
 		}
 	}
+	if d.started != nil {
+		d.started(key)
+	}
 	return fmt.Sprintf("worker %s started: pid %d, log %s", key, pid, logPath), nil
 }
 
@@ -280,7 +308,7 @@ func spawnWorker(d workerDeps, key, base, task string) (int, string, error) {
 		return 0, "", err
 	}
 	defer f.Close()
-	cmd := workerCommand(d.exe, d.origin, key, d.mode, base, task)
+	cmd := workerCommand(d.exe, d.origin, key, d.mode, base, task, d.parent)
 	cmd.Stdout, cmd.Stderr = f, f
 	if err := d.spawn(cmd); err != nil {
 		_ = os.Remove(starting)
@@ -351,7 +379,7 @@ func toolResult(id string, out string, err error) anthropic.ContentBlockParamUni
 	return anthropic.NewToolResultBlock(id, out, false)
 }
 
-func workerStartHandler(mode func() string) agent.Handler {
+func workerStartHandler(mode func() string, parent string, started func(key string)) agent.Handler {
 	return func(ctx context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
 		var in workerStartInput
 		if err := decodeInput(call.Input, &in); err != nil {
@@ -360,7 +388,7 @@ func workerStartHandler(mode func() string) agent.Handler {
 		if cb.Require == nil {
 			return toolResult(call.ID, "", errors.New("starting a worker needs the user's yes, and there is nobody here to give it"))
 		}
-		d := workerDeps{mode: mode(), spawn: startProcess, resolveAt: func(ctx context.Context) (string, error) {
+		d := workerDeps{mode: mode(), parent: parent, started: started, spawn: startProcess, resolveAt: func(ctx context.Context) (string, error) {
 			commits, err := orchestrator.JJ{}.Resolve(ctx, project.Root(), "@-")
 			if err == nil && len(commits) != 1 {
 				err = fmt.Errorf("@- is %d commits, not one", len(commits))

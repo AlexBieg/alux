@@ -58,7 +58,7 @@ func TestAWorkerThatExitsBeforeRegisteringIsReportedWithItsLog(t *testing.T) {
 }
 
 func TestAWorkerRunsInItsOwnSessionFromTheDefaultWorkspace(t *testing.T) {
-	cmd := workerCommand("/bin/alux", "/repo", "ABC-1", "auto", "main", "fix it")
+	cmd := workerCommand("/bin/alux", "/repo", "ABC-1", "auto", "main", "fix it", "")
 	if cmd.SysProcAttr == nil || !cmd.SysProcAttr.Setsid {
 		t.Error("the worker shares the TUI's session, so closing its pane would hang it up")
 	}

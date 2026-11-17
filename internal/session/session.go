@@ -241,6 +241,9 @@ type Session struct {
 
 	// workerFinals are claimed worker blocks not yet sent; reset keeps them, since a claim cannot be undone.
 	workerFinals []string
+	// clears counts /clear, not forks; workerGens is clears when each worker key was started. Held under mu.
+	clears     int
+	workerGens map[string]int
 
 	skill *skillrun.Host
 
@@ -871,7 +874,8 @@ func (s *Session) DropQueued() int {
 // Destructive, as the agent requires — a block handed back twice would never let the turn end.
 func (s *Session) PendingBlock() string {
 	parts := []string{}
-	for _, block := range []string{s.takeSteering(), s.landed(), s.checkIns()} {
+	s.collectWorkers()
+	for _, block := range []string{s.takeSteering(), s.landed(), s.checkIns(), s.takeWorkerFinals()} {
 		if block != "" {
 			parts = append(parts, block)
 		}
@@ -1089,6 +1093,7 @@ func (s *Session) reset(fork bool) {
 	s.recalled = nil
 	if !fork {
 		s.compactions = 0
+		s.clears++
 	}
 	s.prompts = 0
 	s.topicGen++
@@ -1190,10 +1195,13 @@ func (s *Session) handle(text string) {
 // running arrives after that turn's own drain has already taken the outcome. Checking here is
 // what keeps the two deliveries from both reporting the same run.
 func (s *Session) resume() {
-	block, notes := s.landed(), s.checkIns()
+	s.collectWorkers()
+	block, notes, finals := s.landed(), s.checkIns(), s.takeWorkerFinals()
 	switch {
 	case block != "":
 		s.push(KindInfo, "↻ a background run landed — picking it up", "", "")
+	case finals != "":
+		s.push(KindInfo, "↻ a worker finished — picking it up", "", "")
 	case notes != "":
 		s.push(KindInfo, "↻ a subagent check-in — picking it up", "", "")
 	case s.skill.Leading():
@@ -1203,7 +1211,7 @@ func (s *Session) resume() {
 		return
 	}
 	s.update(func(snap *Snapshot) { snap.Woken = true })
-	s.turn(strings.TrimSpace(block + "\n\n" + notes))
+	s.turn(strings.TrimSpace(block + "\n\n" + finals + "\n\n" + notes))
 }
 
 // turn runs one exchange against the model, from a prompt already composed. The caller decides
@@ -1404,10 +1412,25 @@ func (s *Session) collectWorkers() {
 	}
 	for _, f := range s.ClaimWorkers() {
 		s.mu.Lock()
-		s.workerFinals = append(s.workerFinals, scrub.Text(workers.Block(f)))
+		block := workers.Block(f)
+		if gen, ok := s.workerGens[f.Key]; ok && gen != s.clears {
+			block = fmt.Sprintf("Worker %s was started before /clear; you did not start it in this conversation.\n", f.Key) + block
+		}
+		delete(s.workerGens, f.Key)
+		s.workerFinals = append(s.workerFinals, scrub.Text(block))
 		s.mu.Unlock()
 		s.push(KindInfo, fmt.Sprintf("worker %s finished: %s", f.Key, f.Final.State), "", "")
 	}
+}
+
+// NoteWorker records that this conversation started the worker key.
+func (s *Session) NoteWorker(key string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.workerGens == nil {
+		s.workerGens = map[string]int{}
+	}
+	s.workerGens[key] = s.clears
 }
 
 func (s *Session) takeWorkerFinals() string {

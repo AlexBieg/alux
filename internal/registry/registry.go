@@ -58,7 +58,8 @@ type Info struct {
 	// Tasks is the subagents and background commands still running for the session.
 	Tasks int `json:"tasks,omitempty"`
 	// Dumps is a served session that writes its goroutines to its log on SIGUSR1, which would kill one that does not.
-	Dumps bool `json:"dumps,omitempty"`
+	Dumps         bool   `json:"dumps,omitempty"`
+	ParentSession string `json:"parentSession,omitempty"`
 }
 
 // Registry is this session's view of every running alux.
@@ -118,27 +119,28 @@ func (r *Registry) Name() string {
 
 // Patch is the part of a session's entry that changes as it works.
 type Patch struct {
-	Session      *string
-	Name         *string
-	Topic        *string
-	State        *State
-	LastMessage  *string
-	Workspace    *string
-	Bookmark     *string
-	Change       *string
-	Unseen       *bool
-	Worker       *string
-	PromptID     *string
-	Mode         *string
-	Transcript   *string
-	Origin       *string
-	Stage        *string
-	WorkerState  *string
-	LastActivity *int64
-	Log          *string
-	Detached     *bool
-	Tasks        *int
-	Dumps        *bool
+	Session       *string
+	Name          *string
+	Topic         *string
+	State         *State
+	LastMessage   *string
+	Workspace     *string
+	Bookmark      *string
+	Change        *string
+	Unseen        *bool
+	Worker        *string
+	PromptID      *string
+	Mode          *string
+	Transcript    *string
+	Origin        *string
+	Stage         *string
+	WorkerState   *string
+	LastActivity  *int64
+	Log           *string
+	Detached      *bool
+	Tasks         *int
+	Dumps         *bool
+	ParentSession *string
 }
 
 // Publish updates this session's entry. Written to a temporary file and renamed, so a reader
@@ -207,6 +209,9 @@ func (r *Registry) Publish(patch Patch) {
 	}
 	if patch.Dumps != nil {
 		r.own.Dumps = *patch.Dumps
+	}
+	if patch.ParentSession != nil {
+		r.own.ParentSession = *patch.ParentSession
 	}
 	r.own.UpdatedAt = time.Now().UnixMilli()
 	own := r.own
@@ -348,7 +353,7 @@ func (r *Registry) Watch(interval time.Duration, onChange func([]Info)) (stop fu
 func fingerprint(sessions []Info) string {
 	var b strings.Builder
 	for _, s := range sessions {
-		fmt.Fprintf(&b, "%d:%s:%s:%s:%s:%t:%s:%s:%s:%s:%s:%s:%s:%t;", s.PID, s.Name, s.Topic, s.Workspace, s.State, s.Unseen, s.Change, s.LastMessage, s.Worker, s.PromptID, s.Origin, s.Stage, s.WorkerState, s.Detached)
+		fmt.Fprintf(&b, "%d:%s:%s:%s:%s:%t:%s:%s:%s:%s:%s:%s:%s:%t:%s;", s.PID, s.Name, s.Topic, s.Workspace, s.State, s.Unseen, s.Change, s.LastMessage, s.Worker, s.PromptID, s.Origin, s.Stage, s.WorkerState, s.Detached, s.ParentSession)
 	}
 	return b.String()
 }

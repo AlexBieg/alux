@@ -37,3 +37,45 @@ func TestAClaimedWorkerSurvivesNewSessionAndRidesOnTheNextPrompt(t *testing.T) {
 		t.Errorf("the worker block did not precede the prompt:\n%s", sent)
 	}
 }
+
+func claimOnce(key string) func() []workers.Finished {
+	claimed := false
+	return func() []workers.Finished {
+		if claimed {
+			return nil
+		}
+		claimed = true
+		return []workers.Finished{{Key: key, Final: workers.Final{V: workers.Version, State: workers.Done, How: "finished", Message: "PR is up."}}}
+	}
+}
+
+func TestAWakeWithOnlyAWorkerFinalStartsATurnCarryingIt(t *testing.T) {
+	s, server := newTestSession(t, mockapi.Turn{Text: "read it"})
+	s.ClaimWorkers = claimOnce("ABC-1")
+	s.Wake()
+	snap := settled(t, s, "read it")
+	if !sentToModel(server, "Worker ABC-1 finished: done (finished)") {
+		t.Error("the woken turn did not carry the worker block")
+	}
+	if !strings.Contains(transcript(snap), "a worker finished") {
+		t.Errorf("no info line for the woken turn:\n%s", transcript(snap))
+	}
+}
+
+func TestAWorkerFinalFromBeforeAClearIsMarked(t *testing.T) {
+	s, server := newTestSession(t, mockapi.Turn{Text: "heard"})
+	s.NoteWorker("ABC-1")
+	s.NewSession()
+	s.ClaimWorkers = claimOnce("ABC-1")
+	s.Submit("hi")
+	settled(t, s, "heard")
+	raw, err := json.Marshal(server.LastRequest()["messages"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent := string(raw)
+	mark, block := strings.Index(sent, "Worker ABC-1 was started before /clear"), strings.Index(sent, "Worker ABC-1 finished")
+	if mark < 0 || block < mark {
+		t.Errorf("the final from before /clear was not marked ahead of its block:\n%s", sent)
+	}
+}
