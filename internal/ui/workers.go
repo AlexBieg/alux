@@ -48,6 +48,10 @@ func (m *Model) refreshWorkers(others []registry.Info) tea.Cmd {
 	for _, t := range m.queue {
 		previous[t.key] = t
 	}
+	self := ""
+	if m.Registry != nil {
+		self = m.Registry.Own().Session
+	}
 	var queue []workerPrompt
 	missing := false
 	for _, o := range others {
@@ -57,16 +61,25 @@ func (m *Model) refreshWorkers(others []registry.Info) tea.Cmd {
 		if id, ok := m.answered[o.Worker]; ok && id == o.PromptID {
 			continue
 		}
-		if t, ok := previous[o.Worker]; ok && t.p.ID == o.PromptID {
-			queue = append(queue, t)
+		held := m.shown != nil && m.shown.key == o.Worker && m.shown.p.ID == o.PromptID
+		mine := held || self == o.ParentSession || !workers.ParentLive(workers.Meta{ParentSession: o.ParentSession}, self, others)
+		if !mine && !parentDetached(o.ParentSession, others) {
 			continue
 		}
-		p, ok := m.ParkedPrompt(o.PID)
-		if !ok || p.ID != o.PromptID || !p.Complete() {
-			missing = true
+		t, ok := previous[o.Worker]
+		if !ok || t.p.ID != o.PromptID {
+			p, ok := m.ParkedPrompt(o.PID)
+			if !ok || p.ID != o.PromptID || !p.Complete() {
+				missing = true
+				continue
+			}
+			t = workerPrompt{key: o.Worker, pid: o.PID, p: p, seen: m.now()}
+		}
+		// A live parent's pane alone answers its worker's questions, detached or not.
+		if !mine && t.p.Kind == "question" {
 			continue
 		}
-		queue = append(queue, workerPrompt{key: o.Worker, pid: o.PID, p: p, seen: m.now()})
+		queue = append(queue, t)
 	}
 	sort.SliceStable(queue, func(i, j int) bool { return queue[i].seen.Before(queue[j].seen) })
 	m.queue = queue
@@ -90,6 +103,10 @@ func (m *Model) refreshWorkers(others []registry.Info) tea.Cmd {
 		cmds = append(cmds, tea.Tick(time.Second, func(time.Time) tea.Msg { return workerRetry{} }))
 	}
 	return tea.Batch(cmds...)
+}
+
+func parentDetached(parent string, others []registry.Info) bool {
+	return slices.ContainsFunc(others, func(o registry.Info) bool { return o.Session == parent && o.Worker == "" && o.Detached })
 }
 
 // pickPrompt pins the oldest worker prompt once nothing else is on screen; this session's own prompt goes first.
@@ -122,7 +139,8 @@ func (m *Model) respondWorker(t *workerPrompt, approve bool, a *ask.Answer) tea.
 	if m.AnswerPrompt == nil {
 		return m.Notify(fmt.Sprintf("could not answer [%s]: this pane cannot reach workers", t.key))
 	}
-	if _, err := m.AnswerPrompt(t.pid, t.p.ID, approve, a); err != nil {
+	resolved, err := m.AnswerPrompt(t.pid, t.p.ID, approve, a)
+	if err != nil {
 		return m.Notify(fmt.Sprintf("could not answer [%s]: %v", t.key, err))
 	}
 	if m.answered == nil {
@@ -133,6 +151,9 @@ func (m *Model) respondWorker(t *workerPrompt, approve bool, a *ask.Answer) tea.
 	m.setShown(nil)
 	m.pickPrompt()
 	m.layout()
+	if !resolved {
+		return m.Notify(fmt.Sprintf("[%s] was already answered elsewhere", t.key))
+	}
 	return nil
 }
 

@@ -59,3 +59,12 @@ func TestAFinishWithNoTUIAttachedIsLeftUnseen(t *testing.T) {
 		t.Fatalf("a finish with nobody attached was not left unseen: %+v", got)
 	}
 }
+
+func TestLeavingAWorkerPaneNeverStopsTheWorker(t *testing.T) {
+	if stopsOnQuit(registry.Info{Worker: "ABC-1"}, true) {
+		t.Error("quitting a pane attached to a worker would stop the worker")
+	}
+	if !stopsOnQuit(registry.Info{}, true) {
+		t.Error("quitting a pane attached to a session would not stop it")
+	}
+}

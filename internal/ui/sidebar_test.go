@@ -47,6 +47,38 @@ func TestEnterOnAServedSessionRowSwitchesToIt(t *testing.T) {
 	}
 }
 
+func TestEnterOnAServedWorkerRowSwitchesToIt(t *testing.T) {
+	m, _ := harness(t, 140, 30)
+	m.Registry = registry.New(t.TempDir(), "here", "/tmp/here")
+	m.CanAttach = func(pid int) bool { return pid == 4242 }
+	send(m, SessionsMsg{Sessions: []registry.Info{{PID: 4242, Name: "headless", Worker: "ABC-1", State: registry.Working}}})
+	cmdE(m)
+	press(m, "enter")
+	if m.SwitchTo != 4242 {
+		t.Errorf("enter on a served worker's row set SwitchTo %d, want 4242", m.SwitchTo)
+	}
+}
+
+func TestAWorkerRowIsDrawnIndentedStraightAfterItsParentsRow(t *testing.T) {
+	m, _ := harness(t, 140, 30)
+	m.Registry = registry.New(t.TempDir(), "here", "/tmp/here")
+	m.setSidebar(true)
+	send(m, SessionsMsg{Sessions: []registry.Info{
+		{PID: 2, Name: "headless", Worker: "ABC-1", ParentSession: "p1", State: registry.Working},
+		{PID: 1, Name: "pane", Session: "p1", State: registry.Working},
+	}})
+	box := plainBox(m)
+	if strings.Contains(box, "BACKGROUND") {
+		t.Errorf("a worker with a listed parent was drawn in BACKGROUND:\n%s", box)
+	}
+	lines := strings.Split(box, "\n")
+	parent := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "pane") })
+	worker := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "ABC-1") })
+	if parent < 0 || worker != parent+1 || !strings.HasPrefix(strings.TrimLeft(lines[worker], "│ "), "╰") {
+		t.Errorf("the worker row does not follow its parent's row behind a bracket:\n%s", box)
+	}
+}
+
 func TestAnIdleSessionWithTasksRunningSaysHowManyInsteadOfIdle(t *testing.T) {
 	m, _ := harness(t, 140, 30)
 	m.Registry = registry.New(t.TempDir(), "here", "/tmp/here")

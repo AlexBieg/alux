@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"fmt"
 	"image/color"
 	"slices"
@@ -252,7 +253,48 @@ type sideItems struct {
 	needSessions []registry.Info
 	// background is every other session with no UI on it, headless workers and detached panes, not waiting on a prompt.
 	background []registry.Info
+	// nested is each worker drawn under its parent's row; parentName is the parent of each waiting worker.
+	nested     map[int]bool
+	parentName map[int]string
 	files      []session.File
+}
+
+// nestWorkers moves each background worker to just after its parent's row and names the parent of each waiting one.
+func (it *sideItems) nestWorkers() {
+	it.nested, it.parentName = map[int]bool{}, map[int]string{}
+	find := func(session string, lists ...*[]registry.Info) (*[]registry.Info, int) {
+		for _, list := range lists {
+			if i := slices.IndexFunc(*list, func(s registry.Info) bool { return s.Session == session && s.Worker == "" }); i >= 0 {
+				return list, i
+			}
+		}
+		return nil, -1
+	}
+	for _, w := range it.needSessions {
+		if w.Worker == "" || w.ParentSession == "" {
+			continue
+		}
+		if list, i := find(w.ParentSession, &it.needSessions, &it.background, &it.sessions); list != nil {
+			it.parentName[w.PID] = cmp.Or((*list)[i].Topic, (*list)[i].Name)
+		}
+	}
+	// A worker never moves into NEEDS YOU, whose length is the rail's count of what waits on the user.
+	for _, w := range slices.Clone(it.background) {
+		if w.Worker == "" || w.ParentSession == "" {
+			continue
+		}
+		if list, _ := find(w.ParentSession, &it.background, &it.sessions); list == nil {
+			continue
+		}
+		it.background = slices.DeleteFunc(it.background, func(s registry.Info) bool { return s.PID == w.PID })
+		list, i := find(w.ParentSession, &it.background, &it.sessions)
+		at := i + 1
+		for at < len(*list) && it.nested[(*list)[at].PID] {
+			at++
+		}
+		*list = slices.Insert(*list, at, w)
+		it.nested[w.PID] = true
+	}
 }
 
 func (m *Model) sideItems() sideItems {
@@ -269,6 +311,7 @@ func (m *Model) sideItems() sideItems {
 				it.sessions = append(it.sessions, s)
 			}
 		}
+		it.nestWorkers()
 	}
 	needs := false
 	for _, run := range m.tileRuns() {
@@ -433,21 +476,13 @@ func (m *Model) openRows(it sideItems, width, room int) ([]string, []sideTarget)
 	}
 	var need, agents, land, commands, skill, background, sessions, files []sideRow
 	for _, s := range it.needSessions {
-		if s.Worker != "" {
-			need = append(need, m.workerSideRow(s, width))
-		} else {
-			need = append(need, m.sessionSideRow(s, width))
-		}
+		need = append(need, m.paneSideRow(it, s, width))
 	}
 	for _, s := range it.background {
-		if s.Worker != "" {
-			background = append(background, m.workerSideRow(s, width))
-		} else {
-			background = append(background, m.sessionSideRow(s, width))
-		}
+		background = append(background, m.paneSideRow(it, s, width))
 	}
 	for _, s := range it.sessions {
-		sessions = append(sessions, m.sessionSideRow(s, width))
+		sessions = append(sessions, m.paneSideRow(it, s, width))
 	}
 	need = append(need, m.agentSideRows(it.needRuns, width)...)
 	agents = m.agentSideRows(it.agents, width)
@@ -655,9 +690,34 @@ func (m *Model) sessionSideRow(s registry.Info, width int) sideRow {
 	return sideRow{lines: lines, compact: compact, target: target}
 }
 
-// workerSideRow is a headless session's dot, worker key and worker state, its stage and workspace under it.
-func (m *Model) workerSideRow(s registry.Info, width int) sideRow {
+// paneSideRow is a session's or worker's row, a worker nested under its parent behind a bracket in a gutter.
+func (m *Model) paneSideRow(it sideItems, s registry.Info, width int) sideRow {
+	switch {
+	case s.Worker == "":
+		return m.sessionSideRow(s, width)
+	case !it.nested[s.PID]:
+		return m.workerSideRow(s, it.parentName[s.PID], width)
+	}
+	row := m.workerSideRow(s, "", width-1)
+	for j, line := range row.lines {
+		g := " "
+		if j == 0 {
+			g = "╰"
+		}
+		row.lines[j] = dimStyle.Render(g) + line
+	}
+	if row.compact != "" {
+		row.compact = dimStyle.Render("╰") + row.compact
+	}
+	return row
+}
+
+// workerSideRow is a headless session's dot, worker key and worker state, its stage, workspace and waiting parent under it.
+func (m *Model) workerSideRow(s registry.Info, parent string, width int) sideRow {
 	target := sideTarget{workspaces: m.Land != nil, stop: s.PID, stopName: "worker " + s.Worker}
+	if s.PID != m.Registry.OwnPID() && m.CanAttach != nil && m.CanAttach(s.PID) {
+		target.pid = s.PID
+	}
 	glyph := lipgloss.NewStyle().Foreground(m.sessionTone(s)).Render(dot)
 	word := s.WorkerState
 	if word == "" {
@@ -670,6 +730,9 @@ func (m *Model) workerSideRow(s registry.Info, width int) sideRow {
 	}
 	if s.Workspace != "" {
 		under = append(under, s.Workspace+"@")
+	}
+	if parent != "" {
+		under = append(under, "under "+parent)
 	}
 	if len(under) == 0 {
 		return sideRow{lines: []string{head}, target: target}

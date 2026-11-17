@@ -235,6 +235,9 @@ func unwatched(pids []int) []int {
 // detachGrace is how long a session takes to notice this pane left; a stop still refused after it is another pane attached.
 const detachGrace = 2 * time.Second
 
+// stopsOnQuit is whether leaving the attached session own with kill set stops it; only worker_stop and /workers stop a worker.
+func stopsOnQuit(own registry.Info, kill bool) bool { return kill && own.Worker == "" }
+
 // stopDetached stops the session in pid this pane just left, retrying while the session still counts it as attached.
 func stopDetached(pid int) error {
 	var err error
@@ -462,7 +465,7 @@ func attachOnce(pid int) (int, error) {
 		return 0, err
 	default:
 	}
-	if err == nil && model.Kill {
+	if err == nil && stopsOnQuit(reg.Own(), model.Kill) {
 		client.Close()
 		if err := stopDetached(pid); err != nil {
 			return 0, fmt.Errorf("not killing session %d: %w", pid, err)

@@ -93,3 +93,76 @@ func TestAWorkerPromptFromAnotherRepoIsNotShown(t *testing.T) {
 		t.Errorf("another repo's worker prompt was shown:\n%s", out)
 	}
 }
+
+// childOf is pid 99 waiting on a prompt for the session parent, beside the panes in others.
+func childOf(parent string, others ...registry.Info) SessionsMsg {
+	msg := workerWaiting("ABC-1", "99-1")
+	msg.Sessions[0].ParentSession = parent
+	msg.Sessions = append(msg.Sessions, others...)
+	return msg
+}
+
+var workerQuestion = workers.Prompt{ID: "99-1", Kind: "question", Question: &ask.Question{Question: "which one?", Options: []ask.Option{{Label: "a"}}}}
+
+func ownSession(t *testing.T, m *Model, id string) {
+	m.Registry = registry.New(t.TempDir(), "here", "/tmp/here")
+	m.Registry.Publish(registry.Patch{Session: &id})
+}
+
+func TestAQuestionWithAnotherLiveParentIsQueuedOnlyOnceTheParentIsGone(t *testing.T) {
+	m, _ := harness(t, 80, 40)
+	ownSession(t, m, "me")
+	parkWorker(m, workerQuestion)
+	send(m, childOf("p1", registry.Info{PID: 5, Name: "parent", Session: "p1"}))
+	if out := screen(m); strings.Contains(out, "[ABC-1]") {
+		t.Fatalf("another live session's worker question was shown here:\n%s", out)
+	}
+	send(m, childOf("p1"))
+	if out := screen(m); !strings.Contains(out, "[ABC-1]") {
+		t.Errorf("an orphaned worker's question was not shown:\n%s", out)
+	}
+}
+
+func TestTheParentPaneQueuesItsWorkersQuestion(t *testing.T) {
+	m, _ := harness(t, 80, 40)
+	ownSession(t, m, "p1")
+	parkWorker(m, workerQuestion)
+	send(m, childOf("p1"))
+	if out := screen(m); !strings.Contains(out, "[ABC-1]") {
+		t.Errorf("the parent pane did not show its worker's question:\n%s", out)
+	}
+}
+
+func TestAnApprovalIsQueuedInAnotherPaneOnlyWhileTheParentIsDetached(t *testing.T) {
+	m, _ := harness(t, 80, 40)
+	ownSession(t, m, "me")
+	parkWorker(m, workers.Prompt{ID: "99-1", Kind: "approval", Label: "$ make worker"})
+	send(m, childOf("p1", registry.Info{PID: 5, Session: "p1"}))
+	if out := screen(m); strings.Contains(out, "[ABC-1]") {
+		t.Fatalf("an approval was shown here while its parent pane is attached:\n%s", out)
+	}
+	send(m, childOf("p1", registry.Info{PID: 5, Session: "p1", Detached: true}))
+	if out := screen(m); !strings.Contains(out, "[ABC-1]") {
+		t.Fatalf("an approval was not shown here while its parent is detached:\n%s", out)
+	}
+	send(m, childOf("p1", registry.Info{PID: 5, Session: "p1"}))
+	if out := screen(m); !strings.Contains(out, "[ABC-1]") {
+		t.Errorf("the approval on screen was dropped when its parent reattached:\n%s", out)
+	}
+}
+
+func TestAnAnswerAnotherPaneGaveFirstIsReportedAndTakenOffScreen(t *testing.T) {
+	m, _ := harness(t, 80, 40)
+	parkWorker(m, workers.Prompt{ID: "99-1", Kind: "approval", Label: "$ make worker"})
+	m.AnswerPrompt = func(int, string, bool, *ask.Answer) (bool, error) { return false, nil }
+	send(m, workerWaiting("ABC-1", "99-1"))
+	press(m, "y")
+	settle(m)
+	out := screen(m)
+	if !strings.Contains(out, "[ABC-1] was already answered elsewhere") {
+		t.Errorf("losing the answer race was not reported:\n%s", out)
+	}
+	if strings.Contains(out, "make worker") {
+		t.Errorf("the prompt another pane answered stayed on screen:\n%s", out)
+	}
+}
