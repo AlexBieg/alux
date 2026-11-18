@@ -532,24 +532,12 @@ func (m *Model) openRows(it sideItems, width, room int) ([]string, []sideTarget)
 		if r.ghost {
 			glyph, ink = " ", dimStyle
 		}
-		lead, room, under := style.Render(glyph), width, ""
+		lead, room := style.Render(glyph), width
 		if tree {
-			lead, room, under = dimStyle.Render(cmp.Or(r.tree, " "))+" "+lead, width-2, "  "
-			if r.tree == "┬" || r.tree == "├" {
-				under = dimStyle.Render("│") + " "
-			}
+			lead, room = dimStyle.Render(cmp.Or(r.tree, " "))+" "+lead, width-2
 		}
 		line := inkedGlyphRow(lead, r.item.Title, ink, "", room)
-		row := sideRow{lines: []string{line}, target: sideTarget{url: r.item.URL}}
-		if m.sideFocused() {
-			if wrapped := wrappedGlyphRows(lead, r.item.Title, ink, "", room, len(r.item.Title)); len(wrapped) > 1 {
-				for i := 1; i < len(wrapped); i++ {
-					wrapped[i] = under + wrapped[i]
-				}
-				row.lines, row.compact = wrapped, line
-			}
-		}
-		myPRs = append(myPRs, row)
+		myPRs = append(myPRs, sideRow{lines: []string{line}, target: sideTarget{url: r.item.URL}})
 	}
 	add("MY PRS", false, myPRs)
 	if len(groups) == 0 {
