@@ -240,7 +240,11 @@ type Agent struct {
 	Client *anthropic.Client
 	Model  string
 	// Window overrides the assumed context window; zero takes the configured default.
-	Window   int64
+	Window int64
+	// CacheTTL is the prompt cache's lifetime; empty is the API's 5m. An hour costs 2x to write
+	// against 1.25x, so it suits a session that idles between turns.
+	CacheTTL anthropic.CacheControlEphemeralTTL
+	Effort   anthropic.OutputConfigEffort
 	System   string
 	Tools    func() []anthropic.ToolUnionParam
 	Handlers map[string]Handler
@@ -1181,6 +1185,9 @@ func (a *Agent) stream(ctx context.Context, messages []anthropic.MessageParam, c
 	if a.OutputSchema != nil {
 		output.Format = anthropic.JSONOutputFormatParam{Schema: a.OutputSchema}
 	}
+	output.Effort = a.Effort
+	cache := anthropic.NewCacheControlEphemeralParam()
+	cache.TTL = a.CacheTTL
 
 	stream := c.Messages.NewStreaming(ctx, anthropic.MessageNewParams{
 		Model:     anthropic.Model(model),
@@ -1195,7 +1202,7 @@ func (a *Agent) stream(ctx context.Context, messages []anthropic.MessageParam, c
 		},
 		Tools:        tools,
 		Messages:     messages,
-		CacheControl: anthropic.NewCacheControlEphemeralParam(),
+		CacheControl: cache,
 		OutputConfig: output,
 	},
 		option.WithHeaderAdd("anthropic-beta", contextManagementBeta),

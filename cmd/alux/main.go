@@ -374,6 +374,7 @@ func run() error {
 	a := &agent.Agent{
 		System:   agent.SystemPrompt(agents.SystemNote()),
 		Standing: agent.NewRuleInjector(""),
+		CacheTTL: anthropic.CacheControlEphemeralTTLTTL1h,
 		// Recomputed per request rather than captured: MCP servers connect after the first
 		// turn has already started, and a slow one should cost that turn, not the boot.
 		Tools: func() []anthropic.ToolUnionParam {
