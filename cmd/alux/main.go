@@ -483,6 +483,7 @@ func run() error {
 		s.Jobs = func() report.Table { return jobs.Table(jobList, time.Now()) }
 	}
 	s.Workers = func() []workers.Worker { return workers.Read(project.Origin()) }
+	commands.WorkerList = s.Workers
 	if lander != nil && !lander.PRFlow() {
 		commands.LandCandidates = landSuggestions(lander.Candidates)
 	}

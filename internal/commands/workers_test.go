@@ -42,6 +42,19 @@ func TestWorkersStopStopsTheNamedWorkersPID(t *testing.T) {
 	}
 }
 
+func TestWorkersCompletesVerbsThenOnlyLiveKeysAfterStop(t *testing.T) {
+	WorkerList = func() []workers.Worker {
+		return []workers.Worker{{Key: "ABC-1", State: "idle"}, {Key: "ABC-2", State: "done"}}
+	}
+	t.Cleanup(func() { WorkerList = nil })
+	if _, got := Complete("/workers st"); len(got) != 1 || got[0].Value != "stop" {
+		t.Errorf("/workers st completed to %v, want stop", got)
+	}
+	if _, got := Complete("/workers stop "); len(got) != 1 || got[0].Value != "ABC-1" {
+		t.Errorf("/workers stop completed to %v, want only the live ABC-1", got)
+	}
+}
+
 func adoptingAs(t *testing.T, own registry.Info) *[]string {
 	t.Helper()
 	var adopted []string

@@ -5,6 +5,7 @@ package commands
 import (
 	"errors"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -114,6 +115,41 @@ var (
 
 // LandCandidates offers /land the unlanded changes; nil outside a pool workspace.
 var LandCandidates func() []Suggestion
+
+// WorkerList offers /workers this repo's workers to complete; nil offers only its verbs.
+var WorkerList func() []workers.Worker
+
+// workerArgs is /workers' verbs and keys first, then after send, stop or adopt the live workers' keys.
+func workerArgs(done []string) []Suggestion {
+	var list []workers.Worker
+	if WorkerList != nil {
+		list = WorkerList()
+	}
+	keys := func(liveOnly bool) []Suggestion {
+		var out []Suggestion
+		for _, w := range list {
+			switch w.State {
+			case "running", "waiting", "stalled", "idle":
+			default:
+				if liveOnly {
+					continue
+				}
+			}
+			out = append(out, Suggestion{Value: w.Key, Label: w.Key, Description: w.State})
+		}
+		return out
+	}
+	switch {
+	case len(done) == 0:
+		verbs := words("send", "send a live worker a line as a user message",
+			"stop", "stop a live worker with no pane attached",
+			"adopt", "make this session the parent of a live worker")
+		return append(verbs, keys(false)...)
+	case len(done) == 1 && slices.Contains([]string{"send", "stop", "adopt"}, done[0]):
+		return keys(true)
+	}
+	return nil
+}
 
 // SendWorker hands /workers send's text to the worker running as pid; nil leaves the command unable to.
 var SendWorker func(pid int, text string) error
@@ -324,6 +360,7 @@ var table = []Command{
 			}
 			ctx.Show(detail)
 		},
+		Args: workerArgs,
 	},
 	{
 		Name:        "land",
