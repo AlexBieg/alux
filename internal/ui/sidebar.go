@@ -476,15 +476,9 @@ func (m *Model) openRows(it sideItems, width, room int) ([]string, []sideTarget)
 		}
 	}
 	var need, agents, land, commands, skill, background, sessions, files []sideRow
-	for _, s := range it.needSessions {
-		need = append(need, m.paneSideRow(it, s, width))
-	}
-	for _, s := range it.background {
-		background = append(background, m.paneSideRow(it, s, width))
-	}
-	for _, s := range it.sessions {
-		sessions = append(sessions, m.paneSideRow(it, s, width))
-	}
+	need = m.paneSideRows(it, it.needSessions, width)
+	background = m.paneSideRows(it, it.background, width)
+	sessions = m.paneSideRows(it, it.sessions, width)
 	need = append(need, m.agentSideRows(it.needRuns, width)...)
 	agents = m.agentSideRows(it.agents, width)
 	for _, run := range it.land {
@@ -694,25 +688,45 @@ func (m *Model) sessionSideRow(s registry.Info, parent string, width int) sideRo
 	return sideRow{lines: lines, compact: compact, target: target}
 }
 
-// paneSideRow is a session's or worker's row, a nested child drawn behind a bracket in a gutter.
-func (m *Model) paneSideRow(it sideItems, s registry.Info, width int) sideRow {
+// paneSideRows is each of list's rows, the rail running down a row's lower lines whenever a nested child follows it.
+func (m *Model) paneSideRows(it sideItems, list []registry.Info, width int) []sideRow {
+	out := make([]sideRow, len(list))
+	for i, s := range list {
+		out[i] = m.paneSideRow(it, s, i+1 < len(list) && it.nested[list[i+1].PID], width)
+	}
+	return out
+}
+
+// paneSideRow is a session's or worker's row, a nested child drawn behind a bracket in a gutter;
+// more is whether a nested child follows, so the rail must reach past this row's lower lines.
+func (m *Model) paneSideRow(it sideItems, s registry.Info, more bool, width int) sideRow {
 	draw := func(parent string, width int) sideRow { return m.workerSideRow(s, parent, width) }
 	if s.Worker == "" {
 		draw = func(parent string, width int) sideRow { return m.sessionSideRow(s, parent, width) }
 	}
 	if !it.nested[s.PID] {
-		return draw(it.parentName[s.PID], width)
+		row := draw(it.parentName[s.PID], width)
+		if more {
+			for j := 1; j < len(row.lines); j++ {
+				row.lines[j] = dimStyle.Render("│") + ansi.Cut(row.lines[j], 1, width)
+			}
+		}
+		return row
+	}
+	top, rest := "╰", " "
+	if more {
+		top, rest = "├", "│"
 	}
 	row := draw("", width-1)
 	for j, line := range row.lines {
-		g := " "
+		g := rest
 		if j == 0 {
-			g = "╰"
+			g = top
 		}
 		row.lines[j] = dimStyle.Render(g) + line
 	}
 	if row.compact != "" {
-		row.compact = dimStyle.Render("╰") + row.compact
+		row.compact = dimStyle.Render(top) + row.compact
 	}
 	return row
 }

@@ -111,6 +111,34 @@ func TestAChildOfAWorkerNestsUnderTheWorkersRow(t *testing.T) {
 	}
 }
 
+func TestTheNestingRailReachesTheParentsDotPastEveryRowsLowerLines(t *testing.T) {
+	m, _ := harness(t, 140, 30)
+	m.Registry = registry.New(t.TempDir(), "here", "/tmp/here")
+	m.setSidebar(true)
+	send(m, SessionsMsg{Sessions: []registry.Info{
+		{PID: 2, Name: "headless", Worker: "ABC-1", Workspace: "pool-2", ParentSession: "p1", State: registry.Idle},
+		{PID: 3, Name: "headless", Worker: "ABC-2", Workspace: "pool-3", ParentSession: "p1", State: registry.Idle},
+		{PID: 1, Name: "pane", Topic: "a topic", Session: "p1", State: registry.Working},
+	}})
+	lines := strings.Split(plainBox(m), "\n")
+	parent := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "a topic") })
+	last := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "ABC-2") })
+	if parent < 0 || last <= parent+1 {
+		t.Fatalf("the parent and its last child are not drawn in order:\n%s", strings.Join(lines, "\n"))
+	}
+	col := slices.Index([]rune(lines[parent]), []rune(dot)[0])
+	for y := parent + 1; y <= last; y++ {
+		row := []rune(lines[y])
+		want := "│├"
+		if y == last {
+			want = "╰"
+		}
+		if col >= len(row) || !strings.ContainsRune(want, row[col]) {
+			t.Errorf("row %d breaks the rail under the parent's dot:\n%s", y, strings.Join(lines, "\n"))
+		}
+	}
+}
+
 func TestAnIdleSessionWithTasksRunningSaysHowManyInsteadOfIdle(t *testing.T) {
 	m, _ := harness(t, 140, 30)
 	m.Registry = registry.New(t.TempDir(), "here", "/tmp/here")
