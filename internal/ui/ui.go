@@ -1288,6 +1288,9 @@ func (m *Model) publishState() tea.Cmd {
 		return nil
 	}
 	if state == registry.Idle && m.snap.Woken {
+		if m.snap.Relaying {
+			return nil
+		}
 		if m.holdForBatch() {
 			return nil
 		}

@@ -155,7 +155,9 @@ type Snapshot struct {
 	// Quiet marks a busy spell other panes and the desktop are not told about, such as a landing.
 	Quiet bool
 	// Woken marks the latest turn as one a landed run raised rather than one the user started.
-	Woken       bool
+	Woken bool
+	// Relaying marks a woken turn raised only by worker questions: the agent answers them, or parks an ask_user of its own.
+	Relaying    bool
 	Cancelling  bool
 	Pending     string // approval label, empty when nothing is parked
 	PendingBody string // what the label cannot show, such as the diff an edit would make
@@ -1184,7 +1186,7 @@ func (s *Session) flushThinking() {
 }
 
 func (s *Session) handle(text string) {
-	s.update(func(snap *Snapshot) { snap.Woken = false })
+	s.update(func(snap *Snapshot) { snap.Woken, snap.Relaying = false, false })
 	if name, args, ok := commands.Parse(text); ok {
 		s.runCommand(name, args)
 		return
@@ -1222,7 +1224,8 @@ func (s *Session) resume() {
 	default:
 		return
 	}
-	s.update(func(snap *Snapshot) { snap.Woken = true })
+	relaying := questions != "" && block == "" && finals == "" && reports == "" && notes == ""
+	s.update(func(snap *Snapshot) { snap.Woken, snap.Relaying = true, relaying })
 	s.turn(strings.TrimSpace(block + "\n\n" + finals + "\n\n" + reports + "\n\n" + questions + "\n\n" + notes))
 }
 

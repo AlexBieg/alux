@@ -2552,6 +2552,32 @@ func TestWakeTurnsNotifyOnceWhenTheLastRunLands(t *testing.T) {
 	}
 }
 
+func TestAWorkerQuestionTurnNotifiesOnlyWhenItAsksTheUser(t *testing.T) {
+	var sent []string
+	notifyDesktop = func(_, body string) { sent = append(sent, body) }
+	t.Cleanup(func() { notifyDesktop = desktop.Notify })
+
+	m, _ := harness(t, 80, 24)
+	m.Registry = registry.New(t.TempDir(), "here", "/tmp/here")
+	send(m, tea.BlurMsg{})
+	m.snap.Woken, m.snap.Relaying = true, true
+	m.snap.Busy = true
+	run(m.publishState())
+	m.snap.Busy = false
+	run(m.publishState())
+	if len(sent) != 0 {
+		t.Fatalf("a turn that answered the worker itself sent %q", sent)
+	}
+
+	m.snap.Busy = true
+	run(m.publishState())
+	m.snap.Question = &ask.Question{Question: "Which base?"}
+	run(m.publishState())
+	if len(sent) != 1 || !strings.Contains(sent[0], "waiting") {
+		t.Errorf("a turn that asked the user sent %q, want one waiting notification", sent)
+	}
+}
+
 func TestAHeldWakeTurnNotifiesOnceTheBatchHoldRunsOut(t *testing.T) {
 	var sent []string
 	notifyDesktop = func(_, body string) { sent = append(sent, body) }

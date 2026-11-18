@@ -77,10 +77,15 @@ func TestAWakeWithAWorkerQuestionStartsATurnCarryingItOnce(t *testing.T) {
 	if !strings.Contains(transcript(snap), "a worker asked a question") {
 		t.Errorf("no info line for the woken turn:\n%s", transcript(snap))
 	}
+	if !snap.Relaying {
+		t.Error("a turn raised only by a worker question was not marked relaying")
+	}
 
 	s.Wake()
 	s.Submit("hi")
-	settled(t, s, "heard")
+	if settled(t, s, "heard").Relaying {
+		t.Error("a turn the user started was marked relaying")
+	}
 	raw, err := json.Marshal(server.LastRequest()["messages"])
 	if err != nil {
 		t.Fatal(err)
