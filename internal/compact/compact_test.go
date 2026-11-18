@@ -96,6 +96,34 @@ func TestAnUnknownToolKeepsCreatedAndReusedIdsAndTheNewestResultsStayWhole(t *te
 	}
 }
 
+func TestAnAskUserStepKeepsQuestionsAnswersAndNotesButNotItsContext(t *testing.T) {
+	t.Setenv("ALUX_RECORDS_EMBED", "off")
+	one := `{"question":"Which licence?","context":"LONG CONTEXT","options":[{"label":"GPL","detail":"DETAIL"},{"label":"MIT"}]}`
+	series := `{"questions":[{"question":"Push now?","context":"CTX2","options":[{"label":"Yes"},{"label":"No"}]},{"question":"Open a PR?"}]}`
+	ev := []Event{
+		{Kind: "user", Text: "go"},
+		{Kind: "tool", Name: "ask_user", Input: []byte(one), Output: "LONG CONTEXT\n· GPL\n· MIT\n→ GPL\n  but only for new files"},
+		{Kind: "tool", Name: "ask_user", Input: []byte(series), Output: "1. Push now?\nCTX2\n· Yes\n· No\n→ No\n\n2. Open a PR?\n  (skipped: gated on q1)"},
+		{Kind: "tool", Name: "ask_user", Input: []byte(one), Output: "Interrupted by the user."},
+	}
+	view, _ := Build(ev, "", filepath.Join(t.TempDir(), "v.bin"))
+	for _, want := range []string{
+		"asked: Which licence? (GPL / MIT) → GPL\n  but only for new files",
+		"asked: Push now? (Yes / No) → No",
+		"asked: Open a PR? (skipped: gated on q1)",
+		"asked: Which licence? (GPL / MIT) (Interrupted by the user.)",
+	} {
+		if !strings.Contains(view, want) {
+			t.Errorf("view lost %q:\n%s", want, view)
+		}
+	}
+	for _, gone := range []string{"LONG CONTEXT", "DETAIL", "CTX2"} {
+		if strings.Contains(view, gone) {
+			t.Errorf("view kept %q:\n%s", gone, view)
+		}
+	}
+}
+
 func TestTheLastTurnIsStillRunningOnlyWhenTheCutFallsBeforeItsReply(t *testing.T) {
 	t.Setenv("ALUX_RECORDS_EMBED", "off")
 	turn := []Event{

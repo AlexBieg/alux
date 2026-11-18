@@ -74,6 +74,66 @@ func editResult(input json.RawMessage, output string) string {
 	return fmt.Sprintf("TOOL %s %s result:\n%s", inputField(input, "command"), inputField(input, "path"), strings.TrimSpace(output))
 }
 
+// askResult writes an ask_user step as each question, its option labels and the answer; the context and
+// option details are left to recall, while an answer and any note the user typed stay whole.
+func askResult(input json.RawMessage, output string) string {
+	type opt struct {
+		Label string `json:"label"`
+	}
+	type q struct {
+		Question string `json:"question"`
+		Options  []opt  `json:"options"`
+	}
+	var in struct {
+		q
+		Questions []q `json:"questions"`
+	}
+	_ = json.Unmarshal(input, &in)
+	qs := in.Questions
+	if len(qs) == 0 {
+		qs = []q{in.q}
+	}
+	blocks := []string{strings.TrimSpace(output)}
+	if len(qs) > 1 {
+		blocks = strings.Split(blocks[0], "\n\n")
+	}
+	var lines []string
+	for i, x := range qs {
+		line := "asked: " + x.Question
+		var labels []string
+		for _, o := range x.Options {
+			labels = append(labels, o.Label)
+		}
+		if len(labels) > 0 {
+			line += " (" + strings.Join(labels, " / ") + ")"
+		}
+		ans := ""
+		if i < len(blocks) {
+			ans = askAnswer(blocks[i])
+		}
+		if ans == "" {
+			ans = "(" + firstLine(output) + ")"
+		}
+		lines = append(lines, line+" "+ans)
+	}
+	if strings.Contains(output, "↯ backed out of the rest") {
+		lines = append(lines, "↯ backed out of the rest")
+	}
+	return strings.Join(lines, "\n    ")
+}
+
+// askAnswer is the part of one exchange's display from its answer arrow on, or its skip reason.
+func askAnswer(block string) string {
+	if k := strings.Index(block, "→ "); k >= 0 && (k == 0 || block[k-1] == '\n') {
+		return block[k:]
+	}
+	ls := strings.Split(block, "\n")
+	if last := strings.TrimSpace(ls[len(ls)-1]); len(ls) > 1 && strings.HasPrefix(last, "(") {
+		return last
+	}
+	return ""
+}
+
 // pageTargets names a cached web page by the URL it was fetched from, where the history fetched it.
 func pageTargets(ev []Event, ls []lstep) {
 	url := map[string]string{}
@@ -475,6 +535,9 @@ func ledger(ev []Event, ws string, keep bool, reply func(ev []Event, i, age int)
 			}
 			if l.class == "refusal" && e.Name == "str_replace_based_edit_tool" {
 				text = editResult(e.Input, e.Output)
+			}
+			if e.Name == "ask_user" {
+				text = askResult(e.Input, e.Output)
 			}
 			fmt.Fprintf(&b, "@%d %s\n", i, text)
 			i++
