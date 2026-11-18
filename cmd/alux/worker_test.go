@@ -35,26 +35,22 @@ func TestAnIdleWorkerWithNoSkillRunReadsIdleOnlyOnceNothingIsQueued(t *testing.T
 	}
 }
 
-func TestAWorkerEndsOnlyOnceItsSkillRunClosedAndTheSessionIsIdle(t *testing.T) {
+func TestASkillClosingNoLongerEndsTheWorker(t *testing.T) {
 	dir := t.TempDir()
 	s := session.New(&agent.Agent{}, nil)
-	run := &workerRun{key: "ABC-1", dir: dir, s: s, reg: registry.New(filepath.Join(dir, "sessions"), "t", dir), finished: make(chan workers.Final, 1)}
-	s.SetBusyForTest(true)
+	run := &workerRun{key: "ABC-1", dir: dir, s: s, reg: registry.New(filepath.Join(dir, "sessions"), "t", dir)}
 	run.ended = skillrun.Finished
+	s.PushAssistantForTest("PR is up.")
+	run.publish()
 	run.publish()
 	if _, err := os.Stat(filepath.Join(dir, "final.json")); err == nil {
-		t.Fatal("the worker ended while its closing turn was still running")
+		t.Error("the worker wrote final.json, which ends it for an older-build parent")
 	}
-	s.PushAssistantForTest("PR is up.")
-	s.SetBusyForTest(false)
-	run.publish()
-	run.publish()
-	var final workers.Final
-	if err := workers.ReadJSON(filepath.Join(dir, "final.json"), &final); err != nil || final.State != workers.Done || final.Message != "PR is up." {
-		t.Fatalf("final.json = %+v, %v", final, err)
+	if got := run.reg.Own().WorkerState; got != "idle" {
+		t.Errorf("after its skill run closed the worker publishes %q, want idle", got)
 	}
-	if got := <-run.finished; got != final || len(run.finished) != 0 {
-		t.Fatalf("finished %+v, and %d more", got, len(run.finished))
+	if first, second := run.takeHow(), run.takeHow(); first != workers.Done || second != "" {
+		t.Errorf("takeHow gave %q then %q, want done once", first, second)
 	}
 }
 

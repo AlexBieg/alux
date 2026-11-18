@@ -414,8 +414,13 @@ func run() error {
 	parentGate := func() error {
 		return parentRefusal(reg.Own().ParentSession, registry.Default("", "").Others())
 	}
-	handlers[workerStartTool] = workerStartHandler(func() string { return string(s.EffectiveMode()) }, sessionID, s.NoteWorker, parentGate)
-	handlers[workerStopTool] = workerStopHandler(project.Origin(), parentGate)
+	reports := &reportFetcher{report: attach.Report, offer: s.OfferReport, wake: s.Wake,
+		after: func(d time.Duration, f func()) { time.AfterFunc(d, f) }}
+	others := registry.Default("", "").Others
+	handlers[workerStartTool] = workerStartHandler(func() string { return string(s.EffectiveMode()) }, sessionID, s.NoteWorker, parentGate,
+		reports.markFresh, others)
+	handlers[workerStopTool] = workerStopHandler(stopDeps{origin: project.Origin(), self: sessionID, others: others, stop: stopSession, gate: parentGate,
+		delivered: func(c registry.Info) bool { return reports.covered(c.Session, c.Turns) && !s.ReportPending(c.Session) }})
 	handlers[workerReplyTool] = workerReplyHandler(sessionID, func() []registry.Info { return registry.Default("", "").Others() },
 		attach.ParkedPrompt, attach.AnswerPrompt, parentGate)
 	a.Screen = guardian.Gate{Client: judge, Criteria: mainCommands, Allowed: s.Allowed}
@@ -620,14 +625,19 @@ func run() error {
 		}
 		srv.Name = model.Names.Lookup
 		srv.Hello.Setup = model.Setup
-		publish := servedState(s, srv, reg)
-		publishServed = publish
 		var initial string
+		var how func() string
 		if isWorker {
 			initial = takeParentEnv()
 			if run, err = startWorkerRun(s, reg, key, mode, *prompt, logPath, sessionID, initial); err != nil {
 				return err
 			}
+			how = run.takeHow
+		}
+		publish, report := servedState(s, srv, reg, how)
+		ctl.Report = report
+		publishServed = publish
+		if run != nil {
 			publishServed = func() { publish(); run.publish() }
 		}
 		parents := newParentage(sessionID, initial, reg)
@@ -757,6 +767,7 @@ func run() error {
 			s.Wake()
 		}
 		questions.update(childrenOf(others, sessionID))
+		reports.update(childrenOf(others, sessionID))
 	})
 	defer stopWatching()
 	if watchParent {

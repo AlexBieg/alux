@@ -18,6 +18,7 @@ import (
 
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/ask"
+	"github.com/alexbieg/alux/internal/attach"
 	"github.com/alexbieg/alux/internal/orchestrator"
 	"github.com/alexbieg/alux/internal/paths"
 	"github.com/alexbieg/alux/internal/project"
@@ -39,7 +40,7 @@ func workersParam() anthropic.ToolUnionParam {
 		Description: anthropic.String("This repo's headless workers, one line each: key · stage · state · ⚑ when it waits on " +
 			"a prompt · mode · time since its last activity · workspace · audit log path. State is running, waiting, " +
 			"stalled (idle with a skill run open), idle (finished its turn with no skill run, still live), crashed (its process is gone with a prompt still parked), done or " +
-			"failed: <reason> (its skill run closed and it exited), or failed alone (it exited before it got going; its log says why).\n\n" +
+			"failed: <reason> (only from an older build, whose worker exited when its skill run closed), or failed alone (it exited before it got going; its log says why).\n\n" +
 			"Read-only, quick, and no approval is asked for it."),
 		InputSchema: anthropic.ToolInputSchemaParam{
 			Properties:  map[string]any{},
@@ -87,8 +88,9 @@ func workerStartParam() anthropic.ToolUnionParam {
 func workerStopParam() anthropic.ToolUnionParam {
 	return anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{
 		Name: workerStopTool,
-		Description: anthropic.String("Stop a worker of this repo, stopping for the user's yes. A live " +
-			"worker is sent SIGTERM and releases its workspace, keeping its described work; a crashed or failed one has its channel removed. " +
+		Description: anthropic.String("Stop a worker of this repo. It asks the user first, unless the worker is this " +
+			"session's own child, idle with nothing running, no pane attached, and its last report delivered. A live " +
+			"worker stops and releases its workspace, keeping its described work; a crashed or failed one has its channel removed. " +
 			"Refused while this session has a parent."),
 		InputSchema: anthropic.ToolInputSchemaParam{
 			Properties: map[string]any{
@@ -214,6 +216,9 @@ type workerDeps struct {
 	started func(key string)
 	// gate refuses while this session has a live parent; nil passes.
 	gate func() error
+	// fresh hears each key just before its worker is spawned; others lists the live sessions for the cap refusal. Both optional.
+	fresh  func(key string)
+	others func() []registry.Info
 }
 
 const (
@@ -405,6 +410,112 @@ func (f *questionFetcher) fetch() {
 	}
 }
 
+// reportFetcher pulls each child's latest idle-turn report once its published Turns passes what was delivered,
+// retrying each second while a fetch fails. A child seen first is seeded at its current Turns unless this session
+// just started it, so adoption and a restart replay nothing.
+type reportFetcher struct {
+	report func(pid int) (workers.Report, error)
+	offer  func(key, session string, turns int, block string) bool
+	wake   func()
+	after  func(d time.Duration, f func())
+
+	mu        sync.Mutex
+	latest    []registry.Info
+	delivered map[string]int
+	fresh     map[string]bool
+	retrying  bool
+}
+
+// markFresh says this session is starting the worker key, whose turns are all reported.
+func (f *reportFetcher) markFresh(key string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.fresh == nil {
+		f.fresh = map[string]bool{}
+	}
+	f.fresh[key] = true
+}
+
+// covered says the child session's report for turns has been delivered; a child never seen is not covered.
+func (f *reportFetcher) covered(session string, turns int) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	done, ok := f.delivered[session]
+	return ok && done >= turns
+}
+
+func (f *reportFetcher) update(children []registry.Info) {
+	f.record(children)
+	go f.fetch()
+}
+
+func (f *reportFetcher) record(children []registry.Info) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.delivered == nil {
+		f.delivered = map[string]int{}
+	}
+	for _, c := range children {
+		if _, ok := f.delivered[c.Session]; ok || c.Session == "" {
+			continue
+		}
+		f.delivered[c.Session] = c.Turns
+		if c.Worker != "" && f.fresh[c.Worker] {
+			f.delivered[c.Session] = 0
+			delete(f.fresh, c.Worker)
+		}
+	}
+	f.latest = children
+}
+
+func (f *reportFetcher) fetch() {
+	f.mu.Lock()
+	var due []registry.Info
+	for _, c := range f.latest {
+		if c.Session != "" && c.Turns > f.delivered[c.Session] {
+			due = append(due, c)
+		}
+	}
+	f.mu.Unlock()
+	missing := false
+	for _, c := range due {
+		r, err := f.report(c.PID)
+		if err != nil {
+			missing = true
+			continue
+		}
+		key := childKey(c)
+		if f.offer(key, c.Session, r.Turns, workers.ReportBlock(key, r.Turns, r.How, r.Text)) {
+			f.wake()
+		}
+		f.mu.Lock()
+		f.delivered[c.Session] = max(f.delivered[c.Session], r.Turns, c.Turns)
+		f.mu.Unlock()
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if missing && !f.retrying {
+		f.retrying = true
+		f.after(time.Second, func() {
+			f.mu.Lock()
+			f.retrying = false
+			f.mu.Unlock()
+			f.fetch()
+		})
+	}
+}
+
+// idle says o has ended its turn with nothing running: a worker's WorkerState, else a plain session's State.
+func idle(o registry.Info) bool {
+	if o.Tasks != 0 {
+		return false
+	}
+	if o.Worker != "" {
+		return o.WorkerState == "idle"
+	}
+	return o.State == registry.Idle
+}
+
 func startProcess(cmd *exec.Cmd) error {
 	if err := cmd.Start(); err != nil {
 		return err
@@ -470,11 +581,11 @@ func startWorker(ctx context.Context, in workerStartInput, d workerDeps, require
 		return "", err
 	}
 	if key != "" && workers.LiveKey(key) {
-		return "", fmt.Errorf("worker %s is already running", key)
+		return "", fmt.Errorf("worker %s is already running; stop it first", key)
 	}
 	if live, limit := workers.Live(d.origin), workers.MaxWorkers(); len(live) >= limit {
 		return "", fmt.Errorf("this repo has %d live worker(s) (%s) and MaxWorkers is %d; raise max_workers in ~/.config/alux/settings.json to run more",
-			len(live), strings.Join(live, ", "), limit)
+			len(live), strings.Join(markIdle(live, d), ", "), limit)
 	}
 	root, err := workers.Dir("")
 	if err != nil {
@@ -493,6 +604,9 @@ func startWorker(ctx context.Context, in workerStartInput, d workerDeps, require
 		}
 	}
 	dir := filepath.Join(root, key)
+	if d.fresh != nil {
+		d.fresh(key)
+	}
 	pid, logPath, err := spawnWorker(d, key, base, task)
 	if err != nil {
 		_ = os.Remove(dir)
@@ -512,6 +626,24 @@ func startWorker(ctx context.Context, in workerStartInput, d workerDeps, require
 		d.started(key)
 	}
 	return fmt.Sprintf("worker %s started: pid %d, log %s", key, pid, logPath), nil
+}
+
+// markIdle is live with each key that is an idle child of this session marked as one.
+func markIdle(live []string, d workerDeps) []string {
+	if d.others == nil || d.parent == "" {
+		return live
+	}
+	others := d.others()
+	out := make([]string, len(live))
+	for i, key := range live {
+		out[i] = key
+		for _, o := range others {
+			if o.Worker == key && o.ParentSession == d.parent && o.Origin == d.origin && idle(o) {
+				out[i] = key + " (idle child of this session)"
+			}
+		}
+	}
+	return out
 }
 
 func spawnWorker(d workerDeps, key, base, task string) (int, string, error) {
@@ -543,23 +675,52 @@ func spawnWorker(d workerDeps, key, base, task string) (int, string, error) {
 	return pid, logPath, nil
 }
 
-func stopWorker(raw, origin string, require requireFunc, gate func() error) (string, error) {
-	if err := passGate(gate); err != nil {
+// stopDeps is what stopping a worker reads from the running session.
+type stopDeps struct {
+	origin, self string
+	others       func() []registry.Info
+	// delivered says this session has delivered the child's report for its current Turns.
+	delivered func(child registry.Info) bool
+	stop      func(pid int) error
+	gate      func() error
+}
+
+// entryFor is the live registry entry the workers tool lists as key in origin.
+func entryFor(others []registry.Info, key, origin string) (registry.Info, bool) {
+	for _, o := range others {
+		if o.Origin == origin && (o.Worker != "" || o.ParentSession != "") && strings.EqualFold(childKey(o), key) {
+			return o, true
+		}
+	}
+	return registry.Info{}, false
+}
+
+// stopsUnasked says self may stop o without the user's yes: its own detached child, idle with its last turn reported.
+func stopsUnasked(o registry.Info, self string, delivered func(registry.Info) bool) bool {
+	return self != "" && o.ParentSession == self && idle(o) && o.Detached && delivered(o)
+}
+
+// stopWorker asks the user before stopping key unless it is an idle child of this session; require is nil when nobody can answer.
+func stopWorker(raw string, d stopDeps, require requireFunc) (string, error) {
+	if err := passGate(d.gate); err != nil {
 		return "", err
 	}
 	key, err := checkKey(raw)
 	if err != nil || key == "" {
 		return "", fmt.Errorf("%q is not a worker key", raw)
 	}
-	pid, crashed, found := 0, false, false
-	for _, t := range workers.Read(origin) {
-		if t.Key == key {
-			pid, found = t.PID, true
-			crashed = t.State == workers.Crashed || t.State == workers.Failed || t.State == workers.Done
+	entry, live := entryFor(d.others(), key, d.origin)
+	pid, crashed, found := entry.PID, false, live
+	if !found {
+		for _, t := range workers.Read(d.origin) {
+			if t.Key == key {
+				pid, found = t.PID, true
+				crashed = t.State == workers.Crashed || t.State == workers.Failed || t.State == workers.Done
+			}
 		}
 	}
 	if !found {
-		if m, ok := workers.Starting(key); ok && m.Origin == origin {
+		if m, ok := workers.Starting(key); ok && m.Origin == d.origin {
 			pid, found = m.PID, true
 		}
 	}
@@ -570,14 +731,20 @@ func stopWorker(raw, origin string, require requireFunc, gate func() error) (str
 	if err != nil {
 		return "", err
 	}
-	label, body := "stop worker "+key, fmt.Sprintf("kill -TERM %d", pid)
-	if crashed {
-		body = "rm -r " + dir
+	unasked := live && stopsUnasked(entry, d.self, d.delivered)
+	if !unasked {
+		label, body := "stop worker "+key, fmt.Sprintf("kill -TERM %d", pid)
+		if crashed {
+			body = "rm -r " + dir
+		}
+		if require == nil {
+			return "", errors.New("stopping a worker needs the user's yes, and there is nobody here to give it")
+		}
+		if !require(label, body, "stopping a worker ends its agent") {
+			return "", errors.New("the user declined to " + label + "; nothing changed")
+		}
 	}
-	if !require(label, body, "stopping a worker ends its agent") {
-		return "", errors.New("the user declined to " + label + "; nothing changed")
-	}
-	if err := passGate(gate); err != nil {
+	if err := passGate(d.gate); err != nil {
 		return "", err
 	}
 	if crashed {
@@ -586,10 +753,34 @@ func stopWorker(raw, origin string, require requireFunc, gate func() error) (str
 		}
 		return "removed crashed worker " + key + "'s channel " + dir, nil
 	}
-	if err := syscall.Kill(pid, syscall.SIGTERM); err != nil {
-		return "", fmt.Errorf("signalling worker %s (pid %d): %w", key, pid, err)
+	if live {
+		now, ok := entryFor(d.others(), key, d.origin)
+		if !ok || now.PID != pid || now.Session != entry.Session {
+			return "", fmt.Errorf("worker %s is no longer pid %d's session %s; nothing stopped", key, pid, entry.Session)
+		}
+		if unasked && !stopsUnasked(now, d.self, d.delivered) {
+			return "", fmt.Errorf("worker %s is no longer an idle child with its report delivered; nothing stopped", key)
+		}
 	}
-	return fmt.Sprintf("sent SIGTERM to worker %s (pid %d); it releases its workspace as it exits", key, pid), nil
+	if err := d.stop(pid); err != nil {
+		return "", fmt.Errorf("stopping worker %s (pid %d): %w", key, pid, err)
+	}
+	if unasked {
+		return "stopped idle child " + key + " without asking", nil
+	}
+	return fmt.Sprintf("stopped worker %s (pid %d); it releases its workspace as it exits", key, pid), nil
+}
+
+// stopSession ends the session in pid through its control socket, or with SIGTERM when it has none yet.
+func stopSession(pid int) error {
+	path, err := attach.ControlPath(pid)
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		return syscall.Kill(pid, syscall.SIGTERM)
+	}
+	return attach.StopSession(pid)
 }
 
 // gated adapts cb.Require, refusing outright when nobody is there to answer.
@@ -606,7 +797,7 @@ func toolResult(id string, out string, err error) anthropic.ContentBlockParamUni
 	return anthropic.NewToolResultBlock(id, out, false)
 }
 
-func workerStartHandler(mode func() string, parent string, started func(key string), gate func() error) agent.Handler {
+func workerStartHandler(mode func() string, parent string, started func(key string), gate func() error, fresh func(key string), others func() []registry.Info) agent.Handler {
 	return func(ctx context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
 		var in workerStartInput
 		if err := decodeInput(call.Input, &in); err != nil {
@@ -615,7 +806,7 @@ func workerStartHandler(mode func() string, parent string, started func(key stri
 		if cb.Require == nil {
 			return toolResult(call.ID, "", errors.New("starting a worker needs the user's yes, and there is nobody here to give it"))
 		}
-		d := workerDeps{mode: mode(), parent: parent, started: started, gate: gate, spawn: startProcess, resolveAt: func(ctx context.Context) (string, error) {
+		d := workerDeps{mode: mode(), parent: parent, started: started, gate: gate, fresh: fresh, others: others, spawn: startProcess, resolveAt: func(ctx context.Context) (string, error) {
 			commits, err := orchestrator.JJ{}.Resolve(ctx, project.Root(), "@-")
 			if err == nil && len(commits) != 1 {
 				err = fmt.Errorf("@- is %d commits, not one", len(commits))
@@ -642,7 +833,7 @@ func workerStartHandler(mode func() string, parent string, started func(key stri
 	}
 }
 
-func workerStopHandler(origin string, gate func() error) agent.Handler {
+func workerStopHandler(d stopDeps) agent.Handler {
 	return func(ctx context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
 		var in struct {
 			Key string `json:"key"`
@@ -650,10 +841,11 @@ func workerStopHandler(origin string, gate func() error) agent.Handler {
 		if err := decodeInput(call.Input, &in); err != nil {
 			return toolResult(call.ID, "", err)
 		}
-		if cb.Require == nil {
-			return toolResult(call.ID, "", errors.New("stopping a worker needs the user's yes, and there is nobody here to give it"))
+		var require requireFunc
+		if cb.Require != nil {
+			require = gated(ctx, cb)
 		}
-		out, err := stopWorker(in.Key, origin, gated(ctx, cb), gate)
+		out, err := stopWorker(in.Key, d, require)
 		return toolResult(call.ID, out, err)
 	}
 }

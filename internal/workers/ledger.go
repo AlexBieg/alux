@@ -51,6 +51,9 @@ const (
 	Adopted = "adopted"
 )
 
+// sessionState is the ledger state of a plain session, which publishes no WorkerState.
+var sessionState = map[registry.State]string{registry.Idle: "idle", registry.Working: "running", registry.Waiting: "waiting"}
+
 var ticketKey = regexp.MustCompile(`^[A-Z][A-Z0-9]+-\d+$`)
 
 // Source is "ticket" for a key shaped like a tracker issue, else "adhoc".
@@ -91,6 +94,9 @@ func Read(origin string) []Worker {
 		t := Worker{Key: key, Source: source, Origin: info.Origin, PID: info.PID, Session: info.Session,
 			Slot: info.Workspace, Mode: info.Mode, Stage: info.Stage, State: info.WorkerState, Waiting: info.PromptID != "",
 			Transcript: info.Transcript, Log: info.Log, ParentSession: info.ParentSession}
+		if source == Adopted {
+			t.State = sessionState[info.State]
+		}
 		if t.State == "" {
 			t.State = "running"
 		}

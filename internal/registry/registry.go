@@ -60,6 +60,8 @@ type Info struct {
 	// Dumps is a served session that writes its goroutines to its log on SIGUSR1, which would kill one that does not.
 	Dumps         bool   `json:"dumps,omitempty"`
 	ParentSession string `json:"parentSession,omitempty"`
+	// Turns counts the turns the session has ended idle; an older build leaves it 0.
+	Turns int `json:"turns,omitempty"`
 }
 
 // Registry is this session's view of every running alux.
@@ -141,6 +143,7 @@ type Patch struct {
 	Tasks         *int
 	Dumps         *bool
 	ParentSession *string
+	Turns         *int
 }
 
 // Publish updates this session's entry. Written to a temporary file and renamed, so a reader
@@ -212,6 +215,9 @@ func (r *Registry) Publish(patch Patch) {
 	}
 	if patch.ParentSession != nil {
 		r.own.ParentSession = *patch.ParentSession
+	}
+	if patch.Turns != nil {
+		r.own.Turns = *patch.Turns
 	}
 	r.own.UpdatedAt = time.Now().UnixMilli()
 	own := r.own
@@ -353,7 +359,7 @@ func (r *Registry) Watch(interval time.Duration, onChange func([]Info)) (stop fu
 func fingerprint(sessions []Info) string {
 	var b strings.Builder
 	for _, s := range sessions {
-		fmt.Fprintf(&b, "%d:%s:%s:%s:%s:%t:%s:%s:%s:%s:%s:%s:%s:%t:%s;", s.PID, s.Name, s.Topic, s.Workspace, s.State, s.Unseen, s.Change, s.LastMessage, s.Worker, s.PromptID, s.Origin, s.Stage, s.WorkerState, s.Detached, s.ParentSession)
+		fmt.Fprintf(&b, "%d:%s:%s:%s:%s:%t:%s:%s:%s:%s:%s:%s:%s:%t:%s:%d;", s.PID, s.Name, s.Topic, s.Workspace, s.State, s.Unseen, s.Change, s.LastMessage, s.Worker, s.PromptID, s.Origin, s.Stage, s.WorkerState, s.Detached, s.ParentSession, s.Turns)
 	}
 	return b.String()
 }

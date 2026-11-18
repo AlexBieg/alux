@@ -35,8 +35,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// serveSession keeps the session running for whichever TUI attaches, until SIGTERM or SIGINT, or for a
-// worker until it finishes.
+// serveSession keeps the session running for whichever TUI attaches, until SIGTERM or SIGINT.
 func serveSession(s *session.Session, srv *attach.Server, reg *registry.Registry, run *workerRun) error {
 	signal.Ignore(syscall.SIGHUP)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
@@ -46,10 +45,6 @@ func serveSession(s *session.Session, srv *attach.Server, reg *registry.Registry
 	reg.Publish(registry.Patch{Dumps: &dumps})
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve() }()
-	var finished <-chan workers.Final
-	if run != nil {
-		finished = run.finished
-	}
 	fmt.Fprintf(os.Stderr, "alux: serving pid %d; attach with: alux attach %d\n", os.Getpid(), os.Getpid())
 	var err error
 	select {
@@ -58,8 +53,6 @@ func serveSession(s *session.Session, srv *attach.Server, reg *registry.Registry
 			err = workers.MarkStopped(run.key)
 		}
 	case err = <-served:
-	case final := <-finished:
-		fmt.Fprintf(os.Stderr, "alux: %s %s (%s); exiting\n", run.key, final.State, final.How)
 	}
 	s.Cancel()
 	return errors.Join(err, srv.Close())
@@ -78,20 +71,27 @@ func dumpOnSignal() {
 }
 
 // servedState returns a publisher of the session's state for other panes, which runs whether or not a
-// TUI is attached; a finish with none attached stays unseen until one attaches and is focused.
-func servedState(s *session.Session, srv *attach.Server, reg *registry.Registry) func() {
+// TUI is attached, and the capture of its latest idle turn; a finish with none attached stays unseen until
+// one attaches and is focused. how, which may be nil, is taken at each capture.
+func servedState(s *session.Session, srv *attach.Server, reg *registry.Registry, how func() string) (func(), func() workers.Report) {
 	var mu sync.Mutex
+	var turns turnLog
 	last, lastMessage, lastTasks, lastTopic := registry.Idle, "", 0, ""
-	return func() {
+	publish := func() {
 		mu.Lock()
 		defer mu.Unlock()
 		snap := s.Snapshot()
+		bumped := turns.observe(snap, how)
 		state, message, tasks, topic := ui.SessionState(snap), ui.LastMessage(snap), ui.SessionTasks(snap), snap.Topic
-		if state == last && message == lastMessage && tasks == lastTasks && topic == lastTopic {
+		if !bumped && state == last && message == lastMessage && tasks == lastTasks && topic == lastTopic {
 			return
 		}
 		lastTasks, lastTopic = tasks, topic
 		patch := registry.Patch{State: &state, LastMessage: &message, Tasks: &tasks, Topic: &topic}
+		if bumped {
+			n := turns.last.Turns
+			patch.Turns = &n
+		}
 		if last == registry.Working && state == registry.Idle && !srv.Attached() {
 			unseen := true
 			patch.Unseen = &unseen
@@ -99,6 +99,48 @@ func servedState(s *session.Session, srv *attach.Server, reg *registry.Registry)
 		last, lastMessage = state, message
 		reg.Publish(patch)
 	}
+	report := func() workers.Report {
+		mu.Lock()
+		defer mu.Unlock()
+		return turns.last
+	}
+	return publish, report
+}
+
+// turnLog counts the turns a session ends idle and captures each one's reply.
+type turnLog struct {
+	pending bool
+	// seen is how many items the snapshot held at the last capture, so a turn with no user item cannot claim an older reply.
+	seen int
+	last workers.Report
+}
+
+// observe bumps the count and captures the turn when snap is idle after a Working or Waiting state, reporting whether it did.
+func (l *turnLog) observe(snap session.Snapshot, how func() string) bool {
+	state := ui.SessionState(snap)
+	if state == registry.Working || state == registry.Waiting {
+		l.pending = true
+	}
+	if !l.pending || state != registry.Idle || snap.Busy || ui.SessionTasks(snap) > 0 || snap.PromptSeq != 0 || len(snap.Queued) > 0 {
+		return false
+	}
+	from := l.seen
+	if from > len(snap.Items) {
+		from = 0
+	}
+	text := "(no reply)"
+	for i := len(snap.Items) - 1; i >= from && snap.Items[i].Kind != session.KindUser; i-- {
+		if reply := strings.TrimSpace(snap.Items[i].Text); snap.Items[i].Kind == session.KindAssistant && reply != "" {
+			text = reply
+			break
+		}
+	}
+	l.pending, l.seen = false, len(snap.Items)
+	l.last = workers.Report{Turns: l.last.Turns + 1, Text: text}
+	if how != nil {
+		l.last.How = how()
+	}
+	return true
 }
 
 // mailbox returns a send that never blocks, delivering in order once ready is closed. Unbounded on

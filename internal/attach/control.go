@@ -20,7 +20,7 @@ import (
 // controlTimeout bounds one control request, which a TUI makes from its event loop.
 const controlTimeout = time.Second
 
-// controlRequest is the one line a control connection sends; Op is "prompt", "answer", "message", "stop", "watched" or "adopt".
+// controlRequest is the one line a control connection sends; Op is "prompt", "answer", "message", "stop", "watched", "adopt" or "report".
 type controlRequest struct {
 	Op      string      `json:"op"`
 	ID      string      `json:"id,omitempty"`
@@ -34,6 +34,7 @@ type controlReply struct {
 	Prompt   *workers.Prompt `json:"prompt,omitempty"`
 	Resolved bool            `json:"resolved,omitempty"`
 	Watched  bool            `json:"watched,omitempty"`
+	Report   *workers.Report `json:"report,omitempty"`
 	Err      string          `json:"err,omitempty"`
 }
 
@@ -62,7 +63,9 @@ type Control struct {
 	// Watched reports whether a TUI is attached; nil answers that none is.
 	Watched func() bool
 	// Adopt makes the session parent this worker's parent, or says why it will not; nil refuses every adoption.
-	Adopt   func(parent string) error
+	Adopt func(parent string) error
+	// Report is the capture of the session's latest idle turn; nil refuses.
+	Report  func() workers.Report
 	session ui.SessionClient
 	ln      *net.UnixListener
 	refuse  func(pid int) error
@@ -169,6 +172,12 @@ func (ctl *Control) do(r controlRequest) controlReply {
 			return controlReply{Err: err.Error()}
 		}
 		return controlReply{}
+	case "report":
+		if ctl.Report == nil {
+			return controlReply{Err: "this session keeps no reports"}
+		}
+		rep := ctl.Report()
+		return controlReply{Report: &rep}
 	default:
 		return controlReply{Err: fmt.Sprintf("unknown op %q", r.Op)}
 	}
@@ -238,4 +247,16 @@ func SendMessage(pid int, text string) error {
 func Adopt(pid int, parent string) error {
 	_, err := control(pid, controlRequest{Op: "adopt", Parent: parent})
 	return err
+}
+
+// Report is the capture of the latest idle turn of the session in pid.
+func Report(pid int) (workers.Report, error) {
+	reply, err := control(pid, controlRequest{Op: "report"})
+	if err == nil && reply.Report == nil {
+		err = fmt.Errorf("session %d sent no report", pid)
+	}
+	if err != nil {
+		return workers.Report{}, err
+	}
+	return *reply.Report, nil
 }

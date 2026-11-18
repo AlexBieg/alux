@@ -48,18 +48,16 @@ func requireSlot(worker bool, slot *orchestrator.Slot) error {
 }
 
 // workerRun is a served session running as a worker: it publishes the worker's status as the session
-// changes, and once the skill run has closed and the session is idle it writes final.json and ends.
+// changes, and records how its skill run closed for the next idle turn's report.
 type workerRun struct {
 	key, dir string
 	s        *session.Session
 	reg      *registry.Registry
-	finished chan workers.Final
 
 	mu     sync.Mutex
 	ended  string
 	last   activity
 	lastAt int64
-	done   bool
 }
 
 // sessionShape is subagent.NewID's output.
@@ -84,7 +82,7 @@ func startWorkerRun(s *session.Session, reg *registry.Registry, key string, mode
 	if err := workers.WriteJSON(filepath.Join(dir, "worker.json"), meta); err != nil {
 		return nil, err
 	}
-	t := &workerRun{key: key, dir: dir, s: s, reg: reg, finished: make(chan workers.Final, 1), lastAt: time.Now().UnixMilli()}
+	t := &workerRun{key: key, dir: dir, s: s, reg: reg, lastAt: time.Now().UnixMilli()}
 	s.OnSkillClosed = func(how string) {
 		t.mu.Lock()
 		t.ended = how
@@ -208,19 +206,6 @@ func (t *workerRun) publish() {
 	id := attach.PromptID(os.Getpid(), snap)
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.done {
-		return
-	}
-	// Ended only once the closing reply is written, so the final message is the agent's last word.
-	if t.ended != "" && !snap.Busy && id == "" {
-		t.done = true
-		final := finalOf(t.ended, lastReply(snap))
-		if err := workers.WriteJSON(filepath.Join(t.dir, "final.json"), final); err != nil {
-			fmt.Fprintln(os.Stderr, "alux: writing final.json:", err)
-		}
-		t.finished <- final
-		return
-	}
 	if now := activityOf(snap); now != t.last {
 		t.last, t.lastAt = now, time.Now().UnixMilli()
 	}
@@ -228,21 +213,19 @@ func (t *workerRun) publish() {
 	t.reg.Publish(registry.Patch{PromptID: &id, Stage: &stage, WorkerState: &state, LastActivity: &t.lastAt})
 }
 
-func finalOf(how, message string) workers.Final {
-	state := workers.Failed
-	if how == skillrun.Finished {
-		state = workers.Done
+// takeHow is "done" or "failed (<how>)" for a skill run that closed since it was last taken, else "".
+func (t *workerRun) takeHow() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	how := t.ended
+	t.ended = ""
+	switch how {
+	case "":
+		return ""
+	case skillrun.Finished:
+		return workers.Done
 	}
-	return workers.Final{V: workers.Version, State: state, How: how, Message: message}
-}
-
-func lastReply(snap session.Snapshot) string {
-	for i := len(snap.Items) - 1; i >= 0; i-- {
-		if snap.Items[i].Kind == session.KindAssistant {
-			return strings.TrimSpace(snap.Items[i].Text)
-		}
-	}
-	return ""
+	return workers.Failed + " (" + how + ")"
 }
 
 // workerState is "waiting" while a prompt is parked; when not busy, queued or awaiting a subagent of its own, "stalled" with a skill run open and "idle" without; else "running".

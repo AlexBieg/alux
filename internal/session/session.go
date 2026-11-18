@@ -246,6 +246,9 @@ type Session struct {
 	// workerQuestions are rendered question blocks not yet sent; shownQuestions holds every prompt id offered. Held under mu.
 	workerQuestions []workerQuestion
 	shownQuestions  map[string]bool
+	// workerReports are children's idle-turn reports not yet sent; shownReports holds each child session's turns offered. Held under mu.
+	workerReports []workerReport
+	shownReports  map[workerTurn]bool
 	// clears counts /clear, not forks; workerGens is clears when each worker key was started. Held under mu.
 	clears     int
 	workerGens map[string]int
@@ -880,7 +883,7 @@ func (s *Session) DropQueued() int {
 func (s *Session) PendingBlock() string {
 	parts := []string{}
 	s.collectWorkers()
-	for _, block := range []string{s.takeSteering(), s.landed(), s.checkIns(), s.takeWorkerFinals(), s.takeWorkerQuestions(), s.takeParentNotes()} {
+	for _, block := range []string{s.takeSteering(), s.landed(), s.checkIns(), s.takeWorkerFinals(), s.takeWorkerReports(), s.takeWorkerQuestions(), s.takeParentNotes()} {
 		if block != "" {
 			parts = append(parts, block)
 		}
@@ -1201,12 +1204,14 @@ func (s *Session) handle(text string) {
 // what keeps the two deliveries from both reporting the same run.
 func (s *Session) resume() {
 	s.collectWorkers()
-	block, notes, finals, questions := s.landed(), s.checkIns(), s.takeWorkerFinals(), s.takeWorkerQuestions()
+	block, notes, finals, reports, questions := s.landed(), s.checkIns(), s.takeWorkerFinals(), s.takeWorkerReports(), s.takeWorkerQuestions()
 	switch {
 	case block != "":
 		s.push(KindInfo, "↻ a background run landed — picking it up", "", "")
 	case finals != "":
 		s.push(KindInfo, "↻ a worker finished — picking it up", "", "")
+	case reports != "":
+		s.push(KindInfo, "↻ a child reported — picking it up", "", "")
 	case questions != "":
 		s.push(KindInfo, "↻ a worker asked a question — picking it up", "", "")
 	case notes != "":
@@ -1218,7 +1223,7 @@ func (s *Session) resume() {
 		return
 	}
 	s.update(func(snap *Snapshot) { snap.Woken = true })
-	s.turn(strings.TrimSpace(block + "\n\n" + finals + "\n\n" + questions + "\n\n" + notes))
+	s.turn(strings.TrimSpace(block + "\n\n" + finals + "\n\n" + reports + "\n\n" + questions + "\n\n" + notes))
 }
 
 // turn runs one exchange against the model, from a prompt already composed. The caller decides
@@ -1405,7 +1410,7 @@ func (s *Session) killHeld() {
 // unchanged in the transcript; only what is sent to the model carries the prefix.
 func (s *Session) withOutcomes(text string) string {
 	s.collectWorkers()
-	block := strings.TrimSpace(s.landed() + "\n\n" + s.checkIns() + "\n\n" + s.takeWorkerFinals() + "\n\n" + s.takeWorkerQuestions() + "\n\n" + s.takeParentNotes())
+	block := strings.TrimSpace(s.landed() + "\n\n" + s.checkIns() + "\n\n" + s.takeWorkerFinals() + "\n\n" + s.takeWorkerReports() + "\n\n" + s.takeWorkerQuestions() + "\n\n" + s.takeParentNotes())
 	if block == "" {
 		return text
 	}
@@ -1509,6 +1514,60 @@ func (s *Session) takeWorkerQuestions() string {
 		blocks = append(blocks, scrub.Text(block))
 	}
 	s.workerQuestions = nil
+	return strings.Join(blocks, "\n\n")
+}
+
+type workerReport struct {
+	key, session, block string
+}
+
+type workerTurn struct {
+	session string
+	turns   int
+}
+
+// OfferReport queues block, child key's report for turn turns of its session, reporting whether it is new.
+func (s *Session) OfferReport(key, session string, turns int, block string) bool {
+	s.mu.Lock()
+	id := workerTurn{session, turns}
+	if s.shownReports[id] {
+		s.mu.Unlock()
+		return false
+	}
+	if s.shownReports == nil {
+		s.shownReports = map[workerTurn]bool{}
+	}
+	s.shownReports[id] = true
+	s.workerReports = append(s.workerReports, workerReport{key: key, session: session, block: block})
+	s.mu.Unlock()
+	s.push(KindInfo, fmt.Sprintf("child %s ended a turn", key), "", "")
+	return true
+}
+
+// ReportPending reports whether a report from the child session is queued but not yet sent.
+func (s *Session) ReportPending(session string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, r := range s.workerReports {
+		if r.session == session {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Session) takeWorkerReports() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var blocks []string
+	for _, r := range s.workerReports {
+		block := r.block
+		if gen, ok := s.workerGens[r.key]; ok && gen != s.clears {
+			block = fmt.Sprintf("Worker %s was started before /clear; you did not start it in this conversation.\n", r.key) + block
+		}
+		blocks = append(blocks, scrub.Text(block))
+	}
+	s.workerReports = nil
 	return strings.Join(blocks, "\n\n")
 }
 

@@ -75,6 +75,26 @@ func TestWorkerStartRefusesAWorkerPastMaxWorkers(t *testing.T) {
 	}
 }
 
+func TestTheCapRefusalMarksAnIdleChildOfThisSession(t *testing.T) {
+	d := startable(t)
+	d.parent = "aaaaaaaaaaaaaaaa"
+	yes := func(string, string, string) bool { return true }
+	if _, err := startWorker(context.Background(), workerStartInput{Key: "ABC-1", Task: "first"}, d, yes); err != nil {
+		t.Fatal(err)
+	}
+	d.others = func() []registry.Info {
+		return []registry.Info{{Worker: "ABC-1", ParentSession: d.parent, Origin: d.origin, WorkerState: "idle"}}
+	}
+	_, err := startWorker(context.Background(), workerStartInput{Key: "ABC-2", Task: "second"}, d, yes)
+	if err == nil || !strings.Contains(err.Error(), "(ABC-1 (idle child of this session))") {
+		t.Errorf("the cap refusal gave %v, want ABC-1 marked as an idle child", err)
+	}
+	_, err = startWorker(context.Background(), workerStartInput{Key: "ABC-1", Task: "again"}, d, yes)
+	if err == nil || !strings.Contains(err.Error(), "already running; stop it first") {
+		t.Errorf("restarting a live idle worker's key gave %v", err)
+	}
+}
+
 func TestAWorkerThatExitsBeforeRegisteringIsReportedWithItsLog(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	logPath := filepath.Join(t.TempDir(), "T-1.log")
