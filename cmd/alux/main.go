@@ -575,8 +575,8 @@ func run() error {
 	if lander == nil {
 		commands.Unconfigured["land"], commands.Unconfigured["resume"] = true, true
 	}
-	workspace := project.Workspace()
-	reg.Publish(registry.Patch{Session: &sessionID, Workspace: &workspace})
+	workspace, transcript := project.Workspace(), s.Transcript.Path()
+	reg.Publish(registry.Patch{Session: &sessionID, Workspace: &workspace, Transcript: &transcript})
 	defer reg.Remove()
 
 	var run *workerRun
