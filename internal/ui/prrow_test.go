@@ -59,12 +59,25 @@ func TestStatusIconsAreOneCellWide(t *testing.T) {
 	}
 }
 
-func TestADraftsGlyphTakesItsCIColour(t *testing.T) {
-	_, failing := itemIcon(prs.Item{PR: prs.PR{Draft: true, Checks: "FAILURE"}, Status: prs.StatusDraft})
-	_, passing := itemIcon(prs.Item{PR: prs.PR{Draft: true, Checks: "SUCCESS"}, Status: prs.StatusDraft})
-	_, none := itemIcon(prs.Item{PR: prs.PR{Draft: true}, Status: prs.StatusDraft})
-	if failing.GetForeground() != errorColor || passing.GetForeground() != readyColor || none.GetForeground() != mutedColor {
-		t.Errorf("draft inks failing/passing/none = %v/%v/%v", failing.GetForeground(), passing.GetForeground(), none.GetForeground())
+func TestDraftAndWaitingGlyphsTakeTheirCIColour(t *testing.T) {
+	cases := []struct {
+		status prs.Status
+		checks string
+		want   any
+	}{
+		{prs.StatusDraft, "FAILURE", errorColor},
+		{prs.StatusDraft, "SUCCESS", readyColor},
+		{prs.StatusDraft, "", mutedColor},
+		{prs.StatusWaiting, "SUCCESS", readyColor},
+		{prs.StatusWaiting, "PENDING", workingColor},
+		{prs.StatusWaiting, "", mutedColor},
+		{prs.StatusRequiredReview, "SUCCESS", pendingColor},
+	}
+	for _, c := range cases {
+		_, style := itemIcon(prs.Item{PR: prs.PR{Checks: c.checks}, Status: c.status})
+		if got := style.GetForeground(); got != c.want {
+			t.Errorf("%s with checks %q inked %v, want %v", c.status, c.checks, got, c.want)
+		}
 	}
 }
 

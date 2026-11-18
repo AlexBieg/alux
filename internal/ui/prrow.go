@@ -77,7 +77,7 @@ const (
 	iconDraft    = "○"
 )
 
-const iconLegend = "✓ ready (red: required check failing) · ≠ conflict · ✗ changes asked · ● CI failing · ↻ CI running · ◷ awaiting review (yellow: approved, required review missing) · ○ draft (coloured by CI) · R reviewed (dim: PR moved since) · ┬├└ stack (dim rows: not in your lists) · time idle"
+const iconLegend = "✓ ready (red: required check failing) · ≠ conflict · ✗ changes asked · ● CI failing · ↻ CI running · ◷ awaiting review (coloured by CI; yellow: approved, required review missing) · ○ draft (coloured by CI) · R reviewed (dim: PR moved since) · ┬├└ stack (dim rows: not in your lists) · time idle"
 
 func statusIcon(s prs.Status) (string, lipgloss.Style) {
 	switch s {
@@ -101,10 +101,10 @@ func statusIcon(s prs.Status) (string, lipgloss.Style) {
 	return iconWaiting, dimStyle
 }
 
-// itemIcon is statusIcon, with a draft's glyph inked by its CI state.
+// itemIcon is statusIcon, with a draft's or waiting PR's glyph inked by its CI state.
 func itemIcon(it prs.Item) (string, lipgloss.Style) {
 	glyph, style := statusIcon(it.Status)
-	if it.Status == prs.StatusDraft {
+	if it.Status == prs.StatusDraft || it.Status == prs.StatusWaiting {
 		if ci, ciStyle := checksIcon(it.PR); ci != " " {
 			style = ciStyle
 		}
