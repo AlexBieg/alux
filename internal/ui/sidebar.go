@@ -12,6 +12,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/alexbieg/alux/internal/procs"
+	"github.com/alexbieg/alux/internal/prs"
 	"github.com/alexbieg/alux/internal/registry"
 	"github.com/alexbieg/alux/internal/session"
 	"github.com/alexbieg/alux/internal/skills"
@@ -220,6 +221,7 @@ type sideTarget struct {
 	scroll     bool
 	skill      bool
 	workspaces bool
+	url        string
 	pid        int
 	// stop is the session x stops from this row, named stopName in the prompt.
 	stop     int
@@ -253,6 +255,7 @@ type sideItems struct {
 	// nested is each child drawn under its parent's row; parentName is the parent of each waiting child.
 	nested     map[int]bool
 	parentName map[int]string
+	myPRs      []prs.Item
 }
 
 // nestWorkers moves each non-waiting child to just after its parent's row and names the parent of each waiting one.
@@ -326,6 +329,9 @@ func (m *Model) sideItems() sideItems {
 	}
 	it.procs = m.rowProcs()
 	it.skill = m.snap.Skill
+	for _, s := range m.prStates {
+		it.myPRs = append(it.myPRs, s.Queue.Mine...)
+	}
 	return it
 }
 
@@ -467,7 +473,7 @@ func (m *Model) openRows(it sideItems, width, room int) ([]string, []sideTarget)
 			groups = append(groups, sideGroup{head: head, rows: rows, fixed: fixed})
 		}
 	}
-	var need, agents, land, commands, skill, sessions []sideRow
+	var need, agents, land, commands, skill, sessions, myPRs []sideRow
 	need = m.paneSideRows(it, it.needSessions, width)
 	sessions = m.paneSideRows(it, it.sessions, width)
 	need = append(need, m.agentSideRows(it.needRuns, width)...)
@@ -494,6 +500,12 @@ func (m *Model) openRows(it sideItems, width, room int) ([]string, []sideTarget)
 	add("COMMANDS", false, commands)
 	add("SKILL", false, skill)
 	add("SESSIONS", false, sessions)
+	for _, it := range it.myPRs {
+		glyph, style := statusIcon(it.Status)
+		myPRs = append(myPRs, sideRow{lines: []string{glyphRow(style.Render(glyph), fmt.Sprintf("#%d %s", it.Number, it.Title), "", width)},
+			target: sideTarget{url: it.URL}})
+	}
+	add("MY PRS", false, myPRs)
 	if len(groups) == 0 {
 		return []string{dimStyle.Render("nothing running")}, []sideTarget{{}}
 	}
@@ -922,6 +934,9 @@ func (m *Model) activate(t sideTarget) tea.Cmd {
 		return m.openSkill()
 	case t.workspaces:
 		return m.openWorkspaces()
+	case t.url != "":
+		url := t.url
+		return func() tea.Msg { return openedMsg{err: openURL(url)} }
 	case t.run != 0 && !t.scroll:
 		return m.openRun(t.run)
 	case t.run != 0 || t.call != "":

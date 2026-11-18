@@ -1274,6 +1274,9 @@ func TestLongTextWrapsOnEverySurface(t *testing.T) {
 			settle(m)
 			m.snap.Procs = []procs.Info{{Command: "STARTCOMMAND " + words(8, ""), Call: "c1"}}
 		}, []string{"STARTLAND", "STARTCOMMAND"}},
+		{"my PR row", func(m *Model, _ *session.Session) {
+			send(m, PRsMsg{States: []prs.RepoState{{Repo: "acme/web", Queue: prs.Queue{Mine: []prs.Item{pr(4321, "STARTPR "+words(8, ""))}}}}})
+		}, []string{"#4321 STARTPR"}},
 		{"expanded run head", func(m *Model, s *session.Session) {
 			s.Roster = subagent.NewRoster(nil)
 			id := s.Roster.AddForTest(subagent.Run{Agent: "research", Name: "STARTNAME " + words(8, "ENDNAME"),
@@ -1489,7 +1492,7 @@ func TestLongTextWrapsOnEverySurface(t *testing.T) {
 		}, []string{"Authenticate", "ENDNODE"}},
 	}
 	// The running box's cases run with it open, at widths that allow it.
-	inBox := map[string]bool{"notice": true, "agent row": true, "focused agent row": true, "running box": true, "skill section": true, "session row topic": true, "file row": true}
+	inBox := map[string]bool{"notice": true, "agent row": true, "focused agent row": true, "running box": true, "skill section": true, "session row topic": true, "my PR row": true}
 	for _, c := range cases {
 		widths := []int{40, 80}
 		if inBox[c.name] {

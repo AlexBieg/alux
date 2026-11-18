@@ -384,8 +384,8 @@ func TestAPRFlowRowShowsTheOpenPRItsBookmarkHeads(t *testing.T) {
 			t.Errorf("the PR-flow card is missing %q:\n%s", want, out)
 		}
 	}
-	if strings.Contains(out, "#1 ") {
-		t.Errorf("a PR from another repo with the same branch name was joined:\n%s", out)
+	if card := ansi.Strip(m.pane.GetContent()); strings.Contains(card, "#1 ") {
+		t.Errorf("a PR from another repo with the same branch name was joined:\n%s", card)
 	}
 }
 

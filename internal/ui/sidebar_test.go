@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/alexbieg/alux/internal/prs"
 	"github.com/alexbieg/alux/internal/registry"
 	"github.com/alexbieg/alux/internal/subagent"
 	"github.com/charmbracelet/x/ansi"
@@ -431,6 +432,30 @@ func TestClickingAnAgentRowWhileARunIsExpandedSwitchesTheViewToIt(t *testing.T) 
 	clickAt(m, m.mainWidth()+8, m.sidebarTop()+2+row)
 	if m.runView == nil || m.runView.id != ids[1] {
 		t.Fatalf("clicking run %d's row with run %d expanded left %+v", ids[1], ids[0], m.runView)
+	}
+}
+
+func TestClickingOneOfMyPRsOpensItInTheBrowser(t *testing.T) {
+	var opened []string
+	was := openURL
+	openURL = func(url string) error { opened = append(opened, url); return nil }
+	t.Cleanup(func() { openURL = was })
+	m, _ := harness(t, 140, 30)
+	m.sidebarOpen = true
+	send(m, PRsMsg{States: []prs.RepoState{{Repo: "acme/web", Queue: prs.Queue{
+		Review: []prs.Item{pr(7, "theirs")},
+		Mine:   []prs.Item{pr(1, "first"), pr(2, "second")},
+	}}}})
+	if box, _ := m.sidebar(); strings.Contains(box, "theirs") {
+		t.Errorf("a PR waiting on review is listed with mine:\n%s", box)
+	}
+	line, row := boxLine(t, m, sideTarget{url: "https://github.com/acme/web/pull/second"})
+	if !strings.Contains(line, "#2 second") {
+		t.Errorf("the row reads %q", ansi.Strip(line))
+	}
+	runCmd(m, m.onSidebarClick(m.mainWidth()+8, m.sidebarTop()+1+row))
+	if len(opened) != 1 || opened[0] != "https://github.com/acme/web/pull/second" {
+		t.Fatalf("opened %v, want the second PR", opened)
 	}
 }
 
