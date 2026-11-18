@@ -719,9 +719,6 @@ func (m *Model) onMouseDown(msg tea.MouseClickMsg) tea.Cmd {
 	if m.panelOpen() {
 		return m.onPanelClick(msg.X, msg.Y)
 	}
-	if m.sideFocused() {
-		return m.onSideListClick(msg.X, msg.Y)
-	}
 	// The running box's whole column keeps the selection, rows or not.
 	if m.inSidebarColumn(msg.X, msg.Y) {
 		return m.onSidebarClick(msg.X, msg.Y)

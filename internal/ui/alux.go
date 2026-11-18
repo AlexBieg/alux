@@ -270,7 +270,7 @@ func (m *Model) aluxTop() (int, bool) {
 	if !m.sidebarDrawnOpen() || m.picker != nil {
 		return 0, false
 	}
-	box, _ := m.sideColumn()
+	box, _ := m.sidebar()
 	if box == "" {
 		return 0, false
 	}

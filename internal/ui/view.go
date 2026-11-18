@@ -256,7 +256,7 @@ func (m *Model) render() tea.View {
 	}
 	sections = append(sections, m.renderMiddle(), m.renderBottom())
 	body := lipgloss.JoinVertical(lipgloss.Left, sections...)
-	view.SetContent(m.overlayNotices(m.overlaySideList(m.overlayPanel(m.overlayScrolled(m.overlayAlux(m.overlayPinned(body)))))))
+	view.SetContent(m.overlayNotices(m.overlayPanel(m.overlayScrolled(m.overlayAlux(m.overlayPinned(body))))))
 
 	// The cursor belongs to whichever text input is live, and nowhere when neither is.
 	if !m.onScreen().waiting() && !m.sideFocused() && m.runView == nil && m.skillPane == nil && (m.fileGraph == nil || !m.fileGraph.chatting) {
@@ -265,8 +265,7 @@ func (m *Model) render() tea.View {
 	return view
 }
 
-// renderMiddle is the main column padded to mainWidth beside the running box, whose rail is blank while the box is expanded
-// and which is blank while the running list is drawn over the screen.
+// renderMiddle is the main column padded to mainWidth beside the running box, whose rail is blank while the box is expanded.
 func (m *Model) renderMiddle() string {
 	main := strings.Split(m.viewport.View(), "\n")
 	w := m.mainWidth()
@@ -275,8 +274,13 @@ func (m *Model) renderMiddle() string {
 		main[i] = line + strings.Repeat(" ", max(0, w-ansi.StringWidth(line)))
 	}
 	var side []string
-	if box, _ := m.sideColumn(); box != "" && !m.sideFocused() && (m.sidebarDrawnOpen() || !m.panelOpen()) {
+	if box, _ := m.sidebar(); box != "" && (m.sidebarDrawnOpen() || !m.panelOpen()) {
 		side = strings.Split(box, "\n")
+	}
+	if over := m.boxWidth() - sidebarWide; m.sidebarDrawnOpen() && over > 0 {
+		for i := range min(len(side), len(main)) {
+			main[i] = ansi.Truncate(main[i], w-over, "")
+		}
 	}
 	for len(side) < len(main) {
 		side = append(side, strings.Repeat(" ", m.sidebarWidth()))
