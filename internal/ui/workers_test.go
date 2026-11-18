@@ -166,3 +166,33 @@ func TestAnAnswerAnotherPaneGaveFirstIsReportedAndTakenOffScreen(t *testing.T) {
 		t.Errorf("the prompt another pane answered stayed on screen:\n%s", out)
 	}
 }
+
+func TestAPlainChildsQuestionIsQueuedOnlyInItsParentsPane(t *testing.T) {
+	plain := func(others ...registry.Info) SessionsMsg {
+		msg := childOf("p1", others...)
+		msg.Sessions[0].Worker = ""
+		return msg
+	}
+	m, _ := harness(t, 80, 40)
+	ownSession(t, m, "p1")
+	parkWorker(m, workerQuestion)
+	send(m, plain())
+	if out := screen(m); !strings.Contains(out, "[99]") {
+		t.Errorf("the parent pane did not show its plain child's question:\n%s", out)
+	}
+
+	m, _ = harness(t, 80, 40)
+	ownSession(t, m, "me")
+	parkWorker(m, workerQuestion)
+	send(m, plain(registry.Info{PID: 5, Name: "parent", Session: "p1"}))
+	if out := screen(m); strings.Contains(out, "[99]") {
+		t.Errorf("another pane showed a plain child's question:\n%s", out)
+	}
+}
+
+func TestParentDetachedFindsAWorkerLabelledParent(t *testing.T) {
+	others := []registry.Info{{Session: "w1", Worker: "ABC-1", Detached: true}}
+	if !parentDetached("w1", others) {
+		t.Error("a detached worker-labelled parent was not found")
+	}
+}

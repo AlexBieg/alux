@@ -107,3 +107,26 @@ func TestAWorkerFinalFromBeforeAClearIsMarked(t *testing.T) {
 		t.Errorf("the final from before /clear was not marked ahead of its block:\n%s", sent)
 	}
 }
+
+func TestAParentNoteNeverWakesTheSessionAndRidesOnTheNextRequestOnce(t *testing.T) {
+	s, server := newTestSession(t, mockapi.Turn{Text: "heard"}, mockapi.Turn{Text: "again"})
+	s.NoteParent("your parent p has ended")
+	s.Wake()
+	s.Submit("hi")
+	settled(t, s, "heard")
+	if n := server.RequestCount(); n != 1 {
+		t.Fatalf("%d requests, want only the user's: the note started a turn of its own", n)
+	}
+	if !sentToModel(server, "your parent p has ended") {
+		t.Error("the note did not ride on the next request")
+	}
+	s.Submit("more")
+	settled(t, s, "again")
+	raw, err := json.Marshal(server.LastRequest()["messages"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(raw), "your parent p has ended"); n != 1 {
+		t.Errorf("the note went to the model %d times, want once:\n%s", n, raw)
+	}
+}

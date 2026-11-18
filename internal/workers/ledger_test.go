@@ -54,6 +54,19 @@ func TestReadListsOnlyTheWorkersOfTheGivenOrigin(t *testing.T) {
 	}
 }
 
+func TestReadListsAPlainSessionWithAParentKeyedByItsPID(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	pid := os.Getppid()
+	register(t, registry.Info{PID: pid, Origin: "/a", Session: "1111111111111111", ParentSession: "aaaaaaaaaaaaaaaa"})
+	got := Read("/a")
+	if len(got) != 1 || got[0].Key != strconv.Itoa(pid) || got[0].Source != Adopted || got[0].ParentSession != "aaaaaaaaaaaaaaaa" {
+		t.Fatalf("Read(/a) = %+v, want the adopted session keyed by pid %d", got, pid)
+	}
+	if live := Live("/a"); len(live) != 0 {
+		t.Errorf("an adopted plain session counted against MaxWorkers: %v", live)
+	}
+}
+
 func TestAWorkerThatDiedMidRunReadsAsCrashedUnlessItWasStopped(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	channel(t, "ABC-1", map[string]any{"worker.json": Meta{V: Version, Origin: "/a", PID: deadPID(t), Session: "s1", Log: "/l/ABC-1.log"}})

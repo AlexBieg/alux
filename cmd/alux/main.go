@@ -382,10 +382,7 @@ func run() error {
 			tools = append(tools, prTools...)
 			tools = append(tools, draftTools...)
 			tools = append(tools, landTools...)
-			tools = append(tools, workersParam())
-			if !isWorker {
-				tools = append(tools, workerStartParam(), workerStopParam(), workerReplyParam())
-			}
+			tools = append(tools, workersParam(), workerStartParam(), workerStopParam(), workerReplyParam())
 			if len(deferred) > 0 {
 				tools = append(tools, toolSearch)
 			}
@@ -412,12 +409,15 @@ func run() error {
 		s.OnPrompt = promptLog(strings.TrimSuffix(logPath, ".log") + ".prompts.jsonl")
 	}
 	s.WireSkills()
-	if !isWorker {
-		handlers[workerStartTool] = workerStartHandler(func() string { return string(s.EffectiveMode()) }, sessionID, s.NoteWorker)
-		handlers[workerStopTool] = workerStopHandler(project.Origin())
-		handlers[workerReplyTool] = workerReplyHandler(sessionID, func() []registry.Info { return registry.Default("", "").Others() },
-			attach.ParkedPrompt, attach.AnswerPrompt)
+	// reg is assigned below, before s.Start, so no handler can run before it is set.
+	var reg *registry.Registry
+	parentGate := func() error {
+		return parentRefusal(reg.Own().ParentSession, registry.Default("", "").Others())
 	}
+	handlers[workerStartTool] = workerStartHandler(func() string { return string(s.EffectiveMode()) }, sessionID, s.NoteWorker, parentGate)
+	handlers[workerStopTool] = workerStopHandler(project.Origin(), parentGate)
+	handlers[workerReplyTool] = workerReplyHandler(sessionID, func() []registry.Info { return registry.Default("", "").Others() },
+		attach.ParkedPrompt, attach.AnswerPrompt, parentGate)
 	a.Screen = guardian.Gate{Client: judge, Criteria: mainCommands, Allowed: s.Allowed}
 	a.Allows = s.Allows
 	if sandbox.Enabled() {
@@ -452,9 +452,13 @@ func run() error {
 	if !isWorker {
 		s.Mine = func() { _ = mine.Run(mine.DefaultDir()) }
 		go s.Mine()
-		s.ClaimWorkers = func() []workers.Finished {
-			return workers.Claim(project.Origin(), os.Getpid(), sessionID, registry.Default("", "").Others())
+	}
+	s.ClaimWorkers = func() []workers.Finished {
+		others := registry.Default("", "").Others()
+		if parentRefusal(reg.Own().ParentSession, others) != nil {
+			return nil
 		}
+		return workers.Claim(project.Origin(), os.Getpid(), sessionID, others)
 	}
 	if path := subagent.DefaultOutcomeLog(); path != "" {
 		s.Followups = subagent.FollowupLog(path)
@@ -541,7 +545,7 @@ func run() error {
 	if name == "" {
 		name = project.Root()
 	}
-	reg := registry.Default(filepath.Base(name), project.Cwd())
+	reg = registry.Default(filepath.Base(name), project.Cwd())
 	model.Registry = reg
 	model.Origin = project.Origin()
 	reachWorkers(model)
@@ -568,6 +572,7 @@ func run() error {
 	defer reg.Remove()
 
 	var run *workerRun
+	var watchParent bool
 	switch {
 	case *serve:
 		sock, err := attach.SocketPath(os.Getpid())
@@ -617,13 +622,28 @@ func run() error {
 		srv.Hello.Setup = model.Setup
 		publish := servedState(s, srv, reg)
 		publishServed = publish
+		var initial string
 		if isWorker {
-			if run, err = startWorkerRun(s, reg, key, mode, *prompt, logPath, sessionID, os.Getenv(parentEnv)); err != nil {
+			initial = takeParentEnv()
+			if run, err = startWorkerRun(s, reg, key, mode, *prompt, logPath, sessionID, initial); err != nil {
 				return err
 			}
 			publishServed = func() { publish(); run.publish() }
-			ctl.Adopt = func(parent string) error { return run.adopt(parent, registry.Default("", "").Others()) }
 		}
+		parents := newParentage(sessionID, initial, reg)
+		if run != nil {
+			parents.onChange = run.recordParent
+		}
+		ctl.Adopt = func(parent string) error {
+			others := registry.Default("", "").Others()
+			if err := parents.adopt(parent, others); err != nil {
+				return err
+			}
+			s.NoteParent("this session now has a parent (" + parentName(parent, others) +
+				"); worker_start, worker_stop and worker_reply are refused while it runs")
+			return nil
+		}
+		watchParent = true
 		server.Store(srv)
 	default:
 		program = tea.NewProgram(model)
@@ -732,15 +752,31 @@ func run() error {
 		if program != nil {
 			program.Send(ui.SessionsMsg{Sessions: others})
 		}
-		if !isWorker {
-			var wake bool
-			if children, wake = childEvents(children, others, sessionID); wake {
-				s.Wake()
-			}
-			questions.update(childrenOf(others, sessionID))
+		var wake bool
+		if children, wake = childEvents(children, others, sessionID); wake {
+			s.Wake()
 		}
+		questions.update(childrenOf(others, sessionID))
 	})
 	defer stopWatching()
+	if watchParent {
+		ticker := time.NewTicker(time.Second)
+		done := make(chan struct{})
+		go func() {
+			var w parentWatch
+			for {
+				if name, ended := w.tick(reg.Own().ParentSession, reg.Others()); ended {
+					s.NoteParent("your parent " + name + " has ended; worker_start, worker_stop and worker_reply are available again")
+				}
+				select {
+				case <-done:
+					return
+				case <-ticker.C:
+				}
+			}
+		}()
+		defer func() { ticker.Stop(); close(done) }()
+	}
 
 	if len(agent.ContextFiles) > 0 {
 		s.Show("context: " + join(agent.ContextFiles))

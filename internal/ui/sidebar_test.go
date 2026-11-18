@@ -79,6 +79,38 @@ func TestAWorkerRowIsDrawnIndentedStraightAfterItsParentsRow(t *testing.T) {
 	}
 }
 
+func TestAPlainChildRowIsDrawnStraightAfterItsParentsRow(t *testing.T) {
+	m, _ := harness(t, 140, 30)
+	m.Registry = registry.New(t.TempDir(), "here", "/tmp/here")
+	m.setSidebar(true)
+	send(m, SessionsMsg{Sessions: []registry.Info{
+		{PID: 2, Name: "kid", ParentSession: "p1", State: registry.Working},
+		{PID: 1, Name: "pane", Session: "p1", State: registry.Working},
+	}})
+	lines := strings.Split(plainBox(m), "\n")
+	parent := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "pane") })
+	child := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "kid") })
+	if parent < 0 || child != parent+1 || !strings.HasPrefix(strings.TrimLeft(lines[child], "│ "), "╰") {
+		t.Errorf("the plain child row does not follow its parent's row behind a bracket:\n%s", strings.Join(lines, "\n"))
+	}
+}
+
+func TestAChildOfAWorkerNestsUnderTheWorkersRow(t *testing.T) {
+	m, _ := harness(t, 140, 30)
+	m.Registry = registry.New(t.TempDir(), "here", "/tmp/here")
+	m.setSidebar(true)
+	send(m, SessionsMsg{Sessions: []registry.Info{
+		{PID: 2, Name: "kid", ParentSession: "w1", State: registry.Working},
+		{PID: 1, Name: "headless", Worker: "ABC-1", Session: "w1", State: registry.Working},
+	}})
+	lines := strings.Split(plainBox(m), "\n")
+	parent := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "ABC-1") })
+	child := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "kid") })
+	if parent < 0 || child != parent+1 || !strings.HasPrefix(strings.TrimLeft(lines[child], "│ "), "╰") {
+		t.Errorf("the child row does not follow its worker parent's row behind a bracket:\n%s", strings.Join(lines, "\n"))
+	}
+}
+
 func TestAnIdleSessionWithTasksRunningSaysHowManyInsteadOfIdle(t *testing.T) {
 	m, _ := harness(t, 140, 30)
 	m.Registry = registry.New(t.TempDir(), "here", "/tmp/here")

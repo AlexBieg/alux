@@ -40,7 +40,7 @@ func (s *sentAnswer) answer(resolved bool) answerFunc {
 func TestWorkerReplySendsTheGivenIDNotTheOneParkedNow(t *testing.T) {
 	var sent sentAnswer
 	in := workerReplyInput{Key: "abc-1", ID: "42-1", Answer: "main"}
-	_, err := replyWorker(in, replySelf, replyChildren(replySelf), parkedOn("42-2", false), sent.answer(false))
+	_, err := replyWorker(in, replySelf, replyChildren(replySelf), parkedOn("42-2", false), sent.answer(false), nil)
 	if sent.id != "42-1" {
 		t.Errorf("the reply was sent for prompt %q, want the agent's 42-1", sent.id)
 	}
@@ -52,12 +52,12 @@ func TestWorkerReplySendsTheGivenIDNotTheOneParkedNow(t *testing.T) {
 func TestWorkerReplyTakesFreeTextOnlyWhenTheQuestionAllowsIt(t *testing.T) {
 	var refused sentAnswer
 	in := workerReplyInput{Key: "ABC-1", ID: "42-1", Answer: "a branch of its own"}
-	if _, err := replyWorker(in, replySelf, replyChildren(replySelf), parkedOn("42-1", false), refused.answer(true)); err == nil || refused.calls != 0 {
+	if _, err := replyWorker(in, replySelf, replyChildren(replySelf), parkedOn("42-1", false), refused.answer(true), nil); err == nil || refused.calls != 0 {
 		t.Errorf("free text for a question without AllowOther gave %v after %d answer calls", err, refused.calls)
 	}
 
 	var sent sentAnswer
-	if _, err := replyWorker(in, replySelf, replyChildren(replySelf), parkedOn("42-1", true), sent.answer(true)); err != nil {
+	if _, err := replyWorker(in, replySelf, replyChildren(replySelf), parkedOn("42-1", true), sent.answer(true), nil); err != nil {
 		t.Fatal(err)
 	}
 	if sent.a == nil || !sent.a.Custom || sent.a.Note != "a branch of its own" {
@@ -70,8 +70,17 @@ func TestWorkerReplyRefusesAWorkerThisSessionDidNotStart(t *testing.T) {
 	asked := false
 	parked := func(int) (workers.Prompt, bool) { asked = true; return workers.Prompt{}, false }
 	in := workerReplyInput{Key: "ABC-1", ID: "42-1", Answer: "main"}
-	_, err := replyWorker(in, replySelf, replyChildren("session-2"), parked, sent.answer(true))
+	_, err := replyWorker(in, replySelf, replyChildren("session-2"), parked, sent.answer(true), nil)
 	if err == nil || !strings.Contains(err.Error(), "not started by this session") || asked || sent.calls != 0 {
 		t.Errorf("another session's worker gave %v (fetched %t, answered %d times)", err, asked, sent.calls)
+	}
+}
+
+func TestWorkerReplyReachesAnAdoptedPlainSessionByItsPID(t *testing.T) {
+	var sent sentAnswer
+	children := []registry.Info{{PID: 43, ParentSession: replySelf}}
+	in := workerReplyInput{Key: "43", ID: "43-1", Answer: "main"}
+	if _, err := replyWorker(in, replySelf, children, parkedOn("43-1", false), sent.answer(true), nil); err != nil || sent.calls != 1 {
+		t.Errorf("a reply to an adopted session by pid gave %v after %d answer calls", err, sent.calls)
 	}
 }

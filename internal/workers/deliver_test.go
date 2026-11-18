@@ -64,6 +64,12 @@ func TestParentLiveWhenTheCallerIsTheParent(t *testing.T) {
 	}
 }
 
+func TestParentLiveCountsAWorkerLabelledParent(t *testing.T) {
+	if !ParentLive(Meta{ParentSession: "p1"}, "", []registry.Info{{Session: "p1", Worker: "ABC-1"}}) {
+		t.Error("a worker-labelled parent was not counted live, so its child could coordinate")
+	}
+}
+
 func TestAFollowUpReachesAnIdleWorkerAndNotAFinishedOne(t *testing.T) {
 	var got []string
 	deliver := func(pid int, text string) error {

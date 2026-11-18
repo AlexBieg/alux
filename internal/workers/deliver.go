@@ -54,7 +54,7 @@ func Claim(origin string, pid int, self string, others []registry.Info) []Finish
 	return out
 }
 
-// ParentLive says meta's parent session is running: the caller itself, or a non-worker among others.
+// ParentLive says meta's parent session is running: the caller itself, or any session among others.
 func ParentLive(meta Meta, self string, others []registry.Info) bool {
 	if meta.ParentSession == "" {
 		return false
@@ -64,7 +64,7 @@ func ParentLive(meta Meta, self string, others []registry.Info) bool {
 		return true
 	}
 	for _, o := range others {
-		if o.Session == meta.ParentSession && o.Worker == "" {
+		if o.Session == meta.ParentSession {
 			return true
 		}
 	}
@@ -94,7 +94,7 @@ func Send(list []Worker, key, text string, deliver func(pid int, text string) er
 // Adopt hands parent to adopt for key, which must be one of list's live workers, and returns the key as listed.
 func Adopt(list []Worker, key, parent string, adopt func(pid int, parent string) error) (string, error) {
 	if key == "" {
-		return "", errors.New("usage: /workers adopt KEY")
+		return "", errors.New("usage: /workers adopt KEY|PID")
 	}
 	t, err := live(list, key, adopt != nil)
 	if err != nil {

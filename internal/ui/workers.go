@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strconv"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -55,25 +56,26 @@ func (m *Model) refreshWorkers(others []registry.Info) tea.Cmd {
 	var queue []workerPrompt
 	missing := false
 	for _, o := range others {
-		if o.Worker == "" || o.PromptID == "" || o.Origin != m.Origin || m.ParkedPrompt == nil {
+		if o.Worker == "" && o.ParentSession == "" || o.PromptID == "" || o.Origin != m.Origin || m.ParkedPrompt == nil {
 			continue
 		}
-		if id, ok := m.answered[o.Worker]; ok && id == o.PromptID {
+		key := promptKey(o)
+		if id, ok := m.answered[key]; ok && id == o.PromptID {
 			continue
 		}
-		held := m.shown != nil && m.shown.key == o.Worker && m.shown.p.ID == o.PromptID
+		held := m.shown != nil && m.shown.key == key && m.shown.p.ID == o.PromptID
 		mine := held || self == o.ParentSession || !workers.ParentLive(workers.Meta{ParentSession: o.ParentSession}, self, others)
 		if !mine && !parentDetached(o.ParentSession, others) {
 			continue
 		}
-		t, ok := previous[o.Worker]
+		t, ok := previous[key]
 		if !ok || t.p.ID != o.PromptID {
 			p, ok := m.ParkedPrompt(o.PID)
 			if !ok || p.ID != o.PromptID || !p.Complete() {
 				missing = true
 				continue
 			}
-			t = workerPrompt{key: o.Worker, pid: o.PID, p: p, seen: m.now()}
+			t = workerPrompt{key: key, pid: o.PID, p: p, seen: m.now()}
 		}
 		// A live parent's pane alone answers its worker's questions, detached or not.
 		if !mine && t.p.Kind == "question" {
@@ -84,7 +86,7 @@ func (m *Model) refreshWorkers(others []registry.Info) tea.Cmd {
 	sort.SliceStable(queue, func(i, j int) bool { return queue[i].seen.Before(queue[j].seen) })
 	m.queue = queue
 	for key, id := range m.answered {
-		if !slices.ContainsFunc(others, func(o registry.Info) bool { return o.Worker == key && o.PromptID == id }) {
+		if !slices.ContainsFunc(others, func(o registry.Info) bool { return promptKey(o) == key && o.PromptID == id }) {
 			delete(m.answered, key)
 		}
 	}
@@ -106,7 +108,15 @@ func (m *Model) refreshWorkers(others []registry.Info) tea.Cmd {
 }
 
 func parentDetached(parent string, others []registry.Info) bool {
-	return slices.ContainsFunc(others, func(o registry.Info) bool { return o.Session == parent && o.Worker == "" && o.Detached })
+	return slices.ContainsFunc(others, func(o registry.Info) bool { return o.Session == parent && o.Detached })
+}
+
+// promptKey is the label a child's prompt carries: its worker key, else its pid.
+func promptKey(o registry.Info) string {
+	if o.Worker != "" {
+		return o.Worker
+	}
+	return strconv.Itoa(o.PID)
 }
 
 // pickPrompt pins the oldest worker prompt once nothing else is on screen; this session's own prompt goes first.

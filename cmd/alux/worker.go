@@ -98,11 +98,8 @@ func startWorkerRun(s *session.Session, reg *registry.Registry, key string, mode
 	return t, nil
 }
 
-// adopt makes parent this worker's parent session, refused while the current parent is among others and not a worker.
-func (t *workerRun) adopt(parent string, others []registry.Info) error {
-	if !sessionShape.MatchString(parent) {
-		return fmt.Errorf("%q is not a session id", parent)
-	}
+// recordParent rewrites worker.json with parent as its parent session.
+func (t *workerRun) recordParent(parent string) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	path := filepath.Join(t.dir, "worker.json")
@@ -110,15 +107,99 @@ func (t *workerRun) adopt(parent string, others []registry.Info) error {
 	if err := workers.ReadJSON(path, &meta); err != nil {
 		return err
 	}
-	if workers.ParentLive(meta, "", others) {
-		return fmt.Errorf("its parent session %s is still running", meta.ParentSession)
-	}
 	meta.ParentSession = parent
-	if err := workers.WriteJSON(path, meta); err != nil {
-		return err
+	return workers.WriteJSON(path, meta)
+}
+
+// takeParentEnv reads ALUX_PARENT and removes it, so nothing this session's shell starts inherits the parent.
+func takeParentEnv() string {
+	parent := os.Getenv(parentEnv)
+	_ = os.Unsetenv(parentEnv)
+	return parent
+}
+
+// parentage is a served session's parent, set by adoption.
+type parentage struct {
+	self string
+	reg  *registry.Registry
+	// onChange runs before a new parent is published; an error leaves the parent unchanged. Optional.
+	onChange func(parent string) error
+
+	mu     sync.Mutex
+	parent string
+}
+
+func newParentage(self, initial string, reg *registry.Registry) *parentage {
+	if !sessionShape.MatchString(initial) {
+		initial = ""
 	}
-	t.reg.Publish(registry.Patch{ParentSession: &parent})
+	return &parentage{self: self, reg: reg, parent: initial}
+}
+
+// adopt makes parent this session's parent, checked against others under the lock so two adoptions cannot both pass.
+func (p *parentage) adopt(parent string, others []registry.Info) error {
+	if !sessionShape.MatchString(parent) {
+		return fmt.Errorf("%q is not a session id", parent)
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if parent == p.self {
+		return errors.New("a session cannot be its own parent")
+	}
+	if workers.ParentLive(workers.Meta{ParentSession: p.parent}, "", others) {
+		return fmt.Errorf("its parent session %s is still running", p.parent)
+	}
+	if children := childrenOf(others, p.self); len(children) > 0 {
+		return fmt.Errorf("it has %d live child session(s) of its own", len(children))
+	}
+	for _, o := range others {
+		if o.Session != parent {
+			continue
+		}
+		if o.ParentSession == p.self {
+			return errors.New("the adopting session is its child")
+		}
+		if workers.ParentLive(workers.Meta{ParentSession: o.ParentSession}, p.self, others) {
+			return errors.New("the adopting session has a live parent of its own")
+		}
+	}
+	if p.onChange != nil {
+		if err := p.onChange(parent); err != nil {
+			return err
+		}
+	}
+	p.reg.Publish(registry.Patch{ParentSession: &parent})
+	p.parent = parent
 	return nil
+}
+
+// parentWatch says when a session's parent has ended: absent for two ticks in a row after being live, so one
+// failed registry read never fakes it. A parent absent from the first tick is presumed live until then.
+type parentWatch struct {
+	started bool
+	last    string
+	name    string
+	wasLive bool
+	absent  int
+}
+
+// tick reports the ended parent's name the one time it has ended.
+func (w *parentWatch) tick(parent string, others []registry.Info) (string, bool) {
+	live := workers.ParentLive(workers.Meta{ParentSession: parent}, "", others)
+	if !w.started || parent != w.last {
+		w.wasLive = live || (!w.started && parent != "")
+		w.started, w.last, w.absent, w.name = true, parent, 0, parentName(parent, others)
+	}
+	switch {
+	case live:
+		w.wasLive, w.absent, w.name = true, 0, parentName(parent, others)
+	case w.wasLive:
+		if w.absent++; w.absent >= 2 {
+			w.wasLive, w.absent = false, 0
+			return w.name, true
+		}
+	}
+	return "", false
 }
 
 // publish is called on every change to the session.

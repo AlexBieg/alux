@@ -53,12 +53,22 @@ func TestWorkersAdoptSendsThisSessionIDToTheNamedWorker(t *testing.T) {
 	}
 }
 
-func TestWorkersAdoptFromAPaneAttachedToAWorkerIsRefused(t *testing.T) {
-	adopted := adoptingAs(t, registry.Info{Session: "bbbbbbbbbbbbbbbb", Worker: "ABC-2"})
+func TestWorkersAdoptFromAPaneWhoseSessionHasAParentIsRefused(t *testing.T) {
+	adopted := adoptingAs(t, registry.Info{Session: "bbbbbbbbbbbbbbbb", ParentSession: "cccccccccccccccc"})
 	if got := run(t, "workers", "adopt ABC-1", liveWorker); !strings.HasPrefix(got, "could not adopt ABC-1: ") {
-		t.Errorf("adopting from a worker showed %q", got)
+		t.Errorf("adopting from a session with a parent showed %q", got)
 	}
 	if len(*adopted) != 0 {
-		t.Errorf("a worker asked to adopt: %v", *adopted)
+		t.Errorf("a session with a parent asked to adopt: %v", *adopted)
+	}
+}
+
+func TestWorkersAdoptByPIDReachesAPlainSessionTheLedgerDoesNotList(t *testing.T) {
+	adopted := adoptingAs(t, registry.Info{Session: "bbbbbbbbbbbbbbbb"})
+	if got := run(t, "workers", "adopt 4242", liveWorker); got != "adopted pid 4242" {
+		t.Errorf("adopting a plain session by pid showed %q", got)
+	}
+	if len(*adopted) != 1 || (*adopted)[0] != "4242 bbbbbbbbbbbbbbbb" {
+		t.Errorf("adopted %v, want this session's id sent to pid 4242", *adopted)
 	}
 }

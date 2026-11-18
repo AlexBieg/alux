@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -57,19 +58,24 @@ func TestAWorkerEndsOnlyOnceItsSkillRunClosedAndTheSessionIsIdle(t *testing.T) {
 	}
 }
 
-func adoptable(t *testing.T) (*workerRun, workers.Meta) {
+const adoptSelf = "1111111111111111"
+
+func adoptable(t *testing.T) (*workerRun, *parentage, workers.Meta) {
 	t.Helper()
 	dir := t.TempDir()
-	meta := workers.Meta{V: workers.Version, Origin: "acme/app", PID: 41, Session: "1111111111111111", Mode: "auto", Log: "w.log", ParentSession: "aaaaaaaaaaaaaaaa"}
+	meta := workers.Meta{V: workers.Version, Origin: "acme/app", PID: 41, Session: adoptSelf, Mode: "auto", Log: "w.log", ParentSession: "aaaaaaaaaaaaaaaa"}
 	if err := workers.WriteJSON(filepath.Join(dir, "worker.json"), meta); err != nil {
 		t.Fatal(err)
 	}
-	return &workerRun{key: "ABC-1", dir: dir, reg: registry.New(filepath.Join(dir, "sessions"), "t", dir)}, meta
+	run := &workerRun{key: "ABC-1", dir: dir, reg: registry.New(filepath.Join(dir, "sessions"), "t", dir)}
+	p := newParentage(adoptSelf, meta.ParentSession, run.reg)
+	p.onChange = run.recordParent
+	return run, p, meta
 }
 
 func TestAWorkerRefusesAdoptionWhileItsParentIsLive(t *testing.T) {
-	run, meta := adoptable(t)
-	err := run.adopt("bbbbbbbbbbbbbbbb", []registry.Info{{Session: "aaaaaaaaaaaaaaaa"}})
+	run, p, meta := adoptable(t)
+	err := p.adopt("bbbbbbbbbbbbbbbb", []registry.Info{{Session: "aaaaaaaaaaaaaaaa"}})
 	if err == nil || !strings.Contains(err.Error(), "aaaaaaaaaaaaaaaa") {
 		t.Fatalf("adopting from a live parent returned %v, want a refusal naming it", err)
 	}
@@ -79,9 +85,29 @@ func TestAWorkerRefusesAdoptionWhileItsParentIsLive(t *testing.T) {
 	}
 }
 
+func TestAdoptionIsRefusedWhenTheParentHasALiveParentOrIsTheTargetsChild(t *testing.T) {
+	cases := map[string][]registry.Info{
+		"parent has a live parent":     {{Session: "bbbbbbbbbbbbbbbb", ParentSession: "cccccccccccccccc"}, {Session: "cccccccccccccccc"}},
+		"parent is the target's child": {{Session: "bbbbbbbbbbbbbbbb", ParentSession: adoptSelf}},
+		"target has a live child":      {{Session: "bbbbbbbbbbbbbbbb"}, {Session: "dddddddddddddddd", ParentSession: adoptSelf}},
+	}
+	for name, others := range cases {
+		t.Run(name, func(t *testing.T) {
+			run, p, _ := adoptable(t)
+			p.parent = ""
+			if err := p.adopt("bbbbbbbbbbbbbbbb", others); err == nil {
+				t.Fatal("the adoption went through, making the tree two levels deep")
+			}
+			if got := run.reg.Own().ParentSession; got != "" {
+				t.Errorf("a refused adoption published parent %q", got)
+			}
+		})
+	}
+}
+
 func TestAdoptingAnOrphanPublishesAndRecordsTheNewParent(t *testing.T) {
-	run, meta := adoptable(t)
-	if err := run.adopt("bbbbbbbbbbbbbbbb", nil); err != nil {
+	run, p, meta := adoptable(t)
+	if err := p.adopt("bbbbbbbbbbbbbbbb", nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := run.reg.Own().ParentSession; got != "bbbbbbbbbbbbbbbb" {
@@ -94,6 +120,81 @@ func TestAdoptingAnOrphanPublishesAndRecordsTheNewParent(t *testing.T) {
 	meta.ParentSession = "bbbbbbbbbbbbbbbb"
 	if got != meta {
 		t.Errorf("worker.json = %+v, want %+v", got, meta)
+	}
+}
+
+func TestTakingTheParentEnvRemovesItFromTheEnvironment(t *testing.T) {
+	t.Setenv(parentEnv, "aaaaaaaaaaaaaaaa")
+	if got := takeParentEnv(); got != "aaaaaaaaaaaaaaaa" {
+		t.Errorf("read %q", got)
+	}
+	if v, ok := os.LookupEnv(parentEnv); ok {
+		t.Errorf("%s=%q is still set, so a session started from this one's shell would become its child", parentEnv, v)
+	}
+}
+
+func TestTheParentEndedNoteFiresOnTheSecondAbsentTickOnly(t *testing.T) {
+	const parent = "aaaaaaaaaaaaaaaa"
+	live := []registry.Info{{Session: parent, Name: "fix\nthe build"}}
+	var w parentWatch
+	steps := []struct {
+		parent string
+		others []registry.Info
+		ended  bool
+	}{
+		{parent, live, false},
+		{parent, nil, false},
+		{parent, nil, true},
+		{parent, nil, false},
+		{parent, live, false},
+		{parent, nil, false},
+		{"bbbbbbbbbbbbbbbb", nil, false},
+		{"bbbbbbbbbbbbbbbb", nil, false},
+	}
+	for i, st := range steps {
+		name, ended := w.tick(st.parent, st.others)
+		if ended != st.ended {
+			t.Fatalf("tick %d: ended %t, want %t", i, ended, st.ended)
+		}
+		if ended && name != "fixthe build "+parent {
+			t.Errorf("tick %d named the parent %q", i, name)
+		}
+	}
+}
+
+func TestAParentAlreadyDeadAtStartIsReportedOnce(t *testing.T) {
+	var w parentWatch
+	var fired int
+	for range 4 {
+		if _, ended := w.tick("aaaaaaaaaaaaaaaa", nil); ended {
+			fired++
+		}
+	}
+	if fired != 1 {
+		t.Errorf("a dead parent at start was reported %d times, want once", fired)
+	}
+}
+
+func TestWorkerStartIsRefusedForTheChildOfAnOrphanedWorker(t *testing.T) {
+	others := []registry.Info{{Session: "aaaaaaaaaaaaaaaa", Worker: "ABC-1"}}
+	d := workerDeps{origin: t.TempDir(), gate: func() error { return parentRefusal("aaaaaaaaaaaaaaaa", others) }}
+	_, err := startWorker(context.Background(), workerStartInput{Task: "go"}, d, func(string, string, string) bool {
+		t.Error("asked the user, though the session's worker parent is live")
+		return true
+	})
+	if err == nil || !strings.Contains(err.Error(), "this session has a parent (aaaaaaaaaaaaaaaa)") {
+		t.Errorf("worker_start under a live worker parent gave %v", err)
+	}
+}
+
+func TestParentNameIsOneLineCappedAndEndsWithTheID(t *testing.T) {
+	others := []registry.Info{{Session: "aaaaaaaaaaaaaaaa", Name: "\x1b[31m" + strings.Repeat("x", 50) + "\r\n"}}
+	want := "[31m" + strings.Repeat("x", 36) + " aaaaaaaaaaaaaaaa"
+	if got := parentName("aaaaaaaaaaaaaaaa", others); got != want {
+		t.Errorf("parentName = %q, want %q", got, want)
+	}
+	if got := parentName("aaaaaaaaaaaaaaaa", nil); got != "aaaaaaaaaaaaaaaa" {
+		t.Errorf("an absent parent is named %q, want its bare id", got)
 	}
 }
 

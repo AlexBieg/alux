@@ -5,6 +5,7 @@ package commands
 import (
 	"errors"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -276,7 +277,7 @@ var table = []Command{
 	},
 	{
 		Name:        "workers",
-		Description: "show this repo's headless workers; /workers KEY shows where one's transcript, log and channel are; /workers send KEY text sends a live one a line as a user message; /workers adopt KEY makes this session the parent of a live one whose parent has ended",
+		Description: "show this repo's headless workers; /workers KEY shows where one's transcript, log and channel are; /workers send KEY text sends a live one a line as a user message; /workers adopt KEY|PID makes this session the parent of a live worker or session whose parent has ended",
 		Run: func(ctx Context, args string) {
 			var list []workers.Worker
 			if ctx.Workers != nil {
@@ -444,18 +445,25 @@ func showTable(ctx Context, t report.Table) {
 	}
 }
 
-// adopt is /workers adopt KEY's notice, having made this session the parent of key when it can.
+// adopt is /workers adopt KEY|PID's notice, having made this session the parent of key when it can; the target makes the real checks.
 func adopt(list []workers.Worker, key string) string {
 	var own registry.Info
 	if Own != nil {
 		own = Own()
 	}
 	var err error
+	pid, pidErr := strconv.Atoi(key)
 	switch {
-	case own.Worker != "":
-		err = errors.New("a worker cannot be a parent")
+	case own.ParentSession != "":
+		err = errors.New("this session has a parent")
 	case own.Session == "":
 		err = errors.New("this pane has no session id")
+	case pidErr == nil && pid > 0 && !listed(list, key):
+		if AdoptWorker == nil {
+			err = errors.New("this pane cannot reach sessions")
+		} else if err = AdoptWorker(pid, own.Session); err == nil {
+			return "adopted pid " + key
+		}
 	default:
 		var adopted string
 		if adopted, err = workers.Adopt(list, key, own.Session, AdoptWorker); err == nil {
@@ -463,6 +471,15 @@ func adopt(list []workers.Worker, key string) string {
 		}
 	}
 	return "could not adopt " + key + ": " + err.Error()
+}
+
+func listed(list []workers.Worker, key string) bool {
+	for _, t := range list {
+		if strings.EqualFold(t.Key, key) {
+			return true
+		}
+	}
+	return false
 }
 
 // All returns the command table.

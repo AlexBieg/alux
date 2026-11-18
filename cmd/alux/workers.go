@@ -9,10 +9,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
+	"unicode"
 
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/ask"
@@ -63,11 +65,12 @@ func workersHandler(origin string) agent.Handler {
 func workerStartParam() anthropic.ToolUnionParam {
 	return anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{
 		Name: workerStartTool,
-		Description: anthropic.String("Only when the user asks: start a headless alux in a pool workspace of its own, its first " +
+		Description: anthropic.String("Start a headless alux in a pool workspace of its own, its first " +
 			"message being task as written. For ticketed work, have the task run the dev-cycle skill on the ticket " +
-			"(\"Run the dev-cycle skill on ABC-123: <goal>\"); otherwise give the task in plain words. It exits when its skill " +
-			"run closes; with none it stays idle, taking follow-ups, until stopped. It stops for the user's yes, then returns the key, pid and log path; " +
-			"follow it with the workers tool. Refused past max_workers live workers in this repo (settings.json, default 1)."),
+			"(\"Run the dev-cycle skill on ABC-123: <goal>\"); otherwise give the task in plain words. Once its work is done " +
+			"it stays idle, taking follow-ups, until stopped. It stops for the user's yes, then returns the key, pid and log path; " +
+			"follow it with the workers tool. Refused past max_workers live workers in this repo (settings.json, default 1). " +
+			"Refused while this session has a parent."),
 		InputSchema: anthropic.ToolInputSchemaParam{
 			Properties: map[string]any{
 				"key":  map[string]any{"type": "string", "description": "The worker's label, such as the ticket key ABC-123. Leave it out for a one-off, numbered WORKER-N."},
@@ -84,11 +87,12 @@ func workerStartParam() anthropic.ToolUnionParam {
 func workerStopParam() anthropic.ToolUnionParam {
 	return anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{
 		Name: workerStopTool,
-		Description: anthropic.String("Only when the user asks: stop a worker of this repo, stopping for the user's yes. A live " +
-			"worker is sent SIGTERM and releases its workspace, keeping its described work; a crashed or failed one has its channel removed."),
+		Description: anthropic.String("Stop a worker of this repo, stopping for the user's yes. A live " +
+			"worker is sent SIGTERM and releases its workspace, keeping its described work; a crashed or failed one has its channel removed. " +
+			"Refused while this session has a parent."),
 		InputSchema: anthropic.ToolInputSchemaParam{
 			Properties: map[string]any{
-				"key": map[string]any{"type": "string", "description": "The worker key, as the workers tool lists it."},
+				"key": map[string]any{"type": "string", "description": "The worker key, or the pid the workers tool lists for an adopted session."},
 			},
 			Required:    []string{"key"},
 			ExtraFields: map[string]any{"additionalProperties": false},
@@ -102,10 +106,11 @@ func workerReplyParam() anthropic.ToolUnionParam {
 		Description: anthropic.String("Answer a question a worker this session started is parked on, using the key and id from its " +
 			"worker-question block. The answer is one of the question's option labels exactly, or free text when the block says it " +
 			"accepts it. A question about intent or approval goes to the user through ask_user first. Refused when the question was " +
-			"already answered or has moved on; a worker's approvals are the user's and cannot be answered here."),
+			"already answered or has moved on; a worker's approvals are the user's and cannot be answered here. " +
+			"Refused while this session has a parent."),
 		InputSchema: anthropic.ToolInputSchemaParam{
 			Properties: map[string]any{
-				"key":    map[string]any{"type": "string", "description": "The worker key, as the block names it."},
+				"key":    map[string]any{"type": "string", "description": "The worker key, or the pid for an adopted session, as the block names it."},
 				"id":     map[string]any{"type": "string", "description": "The prompt id, as the block prints it."},
 				"answer": map[string]any{"type": "string", "description": "An option label exactly, or free text when the question accepts it."},
 				"note":   map[string]any{"type": "string", "description": "Optional: a note sent with the answer."},
@@ -126,7 +131,10 @@ type workerReplyInput struct {
 type answerFunc func(pid int, id string, approve bool, a *ask.Answer) (bool, error)
 
 // replyWorker answers in.ID on the child in.Key; the id is sent as given, so a late reply cannot land on a newer question.
-func replyWorker(in workerReplyInput, self string, children []registry.Info, parked func(int) (workers.Prompt, bool), answer answerFunc) (string, error) {
+func replyWorker(in workerReplyInput, self string, children []registry.Info, parked func(int) (workers.Prompt, bool), answer answerFunc, gate func() error) (string, error) {
+	if err := passGate(gate); err != nil {
+		return "", err
+	}
 	key, err := checkKey(in.Key)
 	if err != nil || key == "" {
 		return "", fmt.Errorf("%q is not a worker key", in.Key)
@@ -137,7 +145,7 @@ func replyWorker(in workerReplyInput, self string, children []registry.Info, par
 	}
 	pid, found := 0, false
 	for _, c := range childrenOf(children, self) {
-		if strings.EqualFold(c.Worker, key) {
+		if strings.EqualFold(childKey(c), key) {
 			pid, found = c.PID, true
 		}
 	}
@@ -173,13 +181,13 @@ func replyWorker(in workerReplyInput, self string, children []registry.Info, par
 	return fmt.Sprintf("answered worker %s's question %s", key, in.ID), nil
 }
 
-func workerReplyHandler(self string, children func() []registry.Info, parked func(int) (workers.Prompt, bool), answer answerFunc) agent.Handler {
+func workerReplyHandler(self string, children func() []registry.Info, parked func(int) (workers.Prompt, bool), answer answerFunc, gate func() error) agent.Handler {
 	return func(_ context.Context, call agent.Call, _ agent.Callbacks) anthropic.ContentBlockParamUnion {
 		var in workerReplyInput
 		if err := decodeInput(call.Input, &in); err != nil {
 			return toolResult(call.ID, "", err)
 		}
-		out, err := replyWorker(in, self, children(), parked, answer)
+		out, err := replyWorker(in, self, children(), parked, answer, gate)
 		return toolResult(call.ID, out, err)
 	}
 }
@@ -204,6 +212,8 @@ type workerDeps struct {
 	// parent is the starting session's id, handed to the worker; started hears each key once it is up. Both optional.
 	parent  string
 	started func(key string)
+	// gate refuses while this session has a live parent; nil passes.
+	gate func() error
 }
 
 const (
@@ -268,11 +278,56 @@ func workerCommand(exe, origin, key, mode, base, task, parent string) *exec.Cmd 
 
 const parentEnv = "ALUX_PARENT"
 
-// childrenOf are the workers in others parented by self.
+// childKey is what the workers tool lists a child as: its worker key, or its pid when it is a plain session.
+func childKey(o registry.Info) string {
+	if o.Worker != "" {
+		return o.Worker
+	}
+	return strconv.Itoa(o.PID)
+}
+
+// parentName is id's registry name made safe to show, then id; just id when the name is unknown.
+func parentName(id string, others []registry.Info) string {
+	for _, o := range others {
+		if o.Session != id {
+			continue
+		}
+		name := []rune(strings.TrimSpace(strings.Map(func(r rune) rune {
+			if unicode.IsControl(r) {
+				return -1
+			}
+			return r
+		}, o.Name)))
+		if len(name) > 40 {
+			name = name[:40]
+		}
+		if len(name) > 0 {
+			return string(name) + " " + id
+		}
+	}
+	return id
+}
+
+// parentRefusal refuses coordination while parent, this session's parent, is live among others.
+func parentRefusal(parent string, others []registry.Info) error {
+	if !workers.ParentLive(workers.Meta{ParentSession: parent}, "", others) {
+		return nil
+	}
+	return fmt.Errorf("this session has a parent (%s); it cannot start, stop or answer workers", parentName(parent, others))
+}
+
+func passGate(gate func() error) error {
+	if gate == nil {
+		return nil
+	}
+	return gate()
+}
+
+// childrenOf are the sessions in others parented by self, workers or not.
 func childrenOf(others []registry.Info, self string) []registry.Info {
 	var out []registry.Info
 	for _, o := range others {
-		if o.Worker != "" && self != "" && o.ParentSession == self {
+		if self != "" && o.ParentSession == self {
 			out = append(out, o)
 		}
 	}
@@ -333,7 +388,7 @@ func (f *questionFetcher) fetch() {
 			missing = true
 			continue
 		}
-		if f.offer(c.Worker, p) {
+		if f.offer(childKey(c), p) {
 			f.wake()
 		}
 	}
@@ -360,6 +415,9 @@ func startProcess(cmd *exec.Cmd) error {
 }
 
 func startWorker(ctx context.Context, in workerStartInput, d workerDeps, require requireFunc) (string, error) {
+	if err := passGate(d.gate); err != nil {
+		return "", err
+	}
 	if d.origin == "" {
 		return "", errors.New("this repo has no workspace pool, and a worker runs in a pool workspace of its own")
 	}
@@ -397,6 +455,10 @@ func startWorker(ctx context.Context, in workerStartInput, d workerDeps, require
 	if !require(label, body, "a worker runs an agent of its own in the background") {
 		return "", errors.New("the user declined to " + label + "; nothing started")
 	}
+	// Again after the yes and under the lock: the session can be adopted while the user decides.
+	if err := passGate(d.gate); err != nil {
+		return "", err
+	}
 
 	locked, err := workers.StartLock()
 	if err != nil {
@@ -404,6 +466,9 @@ func startWorker(ctx context.Context, in workerStartInput, d workerDeps, require
 	}
 	unlock := sync.OnceFunc(locked)
 	defer unlock()
+	if err := passGate(d.gate); err != nil {
+		return "", err
+	}
 	if key != "" && workers.LiveKey(key) {
 		return "", fmt.Errorf("worker %s is already running", key)
 	}
@@ -478,7 +543,10 @@ func spawnWorker(d workerDeps, key, base, task string) (int, string, error) {
 	return pid, logPath, nil
 }
 
-func stopWorker(raw, origin string, require requireFunc) (string, error) {
+func stopWorker(raw, origin string, require requireFunc, gate func() error) (string, error) {
+	if err := passGate(gate); err != nil {
+		return "", err
+	}
 	key, err := checkKey(raw)
 	if err != nil || key == "" {
 		return "", fmt.Errorf("%q is not a worker key", raw)
@@ -509,6 +577,9 @@ func stopWorker(raw, origin string, require requireFunc) (string, error) {
 	if !require(label, body, "stopping a worker ends its agent") {
 		return "", errors.New("the user declined to " + label + "; nothing changed")
 	}
+	if err := passGate(gate); err != nil {
+		return "", err
+	}
 	if crashed {
 		if err := os.RemoveAll(dir); err != nil {
 			return "", err
@@ -535,7 +606,7 @@ func toolResult(id string, out string, err error) anthropic.ContentBlockParamUni
 	return anthropic.NewToolResultBlock(id, out, false)
 }
 
-func workerStartHandler(mode func() string, parent string, started func(key string)) agent.Handler {
+func workerStartHandler(mode func() string, parent string, started func(key string), gate func() error) agent.Handler {
 	return func(ctx context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
 		var in workerStartInput
 		if err := decodeInput(call.Input, &in); err != nil {
@@ -544,7 +615,7 @@ func workerStartHandler(mode func() string, parent string, started func(key stri
 		if cb.Require == nil {
 			return toolResult(call.ID, "", errors.New("starting a worker needs the user's yes, and there is nobody here to give it"))
 		}
-		d := workerDeps{mode: mode(), parent: parent, started: started, spawn: startProcess, resolveAt: func(ctx context.Context) (string, error) {
+		d := workerDeps{mode: mode(), parent: parent, started: started, gate: gate, spawn: startProcess, resolveAt: func(ctx context.Context) (string, error) {
 			commits, err := orchestrator.JJ{}.Resolve(ctx, project.Root(), "@-")
 			if err == nil && len(commits) != 1 {
 				err = fmt.Errorf("@- is %d commits, not one", len(commits))
@@ -571,7 +642,7 @@ func workerStartHandler(mode func() string, parent string, started func(key stri
 	}
 }
 
-func workerStopHandler(origin string) agent.Handler {
+func workerStopHandler(origin string, gate func() error) agent.Handler {
 	return func(ctx context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
 		var in struct {
 			Key string `json:"key"`
@@ -582,7 +653,7 @@ func workerStopHandler(origin string) agent.Handler {
 		if cb.Require == nil {
 			return toolResult(call.ID, "", errors.New("stopping a worker needs the user's yes, and there is nobody here to give it"))
 		}
-		out, err := stopWorker(in.Key, origin, gated(ctx, cb))
+		out, err := stopWorker(in.Key, origin, gated(ctx, cb), gate)
 		return toolResult(call.ID, out, err)
 	}
 }

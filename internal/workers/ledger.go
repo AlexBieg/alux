@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -23,6 +24,7 @@ type Worker struct {
 	Waiting             bool
 	LastActivity        time.Time
 	Transcript, Log     string
+	ParentSession       string
 	// Ended and Message are final.json's how and closing message, once the worker exited on its skill run closing.
 	Ended, Message string
 }
@@ -45,6 +47,8 @@ const (
 	Crashed = "crashed"
 	Failed  = "failed"
 	Done    = "done"
+	// Adopted is the Source of a plain session listed because it has a parent.
+	Adopted = "adopted"
 )
 
 var ticketKey = regexp.MustCompile(`^[A-Z][A-Z0-9]+-\d+$`)
@@ -66,22 +70,27 @@ func LogPath(key string) (string, error) {
 	return filepath.Join(home, paths.State, "workers", key+".log"), nil
 }
 
-// Read lists the workers of origin: every live one, each that exited with a final.json, each whose process died without
-// one and without being stopped, and each that died before it started.
+// Read lists the workers of origin: every live one, each live plain session with a parent keyed by its pid, each that
+// exited with a final.json, each whose process died without one and without being stopped, and each that died before it started.
 func Read(origin string) []Worker {
 	var out []Worker
 	live := map[string]bool{}
 	for _, info := range registry.Default("", "").Others() {
+		key, source := info.Worker, Source(info.Worker)
 		if info.Worker == "" {
-			continue
+			if info.ParentSession == "" {
+				continue
+			}
+			key, source = strconv.Itoa(info.PID), Adopted
+		} else {
+			live[info.Worker] = true
 		}
-		live[info.Worker] = true
 		if info.Origin != origin {
 			continue
 		}
-		t := Worker{Key: info.Worker, Source: Source(info.Worker), Origin: info.Origin, PID: info.PID, Session: info.Session,
+		t := Worker{Key: key, Source: source, Origin: info.Origin, PID: info.PID, Session: info.Session,
 			Slot: info.Workspace, Mode: info.Mode, Stage: info.Stage, State: info.WorkerState, Waiting: info.PromptID != "",
-			Transcript: info.Transcript, Log: info.Log}
+			Transcript: info.Transcript, Log: info.Log, ParentSession: info.ParentSession}
 		if t.State == "" {
 			t.State = "running"
 		}
@@ -119,7 +128,7 @@ func crashed(origin string, live map[string]bool) []Worker {
 		finalPath := finalFile(dir)
 		if ReadJSON(finalPath, &final) == nil && !registry.Alive(m.PID) {
 			t := Worker{Key: key, Source: Source(key), Origin: m.Origin, PID: m.PID, Session: m.Session, Slot: m.Workspace,
-				Mode: m.Mode, State: final.State, Ended: final.How, Message: final.Message, Transcript: m.Transcript, Log: m.Log}
+				Mode: m.Mode, State: final.State, Ended: final.How, Message: final.Message, Transcript: m.Transcript, Log: m.Log, ParentSession: m.ParentSession}
 			if info, err := os.Stat(finalPath); err == nil {
 				t.LastActivity = info.ModTime()
 			}
@@ -138,7 +147,7 @@ func crashed(origin string, live map[string]bool) []Worker {
 			state = Failed
 		}
 		t := Worker{Key: key, Source: Source(key), Origin: m.Origin, PID: m.PID, Session: m.Session, Slot: m.Workspace,
-			Mode: m.Mode, State: state, Transcript: m.Transcript, Log: m.Log}
+			Mode: m.Mode, State: state, Transcript: m.Transcript, Log: m.Log, ParentSession: m.ParentSession}
 		if info, err := os.Stat(filepath.Join(dir, "worker.json")); err == nil {
 			t.LastActivity = info.ModTime()
 		}

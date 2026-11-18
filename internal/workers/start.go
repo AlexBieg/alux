@@ -114,12 +114,12 @@ func LiveKey(key string) bool {
 	return ok
 }
 
-// Live is the keys of origin's live, non-crashed workers, counting those still starting.
+// Live is the keys of origin's live, non-crashed workers, counting those still starting but not adopted plain sessions.
 func Live(origin string) []string {
 	var keys []string
 	seen := map[string]bool{}
 	for _, t := range Read(origin) {
-		if t.State != Crashed && t.State != Failed && t.State != Done {
+		if t.Source != Adopted && t.State != Crashed && t.State != Failed && t.State != Done {
 			keys, seen[t.Key] = append(keys, t.Key), true
 		}
 	}

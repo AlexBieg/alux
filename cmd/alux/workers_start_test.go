@@ -8,9 +8,12 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/alexbieg/alux/internal/registry"
 )
 
-func TestWorkerStartRefusesAWorkerPastMaxWorkers(t *testing.T) {
+func startable(t *testing.T) workerDeps {
+	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	config := filepath.Join(home, ".config", "alux")
@@ -20,7 +23,7 @@ func TestWorkerStartRefusesAWorkerPastMaxWorkers(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(config, "settings.json"), []byte(`{"max_workers": 1}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	d := workerDeps{origin: t.TempDir(), exe: "/bin/true", mode: "local", spawn: func(cmd *exec.Cmd) error {
+	return workerDeps{origin: t.TempDir(), exe: "/bin/true", mode: "local", spawn: func(cmd *exec.Cmd) error {
 		child := exec.Command("sleep", "60")
 		if err := child.Start(); err != nil {
 			return err
@@ -29,6 +32,37 @@ func TestWorkerStartRefusesAWorkerPastMaxWorkers(t *testing.T) {
 		cmd.Process = child.Process
 		return nil
 	}}
+}
+
+func TestWorkerStartIsRefusedWhileTheSessionsParentIsLiveAndWorksOnceItIsGone(t *testing.T) {
+	d := startable(t)
+	spawn := d.spawn
+	spawned := 0
+	d.spawn = func(cmd *exec.Cmd) error { spawned++; return spawn(cmd) }
+	const parent = "aaaaaaaaaaaaaaaa"
+	others := []registry.Info{{Session: parent}}
+	d.gate = func() error { return parentRefusal(parent, others) }
+	asked := 0
+	yes := func(string, string, string) bool { asked++; return true }
+
+	if _, err := startWorker(context.Background(), workerStartInput{Key: "ABC-1", Task: "go"}, d, yes); err == nil || asked != 0 {
+		t.Fatalf("with a live parent: %v after asking %d times", err, asked)
+	}
+
+	others = nil
+	adoptedMeanwhile := func(string, string, string) bool { others = []registry.Info{{Session: parent}}; return true }
+	if _, err := startWorker(context.Background(), workerStartInput{Key: "ABC-1", Task: "go"}, d, adoptedMeanwhile); err == nil || spawned != 0 {
+		t.Fatalf("adopted while the user decided: %v, %d spawned", err, spawned)
+	}
+
+	others = nil
+	if out, err := startWorker(context.Background(), workerStartInput{Key: "ABC-1", Task: "go"}, d, yes); err != nil || spawned != 1 {
+		t.Fatalf("with the parent gone: %q, %v, %d spawned", out, err, spawned)
+	}
+}
+
+func TestWorkerStartRefusesAWorkerPastMaxWorkers(t *testing.T) {
+	d := startable(t)
 	yes := func(string, string, string) bool { return true }
 
 	out, err := startWorker(context.Background(), workerStartInput{Key: "abc-1", Task: "first"}, d, yes)

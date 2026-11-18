@@ -241,6 +241,8 @@ type Session struct {
 
 	// workerFinals are claimed worker blocks not yet sent; reset keeps them, since a claim cannot be undone.
 	workerFinals []string
+	// parentNotes ride on the next request and are never handed to resume, so a note cannot start a turn. Held under mu.
+	parentNotes []string
 	// workerQuestions are rendered question blocks not yet sent; shownQuestions holds every prompt id offered. Held under mu.
 	workerQuestions []workerQuestion
 	shownQuestions  map[string]bool
@@ -878,7 +880,7 @@ func (s *Session) DropQueued() int {
 func (s *Session) PendingBlock() string {
 	parts := []string{}
 	s.collectWorkers()
-	for _, block := range []string{s.takeSteering(), s.landed(), s.checkIns(), s.takeWorkerFinals(), s.takeWorkerQuestions()} {
+	for _, block := range []string{s.takeSteering(), s.landed(), s.checkIns(), s.takeWorkerFinals(), s.takeWorkerQuestions(), s.takeParentNotes()} {
 		if block != "" {
 			parts = append(parts, block)
 		}
@@ -1403,7 +1405,7 @@ func (s *Session) killHeld() {
 // unchanged in the transcript; only what is sent to the model carries the prefix.
 func (s *Session) withOutcomes(text string) string {
 	s.collectWorkers()
-	block := strings.TrimSpace(s.landed() + "\n\n" + s.checkIns() + "\n\n" + s.takeWorkerFinals() + "\n\n" + s.takeWorkerQuestions())
+	block := strings.TrimSpace(s.landed() + "\n\n" + s.checkIns() + "\n\n" + s.takeWorkerFinals() + "\n\n" + s.takeWorkerQuestions() + "\n\n" + s.takeParentNotes())
 	if block == "" {
 		return text
 	}
@@ -1444,6 +1446,22 @@ func (s *Session) takeWorkerFinals() string {
 	blocks := s.workerFinals
 	s.workerFinals = nil
 	return strings.Join(blocks, "\n\n")
+}
+
+// NoteParent queues text about this session's parent for the next request, without waking the session.
+func (s *Session) NoteParent(text string) {
+	s.mu.Lock()
+	s.parentNotes = append(s.parentNotes, scrub.Text(text))
+	s.mu.Unlock()
+	s.push(KindInfo, text, "", "")
+}
+
+func (s *Session) takeParentNotes() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	notes := s.parentNotes
+	s.parentNotes = nil
+	return strings.Join(notes, "\n\n")
 }
 
 type workerQuestion struct {
