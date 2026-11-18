@@ -699,14 +699,13 @@ The larger skills are flows built from sub-skills (`dev-*`, `pr-review-*`,
   a setup checklist (guardian, rg/fd, API key, records, vault, PRs, calendar)
   with fix-it hints.
 - **Running sidebar**: NEEDS YOU, AGENTS, TO LAND, COMMANDS, SKILL,
-  BACKGROUND, SESSIONS and FILES. It collapses to a glyph rail when narrow;
+  BACKGROUND and SESSIONS. It collapses to a glyph rail when narrow;
   agents get hashed hats and colours, and a pair is bracketed. A child is
   drawn under its parent's row; a waiting one stays in NEEDS YOU, naming its
   parent.
 - **Expanded panel** overlay, hosting:
   - the subagent run view;
   - the skill graph view;
-  - the file diff view;
   - the workspaces pane;
   - the PR file graph.
 - **PR picker** (`/prs`): stacked PR rows with status icons, author, idle

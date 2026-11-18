@@ -11,7 +11,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/alexbieg/alux/internal/registry"
-	"github.com/alexbieg/alux/internal/session"
 	"github.com/alexbieg/alux/internal/subagent"
 	"github.com/charmbracelet/x/ansi"
 )
@@ -432,26 +431,6 @@ func TestClickingAnAgentRowWhileARunIsExpandedSwitchesTheViewToIt(t *testing.T) 
 	clickAt(m, m.mainWidth()+8, m.sidebarTop()+2+row)
 	if m.runView == nil || m.runView.id != ids[1] {
 		t.Fatalf("clicking run %d's row with run %d expanded left %+v", ids[1], ids[0], m.runView)
-	}
-}
-
-func TestClickingAFileRowOpensItsDiffUntilEsc(t *testing.T) {
-	m, _ := harness(t, 140, 30)
-	m.sidebarOpen = true
-	m.snap.Files = []session.File{{Path: "internal/a.go"}, {Path: "b.go", Created: true}}
-	m.layout()
-	_, row := boxLine(t, m, sideTarget{file: "internal/a.go"})
-	clickAt(m, m.mainWidth()+8, m.sidebarTop()+1+row)
-	if m.fileDiff == nil || m.fileDiff.path != "internal/a.go" {
-		t.Fatalf("clicking a.go's row opened %+v", m.fileDiff)
-	}
-	send(m, fileDiffMsg{path: "internal/a.go", patch: "@@ -1 +1 @@\n-old line\n+new line\n"})
-	if got := screen(m); !strings.Contains(got, "old line") || !strings.Contains(got, "new line") {
-		t.Errorf("the open diff does not show the change:\n%s", got)
-	}
-	press(m, "esc")
-	if m.fileDiff != nil {
-		t.Error("esc left the diff open")
 	}
 }
 

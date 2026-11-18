@@ -14,7 +14,6 @@ import (
 type SessionClient interface {
 	Snapshot() session.Snapshot
 	LiveProcs() []procs.Info
-	FileDiff(path string) (string, error)
 
 	Submit(text string)
 	Show(text string)

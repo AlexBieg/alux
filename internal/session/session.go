@@ -35,7 +35,6 @@ import (
 	"github.com/alexbieg/alux/internal/skills"
 	"github.com/alexbieg/alux/internal/subagent"
 	"github.com/alexbieg/alux/internal/taint"
-	"github.com/alexbieg/alux/internal/tools"
 	"github.com/alexbieg/alux/internal/vault"
 	"github.com/alexbieg/alux/internal/workers"
 	"github.com/anthropics/anthropic-sdk-go"
@@ -193,16 +192,8 @@ type Snapshot struct {
 	Draft Draft
 	// Clipboard is text for the system clipboard, copied once per ID.
 	Clipboard Draft
-	// Files is every path the edit tool created or changed this conversation, in first-touch order.
-	Files []File
 	// Topic is a cheap model's few-word name for what this conversation is about, empty until it answers.
 	Topic string
-}
-
-// File is one path the edit tool wrote; Created holds when its first write made the file.
-type File struct {
-	Path    string
-	Created bool
 }
 
 type Draft struct {
@@ -338,11 +329,6 @@ type Session struct {
 	reporting map[string]string
 	labels    map[string]string
 
-	// writing maps an edit-tool call that answered to its file, until its end says whether it failed. Held under mu.
-	writing map[string]File
-
-	baselines baselines
-
 	// recalled is the history a compaction's view numbers, which recall reads; nil when not compacted. Held under mu.
 	recalled []compact.Event
 	// compactions counts /compact runs since the last fresh session; a fork keeps it. Held under mu.
@@ -475,40 +461,6 @@ func (s *Session) toolEnded(id, name string, failed, live bool) {
 	default:
 		s.follow(subagent.Followup{Event: subagent.EventTool, Tool: name, Label: truncate(label, 300), Error: failed})
 	}
-}
-
-func (s *Session) noteWrite(id, label string, kind agent.ToolKind) {
-	if kind != agent.KindEdit || id == "" {
-		return
-	}
-	verb := tools.EditVerb(label)
-	switch verb {
-	case "create", "edit", "insert":
-	default:
-		return
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.writing == nil {
-		s.writing = map[string]File{}
-	}
-	s.writing[id] = File{Path: tools.EditPath(label), Created: verb == "create"}
-}
-
-// wrote adds a finished edit's file to the snapshot's files, once, unless the edit failed.
-func (s *Session) wrote(id string, failed bool) {
-	s.mu.Lock()
-	f, ok := s.writing[id]
-	delete(s.writing, id)
-	s.mu.Unlock()
-	if !ok || failed || f.Path == "" {
-		return
-	}
-	s.update(func(snap *Snapshot) {
-		if !slices.ContainsFunc(snap.Files, func(g File) bool { return g.Path == f.Path }) {
-			snap.Files = append(slices.Clip(snap.Files), f)
-		}
-	})
 }
 
 func truncate(s string, n int) string {
@@ -1117,13 +1069,11 @@ func (s *Session) reset(fork bool) {
 		s.agent.Standing.Reset()
 	}
 	s.skill.Drop()
-	s.baselines.reset()
 	s.update(func(snap *Snapshot) {
 		snap.Skill = nil
 		snap.Items = nil
 		snap.Live = ""
 		snap.LiveThinking = nil
-		snap.Files = nil
 		snap.Topic = ""
 		// The conversation is gone, so the context it filled is too.
 		snap.Usage = s.baseline
@@ -1982,8 +1932,6 @@ func (s *Session) callbacks(isLive func() bool, hold *awake.Hold) agent.Callback
 		// A tool gets its box when it starts rather than when it answers, so a command that takes
 		// a minute is visible for that minute instead of reading as a pane that has stopped.
 		OnToolStart: func(id, label string, kind agent.ToolKind) {
-			// Here rather than with noteWrite: the edit tool writes the moment this returns.
-			s.keepBaseline(label, kind)
 			if !isLive() {
 				return
 			}
@@ -1999,7 +1947,6 @@ func (s *Session) callbacks(isLive func() bool, hold *awake.Hold) agent.Callback
 			s.labelTool(id, label)
 		},
 		OnToolResult: func(id, label, output string, kind agent.ToolKind) {
-			s.noteWrite(id, label, kind)
 			if !isLive() {
 				return
 			}
@@ -2014,7 +1961,6 @@ func (s *Session) callbacks(isLive func() bool, hold *awake.Hold) agent.Callback
 		// while this transcript was live, and an abandoned turn's tool still answers eventually.
 		// Gated, the box it left behind would spin for the rest of the session.
 		OnToolEnd: func(id, name string, failed bool) {
-			s.wrote(id, failed)
 			s.dropRunningTool(id)
 			s.toolEnded(id, name, failed, isLive())
 		},

@@ -431,8 +431,6 @@ func (srv *Server) do(op string, a args) (any, error) {
 		return s.AnswerID(a.ID, a.Answer), nil
 	case opLiveProcs:
 		return s.LiveProcs(), nil
-	case opFileDiff:
-		return s.FileDiff(a.Path)
 	case opRecap:
 		return nil, s.Recap(context.Background())
 	case opPane:

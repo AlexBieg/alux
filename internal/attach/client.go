@@ -304,12 +304,6 @@ func (c *Client) LiveProcs() []procs.Info {
 	return out
 }
 
-func (c *Client) FileDiff(path string) (string, error) {
-	var out string
-	err := c.quick(opFileDiff, args{Path: path}, &out)
-	return out, err
-}
-
 func (c *Client) Submit(text string)     { c.quickDrive(opSubmit, args{Text: text}, nil) }
 func (c *Client) Show(text string)       { c.quickDrive(opShow, args{Text: text}, nil) }
 func (c *Client) Steer(id int)           { c.quickDrive(opSteer, args{ID: id}, nil) }

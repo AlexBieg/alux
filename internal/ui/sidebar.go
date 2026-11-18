@@ -35,9 +35,7 @@ const (
 	skillGlyph   = "▸"
 	sessionGlyph = "◎"
 	// Drawn down every line of a session a TUI is attached to.
-	attachedBar  = "▎"
-	createdGlyph = "+"
-	editedGlyph  = "~"
+	attachedBar = "▎"
 )
 
 // sidebarWidth is the running box's columns: the rail unless it is open and the screen is wide enough.
@@ -222,7 +220,6 @@ type sideTarget struct {
 	scroll     bool
 	skill      bool
 	workspaces bool
-	file       string
 	pid        int
 	// stop is the session x stops from this row, named stopName in the prompt.
 	stop     int
@@ -256,7 +253,6 @@ type sideItems struct {
 	// nested is each child drawn under its parent's row; parentName is the parent of each waiting child.
 	nested     map[int]bool
 	parentName map[int]string
-	files      []session.File
 }
 
 // nestWorkers moves each non-waiting child to just after its parent's row and names the parent of each waiting one.
@@ -330,7 +326,6 @@ func (m *Model) sideItems() sideItems {
 	}
 	it.procs = m.rowProcs()
 	it.skill = m.snap.Skill
-	it.files = m.snap.Files
 	return it
 }
 
@@ -472,7 +467,7 @@ func (m *Model) openRows(it sideItems, width, room int) ([]string, []sideTarget)
 			groups = append(groups, sideGroup{head: head, rows: rows, fixed: fixed})
 		}
 	}
-	var need, agents, land, commands, skill, sessions, files []sideRow
+	var need, agents, land, commands, skill, sessions []sideRow
 	need = m.paneSideRows(it, it.needSessions, width)
 	sessions = m.paneSideRows(it, it.sessions, width)
 	need = append(need, m.agentSideRows(it.needRuns, width)...)
@@ -498,17 +493,7 @@ func (m *Model) openRows(it sideItems, width, room int) ([]string, []sideTarget)
 	add("TO LAND", false, land)
 	add("COMMANDS", false, commands)
 	add("SKILL", false, skill)
-	// Newest first, so a crowded box cuts the files touched longest ago.
-	paths := make([]string, len(it.files))
-	for i, f := range it.files {
-		paths[i] = f.Path
-	}
-	names := shortNames(paths)
-	for i := len(it.files) - 1; i >= 0; i-- {
-		files = append(files, sideRow{lines: []string{fileRow(it.files[i], names[it.files[i].Path], width)}, target: sideTarget{file: it.files[i].Path}})
-	}
 	add("SESSIONS", false, sessions)
-	add("FILES", false, files)
 	if len(groups) == 0 {
 		return []string{dimStyle.Render("nothing running")}, []sideTarget{{}}
 	}
@@ -867,19 +852,6 @@ func wrappedGlyphRows(glyph, name string, ink lipgloss.Style, right string, widt
 	return out
 }
 
-// fileRow is the file's glyph and its name cut from the left, so the file's own name survives a narrow box.
-func fileRow(f session.File, name string, width int) string {
-	glyph := lipgloss.NewStyle().Foreground(pendingColor).Render(editedGlyph)
-	if f.Created {
-		glyph = lipgloss.NewStyle().Foreground(readyColor).Render(createdGlyph)
-	}
-	path, room := name, width-2
-	if over := ansi.StringWidth(path) - room; over > 0 {
-		path = "…" + ansi.TruncateLeft(path, over+1, "")
-	}
-	return glyph + " " + path
-}
-
 // landAge is how long a run's change has waited to be landed.
 func (m *Model) landAge(run subagent.Run) time.Duration {
 	if run.Ended.IsZero() {
@@ -950,8 +922,6 @@ func (m *Model) activate(t sideTarget) tea.Cmd {
 		return m.openSkill()
 	case t.workspaces:
 		return m.openWorkspaces()
-	case t.file != "":
-		return m.openFileDiff(t.file)
 	case t.run != 0 && !t.scroll:
 		return m.openRun(t.run)
 	case t.run != 0 || t.call != "":

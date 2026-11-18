@@ -1274,19 +1274,6 @@ func TestLongTextWrapsOnEverySurface(t *testing.T) {
 			settle(m)
 			m.snap.Procs = []procs.Info{{Command: "STARTCOMMAND " + words(8, ""), Call: "c1"}}
 		}, []string{"STARTLAND", "STARTCOMMAND"}},
-		// A file row is cut from the left, so its name is what must stay.
-		{"file row", func(m *Model, _ *session.Session) {
-			m.snap.Files = []session.File{{Path: strings.Repeat("deep/", 12) + "ENDFILE.go", Created: true}}
-		}, []string{"ENDFILE.go"}},
-		{"file diff", func(m *Model, _ *session.Session) {
-			m.fileDiff = &fileDiffPane{path: "internal/ui/ENDDIFFPATH.go", loaded: true,
-				patch: "@@ -1 +1 @@\n-x\n+STARTCODE " + words(12, "ENDCODE") + "\n"}
-			m.layout()
-		}, []string{"ENDDIFFPATH.go", "first edited it", "STARTCODE", "ENDCODE"}},
-		{"file diff error", func(m *Model, _ *session.Session) {
-			m.fileDiff = &fileDiffPane{path: "a.go", loaded: true, err: errors.New(words(12, "ENDFILEDIFFERR"))}
-			m.layout()
-		}, []string{"ENDFILEDIFFERR"}},
 		{"expanded run head", func(m *Model, s *session.Session) {
 			s.Roster = subagent.NewRoster(nil)
 			id := s.Roster.AddForTest(subagent.Run{Agent: "research", Name: "STARTNAME " + words(8, "ENDNAME"),

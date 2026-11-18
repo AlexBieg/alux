@@ -235,7 +235,6 @@ type Model struct {
 	skillPane *skillPane
 	wsPane    *workspacePane
 	fileGraph *fileGraphPane
-	fileDiff  *fileDiffPane
 	// pane scrolls whatever the expanded running box shows, leaving the transcript's scroll alone.
 	pane viewport.Model
 	// sidebarOpen is the running box's mode, rail when false; starts open and is never saved.
@@ -634,10 +633,6 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case skillDrawnMsg:
 		return m, m.onSkillDrawn(msg)
 
-	case fileDiffMsg:
-		m.onFileDiff(msg)
-		return m, nil
-
 	case findingChatMsg:
 		return m, m.onFindingChatReply(msg)
 
@@ -914,9 +909,6 @@ func (m *Model) onKey(msg tea.KeyPressMsg) tea.Cmd {
 			return m.onSkillKey(key)
 		case m.wsPane != nil:
 			return m.onWorkspaceKey(key)
-		case m.fileDiff != nil:
-			m.onPaneKey(key)
-			return nil
 		case m.fileGraph.chatting:
 			return m.onFindingChatKey(msg)
 		default:

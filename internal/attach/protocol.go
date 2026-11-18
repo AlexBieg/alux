@@ -32,7 +32,6 @@ const (
 	opApprove    = "approve"
 	opAnswer     = "answer"
 	opLiveProcs  = "liveProcs"
-	opFileDiff   = "fileDiff"
 	opRecap      = "recap"
 	opChatOpen   = "chatOpen"
 	opChatSend   = "chatSend"
@@ -68,8 +67,8 @@ const errViewing = "this pane is viewing; another pane drives the session"
 
 // viewerOK is every op a viewing TUI may make; any other changes the session and needs the driver.
 var viewerOK = map[string]bool{
-	opLiveProcs: true, opFileDiff: true,
-	opLandList: true, opLandWorkspaces: true, opLandStat: true, opLandDiff: true, opLandCandidates: true,
+	opLiveProcs: true,
+	opLandList:  true, opLandWorkspaces: true, opLandStat: true, opLandDiff: true, opLandCandidates: true,
 	opPRDetail: true, opPRFiles: true, opPRPatches: true, opPRReviewApp: true, opPRMergeReady: true, opPRSync: true,
 	opName: true, opTake: true,
 }

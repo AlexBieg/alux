@@ -42,7 +42,7 @@ type skillDrawnMsg struct {
 }
 
 func (m *Model) panelOpen() bool {
-	return m.runView != nil || m.skillPane != nil || m.wsPane != nil || m.fileGraph != nil || m.fileDiff != nil
+	return m.runView != nil || m.skillPane != nil || m.wsPane != nil || m.fileGraph != nil
 }
 
 // panelRect is where the expanded box sits: centred over the transcript, never over the top bar, the input
@@ -69,7 +69,6 @@ func (m *Model) closePanel() {
 	m.wsPane = nil
 	m.unfocusFindingChat()
 	m.fileGraph = nil
-	m.fileDiff = nil
 	m.layout()
 }
 
@@ -86,8 +85,6 @@ func (m *Model) layoutPanel() {
 		m.layoutWorkspaces()
 	case m.fileGraph != nil:
 		m.layoutFileGraph()
-	case m.fileDiff != nil:
-		m.layoutFileDiff()
 	}
 }
 
@@ -106,8 +103,6 @@ func (m *Model) panelHead() ([]string, color.Color) {
 		return m.workspaceHead(), landColor
 	case m.fileGraph != nil:
 		return m.fileGraphHead(), pickerColor
-	case m.fileDiff != nil:
-		return m.fileDiffHead(), pickerColor
 	case m.skillPane != nil && m.skillPane.view != nil:
 		title, _ := skillProgress(m.skillPane.view)
 		if m.snap.Skill == nil {

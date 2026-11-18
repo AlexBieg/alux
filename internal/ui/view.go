@@ -817,8 +817,6 @@ func (m *Model) statusParts() []statusPart {
 		add(dimStyle.Render(runViewHint), rankHint)
 	case m.skillPane != nil:
 		add(dimStyle.Render(skillHint), rankHint)
-	case m.fileDiff != nil:
-		add(dimStyle.Render(fileDiffHint), rankHint)
 	case m.fileGraph != nil && m.fileGraph.chatting:
 		add(dimStyle.Render(fileGraphChatHint), rankHint)
 	case m.fileGraph != nil && m.fileGraph.diff:
