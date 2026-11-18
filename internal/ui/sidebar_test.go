@@ -499,6 +499,30 @@ func TestTheBoxWidensOverTheMainColumnWhileItsCursorIsOn(t *testing.T) {
 	}
 }
 
+func TestAFocusedBoxWrapsEveryPRTitleInFull(t *testing.T) {
+	m, _ := harness(t, 140, 30)
+	m.sidebarOpen = true
+	long := pr(1, "[ABC-12] "+strings.Repeat("lorem ipsum ", 10)+"ENDWORD")
+	send(m, PRsMsg{States: []prs.RepoState{{Repo: "acme/web", Queue: prs.Queue{Mine: []prs.Item{pr(2, "short"), long}}}}})
+	rows := func() []string {
+		box, targets := m.sidebar()
+		var out []string
+		for i, got := range targets {
+			if got.url == long.URL {
+				out = append(out, ansi.Strip(strings.Split(box, "\n")[i+1]))
+			}
+		}
+		return out
+	}
+	if got := rows(); len(got) != 1 {
+		t.Fatalf("an unfocused box should keep the row to one line: %q", got)
+	}
+	press(m, "super+e")
+	if got := rows(); len(got) < 3 || !strings.Contains(got[len(got)-1], "ENDWORD") || strings.Contains(strings.Join(got, ""), "…") {
+		t.Errorf("a focused box should wrap the whole title, uncut: %q", got)
+	}
+}
+
 func TestMyStackedPRsAreDrawnAsTheirStackWithTheBaseINeverOpened(t *testing.T) {
 	m, _ := harness(t, 140, 30)
 	m.sidebarOpen = true
