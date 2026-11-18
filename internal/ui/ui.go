@@ -241,6 +241,7 @@ type Model struct {
 	sidebarOpen    bool
 	sideFocus      sideFocus
 	peek           *sessionPeek
+	skillPeek      *skillPane
 	readSessionLog func(path string) ([]subagent.TranscriptEvent, error)
 
 	newFindingChat func(dir string, brief subagent.FindingBrief) (session.Chat, error)
@@ -389,7 +390,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.width, m.height = msg.Width, msg.Height
 		m.layout()
-		return m, m.loadSkill()
+		return m, tea.Batch(m.loadSkill(), m.loadSkillPeek())
 
 	case tea.KeyboardEnhancementsMsg:
 		m.disambiguated = msg.SupportsKeyDisambiguation()
@@ -426,7 +427,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			note := fmt.Sprintf("copied the handoff note (%d lines)", strings.Count(snap.Clipboard.Text, "\n")+1)
 			cmds = append(cmds, tea.SetClipboard(snap.Clipboard.Text), m.Notify(note))
 		}
-		cmds = append(cmds, m.publishState(), m.reportStatus(), m.loadRun(), m.loadSkill())
+		cmds = append(cmds, m.publishState(), m.reportStatus(), m.loadRun(), m.loadSkill(), m.loadSkillPeek())
 		// A question or an approval arriving while scrolled up is worth jumping to.
 		if m.snap.Question != nil || m.snap.Pending != "" {
 			m.follow = true
@@ -456,7 +457,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.setAside = nil
 		m.pickPrompt()
 		m.layout()
-		return m, tea.Batch(cmd, workerCmd, m.loadSessionPeek())
+		return m, tea.Batch(cmd, workerCmd, m.loadPeek())
 
 	case workerRetry:
 		m.workerRetrying = false
@@ -928,10 +929,10 @@ func (m *Model) onKey(msg tea.KeyPressMsg) tea.Cmd {
 	}
 	pending := prompt.pending != ""
 	if m.sideFocused() && !pending {
-		return tea.Batch(m.onSideKey(key), m.loadSessionPeek())
+		return tea.Batch(m.onSideKey(key), m.loadPeek())
 	}
 	if key == "super+e" && !pending {
-		return tea.Batch(m.focusSidebar(), m.loadSessionPeek())
+		return tea.Batch(m.focusSidebar(), m.loadPeek())
 	}
 	if m.picker != nil && !pending {
 		return m.onPickerKey(key)

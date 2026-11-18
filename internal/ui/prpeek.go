@@ -76,6 +76,9 @@ func (m *Model) overlayPeek(body string) string {
 	} else if run, at, ok := m.focusedLand(); ok {
 		w, row = min(agentPeekWide, right-1), at
 		rows = m.landPeekRows(run, panelInner(w))
+	} else if at, ok := m.focusedSkill(); ok {
+		row = at
+		rows, w = m.skillPeekRows(m.skillPeekWidth(), right-1, room-2)
 	}
 	if rows == nil || w < 12 {
 		return body

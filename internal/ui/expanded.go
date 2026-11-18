@@ -35,6 +35,8 @@ type skillPane struct {
 }
 
 type skillDrawnMsg struct {
+	// peek is a layout for the running box's popup rather than the expanded box.
+	peek  bool
 	sig   string
 	pic   graphview.Picture
 	nodes []skills.NodeResult
@@ -218,17 +220,20 @@ func (m *Model) onSkillKey(key string) tea.Cmd {
 
 // loadSkill lays the open skill's diagram out off the update goroutine whenever its nodes or the panel's width have moved.
 func (m *Model) loadSkill() tea.Cmd {
-	p := m.skillPane
-	if p == nil {
+	if m.skillPane == nil {
 		return nil
 	}
+	return m.drawSkill(m.skillPane, m.paneWidth(), false)
+}
+
+// drawSkill lays p's diagram out to width off the update goroutine, unless that layout is drawn or being drawn already.
+func (m *Model) drawSkill(p *skillPane, width int, peek bool) tea.Cmd {
 	if v := m.snap.Skill; v != nil {
 		p.view = v
 	}
 	if p.view == nil || p.want != "" {
 		return nil
 	}
-	width := m.paneWidth()
 	d := skillDiagram(p.view)
 	sig := fmt.Sprint(width, d)
 	if sig == p.sig {
@@ -243,17 +248,23 @@ func (m *Model) loadSkill() tea.Cmd {
 		if !ok {
 			pic, ok = graphview.FitPicture(ctx, d, skillUnbounded)
 		}
-		return skillDrawnMsg{sig: sig, pic: pic, nodes: nodes, ok: ok}
+		return skillDrawnMsg{peek: peek, sig: sig, pic: pic, nodes: nodes, ok: ok}
 	}
 }
 
 func (m *Model) onSkillDrawn(msg skillDrawnMsg) tea.Cmd {
 	p := m.skillPane
+	if msg.peek {
+		p = m.skillPeek
+	}
 	if p == nil || msg.sig != p.want {
 		return nil
 	}
 	p.want, p.sig = "", msg.sig
 	p.pic, p.nodes, p.drawn = msg.pic, msg.nodes, msg.ok
+	if msg.peek {
+		return m.loadSkillPeek()
+	}
 	m.layout()
 	return m.loadSkill()
 }
@@ -328,29 +339,32 @@ func skillNotes(v *session.SkillView, width int) []string {
 	return lines
 }
 
+// skillRows is p's diagram as last laid out, or the steps in order when it could not be.
+func skillRows(p *skillPane, width int) []string {
+	switch {
+	case p.view == nil:
+		return styledWrap("No skill is running.", dimStyle, width)
+	case p.sig == "":
+		return styledWrap("laying out the diagram…", dimStyle, width)
+	case p.drawn:
+		styles := make([]lipgloss.Style, len(p.nodes))
+		for i, n := range p.nodes {
+			styles[i] = nodeStyle(n)
+		}
+		return pictureRows(p.pic, styles, lipgloss.NewStyle().Foreground(mutedColor))
+	}
+	_, styles := skillProgress(p.view)
+	lines := append(styledWrap("the diagram could not be laid out; the steps in order:", dimStyle, width), "")
+	return append(lines, chainRows(p.view, styles, width)...)
+}
+
 func (m *Model) layoutSkill() {
 	p := m.skillPane
 	if v := m.snap.Skill; v != nil {
 		p.view = v
 	}
 	width := m.paneWidth()
-	var lines []string
-	switch {
-	case p.view == nil:
-		lines = styledWrap("No skill is running.", dimStyle, width)
-	case p.sig == "":
-		lines = styledWrap("laying out the diagram…", dimStyle, width)
-	case p.drawn:
-		styles := make([]lipgloss.Style, len(p.nodes))
-		for i, n := range p.nodes {
-			styles[i] = nodeStyle(n)
-		}
-		lines = pictureRows(p.pic, styles, lipgloss.NewStyle().Foreground(mutedColor))
-	default:
-		_, styles := skillProgress(p.view)
-		lines = append(styledWrap("the diagram could not be laid out; the steps in order:", dimStyle, width), "")
-		lines = append(lines, chainRows(p.view, styles, width)...)
-	}
+	lines := skillRows(p, width)
 	if p.view != nil && p.sig != "" {
 		lines = append(lines, skillNotes(p.view, width)...)
 	}

@@ -104,6 +104,26 @@ func TestClickingTheSkillExpandsTheBoxToItsDiagramInStateColours(t *testing.T) {
 	}
 }
 
+func TestTheSkillUnderTheCursorShowsItsDiagramBesideTheBox(t *testing.T) {
+	m, _ := harness(t, 140, 70)
+	m.snap.Skill = deepResearchView()
+	runAll(m, cmdE(m))
+	if out := screen(m); !strings.Contains(out, "│ synthesis") || !strings.Contains(out, "1 of 8 done") {
+		t.Fatalf("the skill under the cursor should show its diagram:\n%s", out)
+	}
+	send(m, tea.WindowSizeMsg{Width: 140, Height: 30})
+	if out := screen(m); strings.Contains(out, "│ synthesis") || !strings.Contains(out, "synthesis "+skillGlyph) {
+		t.Errorf("a diagram taller than the room should give way to the steps in order:\n%s", out)
+	}
+	if m.panelOpen() {
+		t.Error("the popup opened the expanded box")
+	}
+	press(m, "esc")
+	if strings.Contains(screen(m), "synthesis") {
+		t.Errorf("the popup outlived the cursor:\n%s", screen(m))
+	}
+}
+
 func TestADoneStageHoldingWaiversIsDrawnWaivedWithItsCount(t *testing.T) {
 	m, _ := harness(t, 140, 40)
 	m.snap.Skill = deepResearchView()
