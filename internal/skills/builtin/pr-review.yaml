@@ -23,7 +23,7 @@ inputs:
     description: how many personas reviewers lists
   open_slots:
     type: int
-    default: 4
+    default: 2
     description: how many personas the agent may add beyond reviewers
   rereview:
     type: bool
@@ -71,7 +71,7 @@ stages:
       out: { testable: [yes, no], why: string }
   - work:
       checklist: pr-review-work
-      inputs: { e2e: "${e2e-judge.testable}" }
+      inputs: { e2e: "${e2e-judge.testable}", diff: "${pr-diff.diff}" }
   - e2e-verify:
       checklist: pr-review-e2e-verify
       when: { field: e2e-judge.testable, equals: "yes" }

@@ -3,7 +3,7 @@
 # up to cap. unless_only skips a persona when every changed file matches those globs.
 # The main agent may add personas into open slots with a reason; it never drops a chosen one.
 
-cap: 4
+cap: 2
 
 personas:
   - id: test-skeptic

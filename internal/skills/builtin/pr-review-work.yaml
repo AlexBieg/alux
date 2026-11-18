@@ -22,11 +22,14 @@ inputs:
     description: how many personas reviewers lists
   open_slots:
     type: int
-    default: 4
+    default: 2
     description: how many personas the agent may add beyond reviewers
   e2e:
     type: string
     description: yes when the e2e-judge stage found the change testable in the browser
+  diff:
+    type: string
+    description: the path of the whole diff pr_diff saved
 
 vars:
   RUN: ~/.local/state/alux/skills/pr-review/${now_utc}
@@ -50,7 +53,8 @@ nodes:
     say: >
       Dispatch one review agent per line of areas.md, all in one reply. Give each one ${pr}, the
       persona's name, lens and stays_out as written in ${PERSONAS}, its focus files and what to look
-      for, that its review is for the user only, and that it submits its findings with submit_findings
+      for, the saved diff at ${diff} to read with view instead of calling pr_diff, that its review
+      is for the user only, and that it submits its findings with submit_findings
       under its persona id, which checks every anchor against the PR at its head.
     evidence:
       - call: { tool: task, when: 'call.args.agent == "review"', min: "${reviewer_count}" }
