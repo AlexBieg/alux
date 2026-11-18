@@ -45,7 +45,7 @@ const (
 const (
 	transcriptOutputCap = 64 << 10
 	transcriptInputCap  = 16 << 10
-	transcriptsKept     = 300
+	transcriptsKept     = 2000
 )
 
 func DefaultTranscriptDir() string {
