@@ -22,7 +22,6 @@ import (
 const (
 	sidebarRail      = 5
 	sidebarWide      = 32
-	sidebarBrowse    = 52
 	sidebarMinScreen = 90
 	sideCountMax     = 99
 	sessionTitleRows = 3
@@ -49,14 +48,6 @@ func (m *Model) sidebarWidth() int {
 
 func (m *Model) sidebarDrawnOpen() bool {
 	return m.sidebarWidth() == sidebarWide
-}
-
-// boxWidth is the open box's columns, wider over the main column while the keyboard cursor is in it.
-func (m *Model) boxWidth() int {
-	if m.sideFocused() {
-		return max(sidebarWide, min(sidebarBrowse, m.width/2))
-	}
-	return sidebarWide
 }
 
 // mainWidth is the left column the transcript, graph view and run view lay out to.
@@ -133,7 +124,7 @@ func sideStops(targets []sideTarget) []sideStop {
 }
 
 func (m *Model) sideFocused() bool {
-	return m.sideFocus.on && m.sidebarDrawnOpen() && !m.panelOpen()
+	return m.sideFocus.on && !m.panelOpen()
 }
 
 // focusedStop is the item the cursor is on: the one it was put on, or the nearest place once that has left the box.
@@ -153,18 +144,12 @@ func (m *Model) focusedStop(stops []sideStop) int {
 	return min(f.at, len(stops)-1)
 }
 
-// focusSidebar opens the box over whatever view is up and puts the cursor on its first item, NEEDS YOU when there is one.
+// focusSidebar opens the running list over whatever view is up and puts the cursor on its first item, NEEDS YOU when there is one.
 func (m *Model) focusSidebar() tea.Cmd {
-	if m.width < sidebarMinScreen {
-		return m.Notify(tooNarrow)
-	}
 	if m.panelOpen() {
 		m.closePanel()
 	}
-	if !m.sidebarOpen {
-		m.setSidebar(true)
-	}
-	_, targets := m.sidebar()
+	_, targets := m.sideList()
 	stops := sideStops(targets)
 	if len(stops) == 0 {
 		return m.Notify(nothingToOpen)
@@ -366,8 +351,74 @@ func (it sideItems) runs() []subagent.Run {
 	return append(out, it.land...)
 }
 
-// sidebar is the box as drawn and, when open, the click target of each row inside its border.
+// sidebar is the running box the user is looking at, the list while its cursor is on and the column otherwise, and the click target of each row inside its border.
 func (m *Model) sidebar() (string, []sideTarget) {
+	if m.sideFocused() {
+		return m.sideList()
+	}
+	return m.sideColumn()
+}
+
+// listRect is where the running list sits while its cursor is on: the expanded box's place, across the whole screen.
+func (m *Model) listRect() (x, y, w, h int) {
+	return m.shareRect(m.width)
+}
+
+// sideList is the running list as drawn over the transcript, its cursor's item highlighted.
+func (m *Model) sideList() (string, []sideTarget) {
+	_, _, w, h := m.listRect()
+	if w < 8 || h < 3 {
+		return "", nil
+	}
+	width := panelInner(w)
+	rows, targets := m.openRows(m.sideItems(), width, h-2, true)
+	if m.sideFocus.on {
+		stops := sideStops(targets)
+		if i := m.focusedStop(stops); i >= 0 {
+			for r := stops[i].first; r <= stops[i].last; r++ {
+				row := ansi.Truncate(rows[r], width, "")
+				rows[r] = highlightRange(row+strings.Repeat(" ", max(0, width-ansi.StringWidth(row))), 0, width, selectionColor)
+			}
+		}
+	}
+	for len(rows) < h-2 {
+		rows = append(rows, "")
+	}
+	return strings.Join(framed(sideTitle, rows, w, 1, lipgloss.NewStyle().Foreground(userColor)), "\n"), targets
+}
+
+// overlaySideList draws the running list over the screen while its cursor is on.
+func (m *Model) overlaySideList(body string) string {
+	if !m.sideFocused() {
+		return body
+	}
+	box, _ := m.sideList()
+	if box == "" {
+		return body
+	}
+	x, y, _, _ := m.listRect()
+	return lipgloss.NewCompositor(
+		lipgloss.NewLayer(body),
+		lipgloss.NewLayer(box).X(x).Y(y).Z(2),
+	).Render()
+}
+
+// onSideListClick takes every press while the list is up: a row goes to what it shows, its title or a press outside closes it.
+func (m *Model) onSideListClick(x, y int) tea.Cmd {
+	_, targets := m.sideList()
+	lx, ly, w, h := m.listRect()
+	if x < lx || x >= lx+w || y < ly || y >= ly+h || y == ly {
+		m.sideFocus.on = false
+		return nil
+	}
+	if row := y - ly - 1; row < len(targets) && targets[row] != (sideTarget{}) {
+		return m.activate(targets[row])
+	}
+	return nil
+}
+
+// sideColumn is the box beside the transcript as drawn and, when open, the click target of each row inside its border.
+func (m *Model) sideColumn() (string, []sideTarget) {
 	room := m.sidebarCap()
 	if room < 3 {
 		return "", nil
@@ -382,19 +433,8 @@ func (m *Model) sidebar() (string, []sideTarget) {
 	if !m.sidebarDrawnOpen() {
 		return strings.Join(framed("", clip(m.railRows(it), room-2), sidebarRail, 0, edge), "\n"), nil
 	}
-	width := panelInner(m.boxWidth())
-	rows, targets := m.openRows(it, width, room-2)
-	if m.sideFocused() {
-		edge = lipgloss.NewStyle().Foreground(userColor)
-		stops := sideStops(targets)
-		if i := m.focusedStop(stops); i >= 0 {
-			for r := stops[i].first; r <= stops[i].last; r++ {
-				row := ansi.Truncate(rows[r], width, "")
-				rows[r] = highlightRange(row+strings.Repeat(" ", max(0, width-ansi.StringWidth(row))), 0, width, selectionColor)
-			}
-		}
-	}
-	return strings.Join(framed(sideTitle, rows, m.boxWidth(), 1, edge), "\n"), targets
+	rows, targets := m.openRows(it, panelInner(sidebarWide), room-2, false)
+	return strings.Join(framed(sideTitle, rows, sidebarWide, 1, edge), "\n"), targets
 }
 
 func clip[T any](rows []T, n int) []T {
@@ -491,7 +531,8 @@ func skillColor(v *session.SkillView) color.Color {
 }
 
 // openRows is the open box's groups, fitted to room rows: agents go to one line first, then the largest group is cut.
-func (m *Model) openRows(it sideItems, width, room int) ([]string, []sideTarget) {
+// wrapPRs wraps each PR title in full rather than cutting it to one line.
+func (m *Model) openRows(it sideItems, width, room int, wrapPRs bool) ([]string, []sideTarget) {
 	var groups []sideGroup
 	add := func(head string, fixed bool, rows []sideRow) {
 		if len(rows) > 0 {
@@ -541,7 +582,7 @@ func (m *Model) openRows(it sideItems, width, room int) ([]string, []sideTarget)
 		}
 		line := inkedGlyphRow(lead, r.item.Title, ink, "", room)
 		row := sideRow{lines: []string{line}, target: sideTarget{url: r.item.URL}}
-		if m.sideFocused() {
+		if wrapPRs {
 			if wrapped := wrappedGlyphRows(lead, r.item.Title, ink, "", room, len(r.item.Title)); len(wrapped) > 1 {
 				for i := 1; i < len(wrapped); i++ {
 					wrapped[i] = under + wrapped[i]
@@ -929,19 +970,13 @@ const (
 
 // inSidebarColumn reports whether a cell is right of the main column, between the top bar and the bottom section.
 func (m *Model) inSidebarColumn(x, y int) bool {
-	if box, _ := m.sidebar(); m.sideFocused() && x >= m.width-m.boxWidth() && y >= m.sidebarTop() && y < m.sidebarTop()+lipgloss.Height(box) {
-		return true
-	}
 	return x >= m.mainWidth() && y >= m.sidebarTop() && y < m.height-lipgloss.Height(m.renderBottom())
 }
 
 // sidebarAt is what of the box a cell lands on, read from the same rows the box was drawn from.
 func (m *Model) sidebarAt(x, y int) (sideHit, sideTarget) {
-	box, targets := m.sidebar()
-	top, left := m.sidebarTop(), m.width-m.boxWidth()
-	if !m.sidebarDrawnOpen() {
-		left = m.mainWidth()
-	}
+	box, targets := m.sideColumn()
+	top, left := m.sidebarTop(), m.mainWidth()
 	if box == "" || x < left || y < top || y >= top+lipgloss.Height(box) {
 		return sideMiss, sideTarget{}
 	}
@@ -950,7 +985,7 @@ func (m *Model) sidebarAt(x, y int) (sideHit, sideTarget) {
 	}
 	if y == top {
 		from := left + ansi.StringWidth(panelLead)
-		if x >= from && x < from+ansi.StringWidth(panelHeadTitle(sideTitle, m.boxWidth())) {
+		if x >= from && x < from+ansi.StringWidth(panelHeadTitle(sideTitle, sidebarWide)) {
 			return sideOnTitle, sideTarget{}
 		}
 		return sideMiss, sideTarget{}
@@ -975,9 +1010,12 @@ func (m *Model) onSidebarClick(x, y int) tea.Cmd {
 	return nil
 }
 
-// activate opens what a row stands for, from a click or from enter on the cursor, and gives the keys back to the prompt.
+// activate opens what a row stands for, from a click or from enter on the cursor. An expanded box opened from the
+// list keeps the cursor on, so closing it comes back to the list; anything else gives the keys back to the prompt.
 func (m *Model) activate(t sideTarget) tea.Cmd {
-	m.sideFocus.on = false
+	if !t.skill && !t.workspaces && (t.run == 0 || t.scroll) {
+		m.sideFocus.on = false
+	}
 	switch {
 	case t.pid != 0:
 		m.SwitchTo, m.quit = t.pid, true

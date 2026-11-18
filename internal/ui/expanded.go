@@ -48,11 +48,16 @@ func (m *Model) panelOpen() bool {
 // panelRect is where the expanded box sits: centred over the transcript, never over the top bar, the input
 // or the open running box, though it covers the rail.
 func (m *Model) panelRect() (x, y, w, h int) {
-	// Counts the blank row above the input: the box keeps its own margin around itself.
-	top, room, across := m.sidebarTop(), max(0, m.sidebarCap()+1), m.width
 	if m.sidebarDrawnOpen() {
-		across = m.mainWidth()
+		return m.shareRect(m.mainWidth())
 	}
+	return m.shareRect(m.width)
+}
+
+// shareRect is a box taking the panel's share of across columns and of the rows under the top bar, centred in them.
+func (m *Model) shareRect(across int) (x, y, w, h int) {
+	// Counts the blank row above the input: the box keeps its own margin around itself.
+	top, room := m.sidebarTop(), max(0, m.sidebarCap()+1)
 	w, h = across*panelShareNum/panelShareDen, room*panelShareNum/panelShareDen
 	return (across - w) / 2, top + (room-h)/2, w, h
 }

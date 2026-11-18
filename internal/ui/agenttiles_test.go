@@ -131,7 +131,7 @@ func TestTheDotCarriesTheRunsState(t *testing.T) {
 
 // gutters is each run's rows' first column in the open box, in order.
 func gutters(m *Model) map[int][]string {
-	rows, targets := m.openRows(m.sideItems(), panelInner(sidebarWide), 40)
+	rows, targets := m.openRows(m.sideItems(), panelInner(sidebarWide), 40, false)
 	out := map[int][]string{}
 	for i, tg := range targets {
 		if tg.run != 0 {

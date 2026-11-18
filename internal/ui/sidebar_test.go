@@ -241,8 +241,9 @@ func TestCmdEFocusesTheBoxAndEnterOpensTheRunUnderTheCursor(t *testing.T) {
 	if m.runView == nil || m.runView.id != ids[1] {
 		t.Fatalf("enter on the second run opened %+v", m.runView)
 	}
-	if m.sideFocus.on {
-		t.Error("the box kept the keys after opening a run")
+	press(m, "esc")
+	if m.runView != nil || cursorOn(t, m) != (sideTarget{run: ids[1]}) {
+		t.Errorf("esc from the run should come back to the list on that run, view=%+v", m.runView)
 	}
 }
 
@@ -282,12 +283,12 @@ func TestTheCursorFollowsARunThatMovesToNeedsYou(t *testing.T) {
 	}
 }
 
-func TestCmdEFromTheRailOpensTheBoxAndEscGivesTheKeysBack(t *testing.T) {
+func TestCmdEFromTheRailLeavesTheRailAndEscGivesTheKeysBack(t *testing.T) {
 	m, _ := tiledHarness(t, 140, running("first", 1, 40))
 	m.setSidebar(false)
 	cmdE(m)
-	if !m.sidebarDrawnOpen() || !m.sideFocused() {
-		t.Fatalf("cmd+e on the rail left open=%v focused=%v", m.sidebarDrawnOpen(), m.sideFocused())
+	if m.sidebarDrawnOpen() || !m.sideFocused() {
+		t.Fatalf("cmd+e on the rail left open=%v focused=%v, want the list over a rail that stays put", m.sidebarDrawnOpen(), m.sideFocused())
 	}
 	if !strings.Contains(screen(m), sideFocusHint) {
 		t.Errorf("the status line does not say how to drive the box:\n%s", screen(m))
@@ -389,7 +390,6 @@ func TestANarrowScreenRefusesToOpenTheBox(t *testing.T) {
 		do   func(m *Model) tea.Cmd
 	}{
 		{"cmd+s", cmdS},
-		{"cmd+e", cmdE},
 		{"rail click", func(m *Model) tea.Cmd {
 			_, cmd := m.Update(tea.MouseClickMsg{Button: tea.MouseLeft, X: m.mainWidth() + 2, Y: m.sidebarTop() + 1})
 			return cmd
@@ -497,7 +497,7 @@ func TestOOnOneOfMyPRsOpensItInTheBrowser(t *testing.T) {
 	}
 }
 
-func TestTheBoxWidensOverTheMainColumnWhileItsCursorIsOn(t *testing.T) {
+func TestCmdEDrawsTheListOverTheTranscript(t *testing.T) {
 	m, _ := harness(t, 140, 30)
 	m.sidebarOpen = true
 	long := pr(1, "[ABC-12] add the export retry ENDWORD")
@@ -518,11 +518,11 @@ func TestTheBoxWidensOverTheMainColumnWhileItsCursorIsOn(t *testing.T) {
 	}
 	press(m, "super+e")
 	if !shows() {
-		t.Errorf("the box under the cursor should be wide enough for the whole title:\n%s", screen(m))
+		t.Errorf("the list should be wide enough for the whole title:\n%s", screen(m))
 	}
 	press(m, "esc")
 	if shows() {
-		t.Errorf("esc should narrow the box again:\n%s", screen(m))
+		t.Errorf("esc should close the list:\n%s", screen(m))
 	}
 	var opened []string
 	was := openURL
@@ -530,17 +530,18 @@ func TestTheBoxWidensOverTheMainColumnWhileItsCursorIsOn(t *testing.T) {
 	t.Cleanup(func() { openURL = was })
 	press(m, "super+e")
 	_, row := boxLine(t, m, sideTarget{url: long.URL})
-	_, cmd := m.Update(tea.MouseClickMsg{Button: tea.MouseLeft, X: m.width - sidebarBrowse + 4, Y: m.sidebarTop() + 1 + row})
+	x, y, _, _ := m.listRect()
+	_, cmd := m.Update(tea.MouseClickMsg{Button: tea.MouseLeft, X: x + 4, Y: y + 1 + row})
 	runCmd(m, cmd)
 	if len(opened) != 1 || opened[0] != long.URL {
-		t.Errorf("a click on the widened part of the row should open it, opened %v", opened)
+		t.Errorf("a click on the row in the list should open it, opened %v", opened)
 	}
 }
 
 func TestAFocusedBoxWrapsEveryPRTitleInFull(t *testing.T) {
 	m, _ := harness(t, 140, 30)
 	m.sidebarOpen = true
-	long := pr(1, "[ABC-12] "+strings.Repeat("lorem ipsum ", 10)+"ENDWORD")
+	long := pr(1, "[ABC-12] "+strings.Repeat("lorem ipsum ", 25)+"ENDWORD")
 	send(m, PRsMsg{States: []prs.RepoState{{Repo: "acme/web", Queue: prs.Queue{Mine: []prs.Item{pr(2, "short"), long}}}}})
 	rows := func() []string {
 		box, targets := m.sidebar()
