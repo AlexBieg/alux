@@ -12,7 +12,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/alexbieg/alux/internal/procs"
-	"github.com/alexbieg/alux/internal/prs"
 	"github.com/alexbieg/alux/internal/registry"
 	"github.com/alexbieg/alux/internal/session"
 	"github.com/alexbieg/alux/internal/skills"
@@ -255,7 +254,7 @@ type sideItems struct {
 	// nested is each child drawn under its parent's row; parentName is the parent of each waiting child.
 	nested     map[int]bool
 	parentName map[int]string
-	myPRs      []prs.Item
+	myPRs      []pickerRow
 }
 
 // nestWorkers moves each non-waiting child to just after its parent's row and names the parent of each waiting one.
@@ -329,8 +328,10 @@ func (m *Model) sideItems() sideItems {
 	}
 	it.procs = m.rowProcs()
 	it.skill = m.snap.Skill
-	for _, s := range m.prStates {
-		it.myPRs = append(it.myPRs, s.Queue.Mine...)
+	for _, r := range pickerRows(m.prStates) {
+		if r.section == "mine" {
+			it.myPRs = append(it.myPRs, r)
+		}
 	}
 	return it
 }
@@ -500,10 +501,19 @@ func (m *Model) openRows(it sideItems, width, room int) ([]string, []sideTarget)
 	add("COMMANDS", false, commands)
 	add("SKILL", false, skill)
 	add("SESSIONS", false, sessions)
-	for _, it := range it.myPRs {
-		glyph, style := statusIcon(it.Status)
-		myPRs = append(myPRs, sideRow{lines: []string{glyphRow(style.Render(glyph), fmt.Sprintf("#%d %s", it.Number, it.Title), "", width)},
-			target: sideTarget{url: it.URL}})
+	tree := slices.ContainsFunc(it.myPRs, func(r pickerRow) bool { return r.tree != "" })
+	for _, r := range it.myPRs {
+		glyph, style := statusIcon(r.item.Status)
+		ink := plainStyle
+		if r.ghost {
+			glyph, ink = " ", dimStyle
+		}
+		lead, room := style.Render(glyph), width
+		if tree {
+			lead, room = dimStyle.Render(cmp.Or(r.tree, " "))+" "+lead, width-2
+		}
+		line := inkedGlyphRow(lead, fmt.Sprintf("#%d %s", r.item.Number, r.item.Title), ink, "", room)
+		myPRs = append(myPRs, sideRow{lines: []string{line}, target: sideTarget{url: r.item.URL}})
 	}
 	add("MY PRS", false, myPRs)
 	if len(groups) == 0 {
