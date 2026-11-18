@@ -2628,30 +2628,27 @@ func TestOtherSessionsAreListedInTheBox(t *testing.T) {
 	}
 }
 
-func TestSessionsWithNoUIAreListedUnderBackground(t *testing.T) {
+func TestOnlySessionsWithATUIAttachedCarryTheEye(t *testing.T) {
 	m, _ := harness(t, 140, 30)
 	m.Registry = registry.New(t.TempDir(), "here", "/tmp/here")
 	m.others = []registry.Info{
 		{PID: 1, Name: "pane", State: registry.Working},
-		{PID: 2, Name: "headless", Worker: "ABC-42", Stage: "plan", WorkerState: "stalled", Workspace: "pool-3", State: registry.Idle},
+		{PID: 2, Name: "headless", Worker: "ABC-42", Detached: true, State: registry.Idle},
 		{PID: 3, Name: "orphan", Detached: true, State: registry.Idle},
+		{PID: 4, Name: "watched", Worker: "ABC-43", State: registry.Idle},
 	}
 	m.sidebarOpen = true
 	settle(m)
 	box := plainBox(m)
-	background, sessions := strings.Index(box, "BACKGROUND"), strings.Index(box, "SESSIONS")
-	if background < 0 || sessions < background {
-		t.Fatalf("the box has no BACKGROUND group above SESSIONS:\n%s", box)
-	}
-	listed := box[background:sessions]
-	for _, want := range []string{"ABC-42", "stalled", "plan", "pool-3@", "orphan"} {
-		if !strings.Contains(listed, want) {
-			t.Errorf("BACKGROUND lacks %q:\n%s", want, box)
+	for name, eye := range map[string]bool{"pane": true, "here": true, "ABC-43": true, "ABC-42": false, "orphan": false} {
+		lines := strings.Split(box, "\n")
+		i := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, name) })
+		if i < 0 || strings.Contains(lines[i], eyeGlyph) != eye {
+			t.Errorf("%s's row should carry the eye: %v\n%s", name, eye, box)
 		}
 	}
-	attached := box[sessions:]
-	if strings.Contains(attached, "headless") || strings.Contains(attached, "orphan") || !strings.Contains(attached, "pane") {
-		t.Errorf("SESSIONS should hold only the pane with a UI:\n%s", box)
+	if strings.Contains(box, "BACKGROUND") {
+		t.Errorf("sessions with no TUI were split into their own group:\n%s", box)
 	}
 }
 

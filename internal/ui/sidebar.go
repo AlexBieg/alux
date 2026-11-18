@@ -34,6 +34,8 @@ const (
 	landGlyph    = "⇣"
 	skillGlyph   = "▸"
 	sessionGlyph = "◎"
+	// nf-md-eye, one cell in Monaspace Neon NF: a TUI is attached to the session.
+	eyeGlyph     = "\U000F0208"
 	createdGlyph = "+"
 	editedGlyph  = "~"
 )
@@ -248,11 +250,9 @@ type sideItems struct {
 	land     []subagent.Run
 	procs    []procs.Info
 	skill    *session.SkillView
-	// sessions is every alux pane, this one included, while any other is running or this one has a pool to show.
+	// sessions is every alux session not waiting on a prompt, this one included, while any other is running or this one has a pool to show.
 	sessions     []registry.Info
 	needSessions []registry.Info
-	// background is every other session with no UI on it, headless workers and detached panes, not waiting on a prompt.
-	background []registry.Info
 	// nested is each child drawn under its parent's row; parentName is the parent of each waiting child.
 	nested     map[int]bool
 	parentName map[int]string
@@ -274,21 +274,20 @@ func (it *sideItems) nestWorkers() {
 		if w.ParentSession == "" {
 			continue
 		}
-		if list, i := find(w.ParentSession, w.PID, &it.needSessions, &it.background, &it.sessions); list != nil {
+		if list, i := find(w.ParentSession, w.PID, &it.needSessions, &it.sessions); list != nil {
 			it.parentName[w.PID] = cmp.Or((*list)[i].Topic, (*list)[i].Name)
 		}
 	}
 	// A child never moves into NEEDS YOU, whose length is the rail's count of what waits on the user.
-	for _, w := range slices.Concat(it.background, it.sessions) {
+	for _, w := range slices.Clone(it.sessions) {
 		if w.ParentSession == "" || it.nested[w.PID] {
 			continue
 		}
-		if list, _ := find(w.ParentSession, w.PID, &it.background, &it.sessions); list == nil {
+		if list, _ := find(w.ParentSession, w.PID, &it.sessions); list == nil {
 			continue
 		}
-		it.background = slices.DeleteFunc(it.background, func(s registry.Info) bool { return s.PID == w.PID })
 		it.sessions = slices.DeleteFunc(it.sessions, func(s registry.Info) bool { return s.PID == w.PID })
-		list, i := find(w.ParentSession, w.PID, &it.background, &it.sessions)
+		list, i := find(w.ParentSession, w.PID, &it.sessions)
 		at := i + 1
 		for at < len(*list) && it.nested[(*list)[at].PID] {
 			at++
@@ -306,8 +305,6 @@ func (m *Model) sideItems() sideItems {
 			switch {
 			case s.PID != own && s.State == registry.Waiting:
 				it.needSessions = append(it.needSessions, s)
-			case s.PID != own && (s.Worker != "" || s.Detached):
-				it.background = append(it.background, s)
 			default:
 				it.sessions = append(it.sessions, s)
 			}
@@ -400,7 +397,7 @@ func (m *Model) railRows(it sideItems) []string {
 	if v := it.skill; v != nil {
 		rows = append(rows, lipgloss.NewStyle().Foreground(skillColor(v)).Render(skillGlyph)+strconv.Itoa(min(skillDone(v), sideCountMax)))
 	}
-	if others := m.otherSessions(slices.Concat(it.sessions, it.background)); len(others) > 0 {
+	if others := m.otherSessions(it.sessions); len(others) > 0 {
 		add(sessionGlyph, m.sessionTone(mostUrgentSession(others)), len(others))
 	}
 	if len(rows) == 0 {
@@ -475,9 +472,8 @@ func (m *Model) openRows(it sideItems, width, room int) ([]string, []sideTarget)
 			groups = append(groups, sideGroup{head: head, rows: rows, fixed: fixed})
 		}
 	}
-	var need, agents, land, commands, skill, background, sessions, files []sideRow
+	var need, agents, land, commands, skill, sessions, files []sideRow
 	need = m.paneSideRows(it, it.needSessions, width)
-	background = m.paneSideRows(it, it.background, width)
 	sessions = m.paneSideRows(it, it.sessions, width)
 	need = append(need, m.agentSideRows(it.needRuns, width)...)
 	agents = m.agentSideRows(it.agents, width)
@@ -511,7 +507,6 @@ func (m *Model) openRows(it sideItems, width, room int) ([]string, []sideTarget)
 	for i := len(it.files) - 1; i >= 0; i-- {
 		files = append(files, sideRow{lines: []string{fileRow(it.files[i], names[it.files[i].Path], width)}, target: sideTarget{file: it.files[i].Path}})
 	}
-	add("BACKGROUND", false, background)
 	add("SESSIONS", false, sessions)
 	add("FILES", false, files)
 	if len(groups) == 0 {
@@ -688,11 +683,26 @@ func (m *Model) sessionSideRow(s registry.Info, parent string, width int) sideRo
 	return sideRow{lines: lines, compact: compact, target: target}
 }
 
-// paneSideRows is each of list's rows, the rail running down a row's lower lines whenever a nested child follows it.
+// paneSideRows is each of list's rows behind a column holding an eye on each session a TUI is attached to.
 func (m *Model) paneSideRows(it sideItems, list []registry.Info, width int) []sideRow {
 	out := make([]sideRow, len(list))
 	for i, s := range list {
-		out[i] = m.paneSideRow(it, s, i+1 < len(list) && it.nested[list[i+1].PID], width)
+		row := m.paneSideRow(it, s, i+1 < len(list) && it.nested[list[i+1].PID], width-2)
+		eye := "  "
+		if !s.Detached {
+			eye = dimStyle.Render(eyeGlyph) + " "
+		}
+		for j := range row.lines {
+			if j == 0 {
+				row.lines[j] = eye + row.lines[j]
+			} else {
+				row.lines[j] = "  " + row.lines[j]
+			}
+		}
+		if row.compact != "" {
+			row.compact = eye + row.compact
+		}
+		out[i] = row
 	}
 	return out
 }
