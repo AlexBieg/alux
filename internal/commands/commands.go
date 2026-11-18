@@ -118,6 +118,9 @@ var LandCandidates func() []Suggestion
 // SendWorker hands /workers send's text to the worker running as pid; nil leaves the command unable to.
 var SendWorker func(pid int, text string) error
 
+// StopWorker ends the worker running as pid; nil leaves /workers stop unable to.
+var StopWorker func(pid int) error
+
 // AdoptWorker makes parent the parent session of the worker running as pid; nil leaves /workers adopt unable to.
 var AdoptWorker func(pid int, parent string) error
 
@@ -277,7 +280,7 @@ var table = []Command{
 	},
 	{
 		Name:        "workers",
-		Description: "show this repo's headless workers; /workers KEY shows where one's transcript, log and channel are; /workers send KEY text sends a live one a line as a user message; /workers adopt KEY|PID makes this session the parent of a live worker or session whose parent has ended",
+		Description: "show this repo's headless workers; /workers KEY shows where one's transcript, log and channel are; /workers send KEY text sends a live one a line as a user message; /workers stop KEY stops a live one with no pane attached; /workers adopt KEY|PID makes this session the parent of a live worker or session whose parent has ended",
 		Run: func(ctx Context, args string) {
 			var list []workers.Worker
 			if ctx.Workers != nil {
@@ -292,6 +295,15 @@ var table = []Command{
 					return
 				}
 				ctx.Show("sent to " + sent)
+				return
+			}
+			if verb, rest, _ := strings.Cut(key, " "); verb == "stop" {
+				stopped, err := workers.Stop(list, strings.TrimSpace(rest), StopWorker)
+				if err != nil {
+					ctx.Show("workers stop: " + err.Error())
+					return
+				}
+				ctx.Show("stopped " + stopped)
 				return
 			}
 			if verb, rest, _ := strings.Cut(key, " "); verb == "adopt" {

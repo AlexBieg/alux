@@ -172,10 +172,11 @@ func mailbox(ready <-chan struct{}, deliver func(tea.Msg)) func(tea.Msg) {
 	}
 }
 
-// reachWorkers lets a TUI show, answer, message and adopt the workers other sessions run, through their control sockets.
+// reachWorkers lets a TUI show, answer, message, stop and adopt the workers other sessions run, through their control sockets.
 func reachWorkers(model *ui.Model) {
 	model.ParkedPrompt, model.AnswerPrompt = attach.ParkedPrompt, attach.AnswerPrompt
 	commands.SendWorker, commands.AdoptWorker, commands.Own = attach.SendMessage, attach.Adopt, model.Registry.Own
+	commands.StopWorker = attach.StopSession
 	model.StopSession = attach.StopSession
 }
 

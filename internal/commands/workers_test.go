@@ -27,6 +27,21 @@ func TestWorkersSendHandsTheRestOfTheLineToTheNamedWorker(t *testing.T) {
 	}
 }
 
+func TestWorkersStopStopsTheNamedWorkersPID(t *testing.T) {
+	var stopped []int
+	StopWorker = func(pid int) error {
+		stopped = append(stopped, pid)
+		return nil
+	}
+	t.Cleanup(func() { StopWorker = nil })
+	if got := run(t, "workers", "stop abc-1", liveWorker); got != "stopped ABC-1" {
+		t.Errorf("stopping a live worker showed %q", got)
+	}
+	if len(stopped) != 1 || stopped[0] != 41 {
+		t.Errorf("stopped %v, want pid 41", stopped)
+	}
+}
+
 func adoptingAs(t *testing.T, own registry.Info) *[]string {
 	t.Helper()
 	var adopted []string

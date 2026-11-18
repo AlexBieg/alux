@@ -103,6 +103,18 @@ func Adopt(list []Worker, key, parent string, adopt func(pid int, parent string)
 	return t.Key, adopt(t.PID, parent)
 }
 
+// Stop hands key's pid to stop, which must be one of list's live workers, and returns the key as listed.
+func Stop(list []Worker, key string, stop func(pid int) error) (string, error) {
+	if key == "" {
+		return "", errors.New("usage: /workers stop KEY")
+	}
+	t, err := live(list, key, stop != nil)
+	if err != nil {
+		return "", err
+	}
+	return t.Key, stop(t.PID)
+}
+
 func live(list []Worker, key string, reachable bool) (Worker, error) {
 	for _, t := range list {
 		if !strings.EqualFold(t.Key, key) {
