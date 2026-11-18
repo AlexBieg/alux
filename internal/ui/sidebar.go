@@ -512,7 +512,7 @@ func (m *Model) openRows(it sideItems, width, room int) ([]string, []sideTarget)
 		if tree {
 			lead, room = dimStyle.Render(cmp.Or(r.tree, " "))+" "+lead, width-2
 		}
-		line := inkedGlyphRow(lead, fmt.Sprintf("#%d %s", r.item.Number, r.item.Title), ink, "", room)
+		line := inkedGlyphRow(lead, r.item.Title, ink, "", room)
 		myPRs = append(myPRs, sideRow{lines: []string{line}, target: sideTarget{url: r.item.URL}})
 	}
 	add("MY PRS", false, myPRs)

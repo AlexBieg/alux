@@ -1276,7 +1276,7 @@ func TestLongTextWrapsOnEverySurface(t *testing.T) {
 		}, []string{"STARTLAND", "STARTCOMMAND"}},
 		{"my PR row", func(m *Model, _ *session.Session) {
 			send(m, PRsMsg{States: []prs.RepoState{{Repo: "acme/web", Queue: prs.Queue{Mine: []prs.Item{pr(4321, "STARTPR "+words(8, ""))}}}}})
-		}, []string{"#4321 STARTPR"}},
+		}, []string{"STARTPR"}},
 		{"expanded run head", func(m *Model, s *session.Session) {
 			s.Roster = subagent.NewRoster(nil)
 			id := s.Roster.AddForTest(subagent.Run{Agent: "research", Name: "STARTNAME " + words(8, "ENDNAME"),

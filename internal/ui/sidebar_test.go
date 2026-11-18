@@ -450,7 +450,7 @@ func TestClickingOneOfMyPRsOpensItInTheBrowser(t *testing.T) {
 		t.Errorf("a PR waiting on review is listed with mine:\n%s", box)
 	}
 	line, row := boxLine(t, m, sideTarget{url: "https://github.com/acme/web/pull/second"})
-	if !strings.Contains(line, "#2 second") {
+	if !strings.Contains(line, "second") || strings.Contains(line, "#2") {
 		t.Errorf("the row reads %q", ansi.Strip(line))
 	}
 	runCmd(m, m.onSidebarClick(m.mainWidth()+8, m.sidebarTop()+1+row))
@@ -468,7 +468,7 @@ func TestMyStackedPRsAreDrawnAsTheirStackWithTheBaseINeverOpened(t *testing.T) {
 	send(m, PRsMsg{States: []prs.RepoState{{Repo: "acme/web", Queue: prs.Queue{Mine: []prs.Item{top}}, Stack: []prs.PR{base}}}})
 	upper, i := boxLine(t, m, sideTarget{url: top.URL})
 	lower, j := boxLine(t, m, sideTarget{url: base.URL})
-	if j != i+1 || !strings.Contains(ansi.Strip(upper), "┬ ◷ #2 top") || !strings.Contains(ansi.Strip(lower), "└   #1 base") {
+	if j != i+1 || !strings.Contains(ansi.Strip(upper), "┬ ◷ top") || !strings.Contains(ansi.Strip(lower), "└   base") {
 		t.Errorf("the stack is not drawn top first under one bracket:\n%s\n%s", ansi.Strip(upper), ansi.Strip(lower))
 	}
 }
