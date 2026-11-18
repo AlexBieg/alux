@@ -53,7 +53,8 @@ keys, see [README.md](README.md).
   serves TUIs over a unix socket. One attached TUI drives and the others
   view; a viewer takes over on its first action that changes the session.
 - **Control socket**: a pane that isn't attached can read a session's
-  parked prompt, answer it, send a message, or stop the session.
+  parked prompt, answer it, send a message, adopt it, read its latest
+  idle-turn report, or stop the session.
 - **API key** from `ANTHROPIC_API_KEY` or `~/.config/alux/auth.json`, with a
   warning if the file is group- or world-readable. `ALUX_MODEL`,
   `ALUX_VAULT_MODEL` and `ALUX_ALIAS_MODEL` choose models (`llm`).
@@ -113,7 +114,7 @@ Some tools are offered only when their feature is configured.
 | `land_run` | Land or drop a coder run's change | subagent |
 | `start_skill`, `finish_skill`, `fail_run`, `finish_stage` | Run checked skills and flows | skillrun, flow |
 | `land_session` | Land session-workspace work under the default `@` | orchestrator |
-| `workers`, `worker_start`, `worker_stop` | List, start and stop headless workers | cmd/alux |
+| `workers`, `worker_start`, `worker_stop`, `worker_reply` | List, start and stop headless workers, and answer a child's question | cmd/alux |
 | `vault_search`, `vault_read` | Search and read the markdown vault | agent, vault |
 | `vault_record`, `vault_record_read` | Write and read the record store | agent, records |
 | `vault_migration` | Vault-to-record migration ledger | agent, records |
@@ -446,12 +447,28 @@ The larger skills are flows built from sub-skills (`dev-*`, `pr-review-*`,
 
 - **Headless workers**: `worker_start` (needs the user's yes) runs a served
   alux in its own pool workspace, keyed by ticket or `WORKER-N`, starting
-  from `main` or `@-`. `max_workers` caps them (default 1).
-- **Worker ledger**: states running, waiting, stalled, idle, crashed, done
-  and failed, with audit and prompt logs. Exactly one TUI claims each final
-  report.
+  from `main` or `@-`, with the starting session as its parent. A worker
+  stays alive, idle, after its skill run closes, until it is stopped.
+  `max_workers` caps them (default 1); idle children count, and the cap
+  refusal marks them.
+- **Parent sessions**: any served session can have one live parent, and the
+  tree stays one level deep. While its parent runs, a session's
+  `worker_start`, `worker_stop` and `worker_reply` are refused; when the
+  parent ends, they work again and a note says so.
+- **Child reports**: each time a child ends a turn idle, its parent gets a
+  turn carrying that turn's reply and how its skill run closed, if it did.
+- **Child questions**: a child's `ask_user` question reaches the parent's
+  agent, which answers with `worker_reply`; its approvals stay the user's.
+- **Stopping**: a parent stops its own idle, detached child without asking
+  once its last turn is reported; every other stop asks. A stop goes
+  through the control socket, so it is refused while a UI is attached.
+- **Adoption**: `/workers adopt KEY|PID` makes this session the parent of a
+  served session whose parent has ended, refused when the target has
+  children or this session has a parent.
+- **Worker ledger**: states running, waiting, stalled, idle and crashed, with
+  audit and prompt logs. Done and failed come only from older builds' final
+  reports. Adopted plain sessions are listed by PID.
 - **Worker messages**: `/workers send` delivers a line to a live worker.
-  Parked worker prompts show up in other panes, tagged `[worker]`.
 - **Workspace pool**: each session gets a prepared jj workspace, with a spare
   readied ahead of time. A slot starts at the newest described ancestor of
   the default `@`.
@@ -683,7 +700,9 @@ The larger skills are flows built from sub-skills (`dev-*`, `pr-review-*`,
   with fix-it hints.
 - **Running sidebar**: NEEDS YOU, AGENTS, TO LAND, COMMANDS, SKILL,
   BACKGROUND, SESSIONS and FILES. It collapses to a glyph rail when narrow;
-  agents get hashed hats and colours, and a pair is bracketed.
+  agents get hashed hats and colours, and a pair is bracketed. A child is
+  drawn under its parent's row; a waiting one stays in NEEDS YOU, naming its
+  parent.
 - **Expanded panel** overlay, hosting:
   - the subagent run view;
   - the skill graph view;
@@ -748,7 +767,10 @@ The larger skills are flows built from sub-skills (`dev-*`, `pr-review-*`,
 - Approval prompts show highlighted commands or edit diffs, with `y`/`n`.
 - The question panel has a ❯ cursor, per-option detail, "Other…" free text,
   per-option notes and "N of M" progress.
-- Headless worker prompts are answerable from any pane.
+- A child's prompts show in its parent's pane, tagged with its key or PID.
+  Its approvals also show in other panes while the parent is detached; with
+  no live parent, every pane on the repo shows them. Losing an answer race
+  says so.
 
 ### Keybindings
 
@@ -766,10 +788,10 @@ The larger skills are flows built from sub-skills (`dev-*`, `pr-review-*`,
 | `ctrl+[` / `ctrl+]` (or `alt+↑/↓`) | Previous / next prompt |
 | `end` | Follow the tail |
 | `⌘s` / `⌘e` | Toggle the sidebar / focus it |
-| `ctrl+c` / `ctrl+d` | Kill the session (confirms when agents are running) |
+| `ctrl+c` / `ctrl+d` | Kill the session (confirms when agents are running); on a worker, only detach |
 
-**Sidebar**: `↑↓`/`jk` move, `enter` open, `x x` stop a session, `esc`
-back.
+**Sidebar**: `↑↓`/`jk` move, `enter` open or attach to a served session or
+worker, `x x` stop a session, `esc` back.
 
 **Panels**: `esc`/`q` close, `jk` scroll, `space`/`pgdn` page, `g`/`G` top
 and bottom.
@@ -829,15 +851,15 @@ and bottom.
 | --- | --- |
 | `/clear` (`/new`) | New session |
 | `/spawn` | New session in its own pool workspace |
-| `/kill` | Stop this session and switch to another |
-| `/quit` | Stop this session and close the pane |
+| `/kill` | Stop this session and switch to another; on a worker, only detach |
+| `/quit` | Stop this session and close the pane; on a worker, only detach |
 | `/detach` | Close the pane, leave the session running |
 | `/handoff [copy]` | Write a handoff note and continue in a new session, or copy it |
 | `/compact` | New session seeded with this one's compacted history |
 | `/context` (`/ctx`) | Where the prompt's tokens go |
 | `/vault [rebuild\|aliases]` | Vault index status, rebuild, or generate aliases |
 | `/prs [N\|refresh]` | PR queue, one PR, or fetch now |
-| `/workers [KEY\|send KEY text]` | Worker table, one worker, or message a worker |
+| `/workers [KEY\|send KEY text\|adopt KEY\|PID]` | Worker table, one worker, message a worker, or adopt an orphan |
 | `/land [change]` | Workspaces pane, or land a change |
 | `/resume <change>` | Continue from an ended session's change |
 | `/skills [run\|show\|end]` | List, start, draw, or close a skill run |
