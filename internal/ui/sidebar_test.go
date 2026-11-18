@@ -459,6 +459,23 @@ func TestClickingOneOfMyPRsOpensItInTheBrowser(t *testing.T) {
 	}
 }
 
+func TestLOnOneOfMyPRsPutsItInFrontOfTheDraftAndGivesTheKeysBack(t *testing.T) {
+	m, _ := harness(t, 140, 30)
+	m.sidebarOpen = true
+	send(m, PRsMsg{States: []prs.RepoState{{Repo: "acme/web", Queue: prs.Queue{Mine: []prs.Item{pr(1, "first"), pr(2, "second")}}}}})
+	m.input.SetValue("why so big?")
+	cmdE(m)
+	press(m, "down")
+	press(m, "l")
+	want := `About acme/web#2 "second" (https://github.com/acme/web/pull/second): why so big?`
+	if got := m.input.Value(); got != want {
+		t.Errorf("prompt = %q, want %q", got, want)
+	}
+	if m.sideFocused() {
+		t.Error("l left the box holding the keys")
+	}
+}
+
 func TestTheBoxWidensOverTheMainColumnWhileItsCursorIsOn(t *testing.T) {
 	m, _ := harness(t, 140, 30)
 	m.sidebarOpen = true

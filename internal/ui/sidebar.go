@@ -199,6 +199,17 @@ func (m *Model) onSideKey(key string) tea.Cmd {
 		if i >= 0 {
 			return m.stopSessionKey(stops[i].target)
 		}
+	case "l":
+		if i < 0 || stops[i].target.url == "" {
+			return nil
+		}
+		for _, r := range m.sideItems().myPRs {
+			if r.item.URL == stops[i].target.url {
+				m.sideFocus.on = false
+				m.askAboutPR(r.item)
+				return nil
+			}
+		}
 	}
 	return nil
 }

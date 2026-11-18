@@ -321,11 +321,8 @@ func (m *Model) onPickerKey(key string) tea.Cmd {
 		if len(p.rows) == 0 {
 			return nil
 		}
-		it := p.rows[p.cursor].item
 		m.picker = nil
-		m.input.SetValue(fmt.Sprintf("About %s#%d %q (%s): ", it.Repo, it.Number, it.Title, it.URL) + m.input.Value())
-		m.input.MoveToEnd()
-		m.layout()
+		m.askAboutPR(p.rows[p.cursor].item)
 		return nil
 	case "g":
 		if len(p.rows) == 0 || p.loading != 0 {
@@ -360,6 +357,13 @@ func (m *Model) onPickerKey(key string) tea.Cmd {
 		}
 	}
 	return nil
+}
+
+// askAboutPR puts the PR in front of the draft, leaving the question to be typed.
+func (m *Model) askAboutPR(it prs.Item) {
+	m.input.SetValue(fmt.Sprintf("About %s#%d %q (%s): ", it.Repo, it.Number, it.Title, it.URL) + m.input.Value())
+	m.input.MoveToEnd()
+	m.layout()
 }
 
 func (m *Model) onMergeCheck(msg mergeCheckMsg) tea.Cmd {
