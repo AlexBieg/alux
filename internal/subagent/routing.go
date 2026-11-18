@@ -8,6 +8,7 @@ import (
 
 	"github.com/alexbieg/alux/internal/guardian"
 	"github.com/alexbieg/alux/internal/paths"
+	"github.com/anthropics/anthropic-sdk-go"
 )
 
 // Routing names the models for guardian's small and medium tiers; large work stays on the agent's own model.
@@ -42,9 +43,10 @@ func LoadRouting() (Routing, bool) {
 	return r, true
 }
 
-// Pick is one run's model, the tier that chose it, and guardian's scores for each tier.
+// Pick is one run's model and effort, the tier that chose them, and guardian's scores for each tier.
 type Pick struct {
 	Model  string
+	Effort anthropic.OutputConfigEffort
 	Tier   string
 	Scores map[string]float64
 }
@@ -52,11 +54,13 @@ type Pick struct {
 // Tierer scores a task's size; false when it could not.
 type Tierer func(ctx context.Context, task string) (map[string]float64, bool)
 
-// pick routes an exploring run by guardian's likeliest tier, and keeps the agent's own model whenever it cannot.
+func (d *Definition) routed() bool { return d.Model == nil }
+
+// pick routes an unpinned run by guardian's likeliest tier, and keeps the agent's own model whenever it cannot.
 func (d *Definition) pick(ctx context.Context, routing func() (Routing, bool), tier Tierer, text string) Pick {
 	model := d.model()
 	fallback := Pick{Model: model, Tier: TierDefault}
-	if !d.Explore || routing == nil || tier == nil {
+	if !d.routed() || routing == nil || tier == nil {
 		return fallback
 	}
 	r, ok := routing()
@@ -73,13 +77,14 @@ func (d *Definition) pick(ctx context.Context, routing func() (Routing, bool), t
 			top = t
 		}
 	}
+	var effort anthropic.OutputConfigEffort
 	switch top {
 	case guardian.TierSmall:
-		model = r.Small
+		model, effort = r.Small, anthropic.OutputConfigEffortLow
 	case guardian.TierMedium:
-		model = r.Medium
+		model, effort = r.Medium, anthropic.OutputConfigEffortMedium
 	}
-	return Pick{Model: model, Tier: top, Scores: scores}
+	return Pick{Model: model, Effort: effort, Tier: top, Scores: scores}
 }
 
 // tierText is what guardian judges a run's size from: the agent and the whole first prompt it is given.

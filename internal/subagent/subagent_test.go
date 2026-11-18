@@ -747,8 +747,8 @@ func dispatchDescription(t *testing.T, m *Manager) string {
 
 func TestTheCatalogueGivesEachAgentsModelAndRouting(t *testing.T) {
 	cheap := echo(false)
-	cheap.Name, cheap.Commands, cheap.Explore = "scout", lookOnly("scout"), true
-	cheap.Model = func() string { return "big-model" }
+	cheap.Name, cheap.Commands, cheap.Model = "scout", lookOnly("scout"), nil
+	t.Setenv("ALUX_MODEL", "big-model")
 	fixed := echo(false)
 	fixed.Name, fixed.Commands = "builder", lookOnly("builder")
 	fixed.Model = func() string { return "big-model" }

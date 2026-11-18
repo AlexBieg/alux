@@ -75,7 +75,6 @@ func chatDef(system func() string) *Definition {
 		Tools:       func() []anthropic.ToolUnionParam { return append(readOnlyTools(), agent.VaultTools()...) },
 		Handlers:    handlers,
 		MaxSteps:    walkthroughSteps,
-		Explore:     true,
 		Policy:      readOnlyShell(WalkthroughName),
 		Commands:    &guardian.Criteria{Agent: WalkthroughName, Allowed: []guardian.Category{guardian.Read}, Threshold: guardian.ReadOnlyThreshold},
 		Trail:       func(_ agent.ToolKind, label, _ string) string { return label },
@@ -206,6 +205,7 @@ func (c *Chat) start(ctx context.Context, text string) {
 	c.inner = &agent.Agent{
 		Client:   m.Client,
 		Model:    choice.Model,
+		Effort:   choice.Effort,
 		System:   def.System(),
 		Standing: agent.NewRuleInjector(WalkthroughName),
 		Tools:    def.Tools,

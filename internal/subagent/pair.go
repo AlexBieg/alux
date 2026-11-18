@@ -166,7 +166,8 @@ type peer struct {
 	steps int
 }
 
-func (m *Manager) newPeer(spec *PeerSpec, h, driver *handle, maxSteps int) *peer {
+// newPeer builds the paired reviewer; an unpinned one runs on the driver's routed pick, since it is sized by the same task.
+func (m *Manager) newPeer(spec *PeerSpec, h, driver *handle, maxSteps int, choice Pick) *peer {
 	def := spec.Def
 	p := &peer{
 		spec:     spec,
@@ -180,7 +181,8 @@ func (m *Manager) newPeer(spec *PeerSpec, h, driver *handle, maxSteps int) *peer
 	}
 	reviewer := agent.Agent{
 		Client:   m.Client,
-		Model:    def.model(),
+		Model:    peerModel(def, choice),
+		Effort:   peerEffort(def, choice),
 		System:   def.System() + "\n\n" + peerContract,
 		Standing: agent.NewRuleInjector(def.Name),
 		Tools:    def.Tools,
@@ -193,7 +195,7 @@ func (m *Manager) newPeer(spec *PeerSpec, h, driver *handle, maxSteps int) *peer
 	}
 	// With a planner, reviews carry on its conversation, so the planning reads stay in context and cache.
 	if pl := spec.Planner; pl != nil {
-		reviewer.Model = pl.model()
+		reviewer.Model, reviewer.Effort = peerModel(pl, choice), peerEffort(pl, choice)
 		reviewer.System = pl.System() + "\n\n" + def.System() + "\n\n" + peerContract
 		reviewer.Tools, reviewer.Handlers, reviewer.Fallback = pl.Tools, pl.Handlers, pl.Fallback
 		reviewer.Policy, reviewer.Screen, reviewer.Sandbox = pl.Policy, m.screen(pl, func() bool { return true }), m.sandbox(pl)
@@ -208,6 +210,20 @@ func (m *Manager) newPeer(spec *PeerSpec, h, driver *handle, maxSteps int) *peer
 		p.mark, p.marked = vcs.Snapshot(spec.Root)
 	}
 	return p
+}
+
+func peerModel(def *Definition, choice Pick) string {
+	if def.routed() && choice.Tier != TierDefault {
+		return choice.Model
+	}
+	return def.model()
+}
+
+func peerEffort(def *Definition, choice Pick) anthropic.OutputConfigEffort {
+	if def.routed() {
+		return choice.Effort
+	}
+	return ""
 }
 
 const planOutOfBudget = `You are out of turns. Do not call tools. Write the plan now from what you have read, and name what you did not get to check.`

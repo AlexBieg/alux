@@ -30,7 +30,6 @@ func Research() *Definition {
 		System:   researchPrompt,
 		Tools:    researchTools,
 		Handlers: researchHandlers(),
-		Explore:  true,
 		Seedable: true,
 		Policy:   readOnlyShell("research"),
 		// Detached by default: a question worth delegating is a question worth not waiting on,

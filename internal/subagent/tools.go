@@ -69,7 +69,7 @@ func (m *Manager) SystemNote() string {
 // catalogueLine reads "- name (model; smaller tasks on medium or small): description", routing included only when on.
 func (m *Manager) catalogueLine(def *Definition) string {
 	cost := def.model()
-	if def.Explore && m.Routing != nil && m.Tier != nil {
+	if def.routed() && m.Routing != nil && m.Tier != nil {
 		if r, ok := m.Routing(); ok {
 			cost += fmt.Sprintf("; smaller tasks on %s or %s", r.Medium, r.Small)
 		}

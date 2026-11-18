@@ -63,7 +63,6 @@ func scopedCoder(root, cwd string, mcp *mcpclient.Manager) *Definition {
 		// Strict, not the main agent's: an unmatched name becomes an error rather than a shell
 		// command. This is the only route to an MCP tool, whose name is unknown at construction.
 		Fallback: agent.McpHandler(mcp),
-		Explore:  true,
 		Layered:  true,
 		Policy:   rules,
 		// Edits, builds and tests; recording work is the user's call, and nothing leaves the repository.

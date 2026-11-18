@@ -109,14 +109,11 @@ type Definition struct {
 	// rather than running them.
 	Fallback agent.Handler
 
-	// Model defaults to the coding model. Nil-safe, and read per run so an env override lands
-	// without a restart.
+	// Model pins the agent's model; nil lets guardian's routing choose model and effort per run,
+	// falling back to the coding model. Read per run so an env override lands without a restart.
 	Model func() string
 	// MaxSteps is model turns, not tool calls. Zero takes backstopSteps.
 	MaxSteps int
-
-	// Explore lets the manager's routing send a random share of this agent's runs to the cheap tier.
-	Explore bool
 
 	// Upkeep marks an agent alux usually starts itself, listed apart so it does not crowd the main agent's choice.
 	Upkeep bool
@@ -906,7 +903,7 @@ func (m *Manager) loop(ctx, work context.Context, def *Definition, task, extra s
 	}
 	// Picked after the skill brief is bound, because a skill's dispatch task is only a pointer to it.
 	choice := def.pick(work, m.Routing, m.Tier, tierText(def.Name, promptText(task, extra)))
-	inner.Model = choice.Model
+	inner.Model, inner.Effort = choice.Model, choice.Effort
 	h.routed(choice)
 	t.transcript.add(TranscriptEvent{Kind: TranscriptModel, Name: choice.Model})
 	t.set(func(rec *Dispatch) {
@@ -924,7 +921,7 @@ func (m *Manager) loop(ctx, work context.Context, def *Definition, task, extra s
 		if outer.OnRun != nil {
 			outer.OnRun(ph.run.ID)
 		}
-		companion = m.newPeer(def.Peer, ph, h, def.steps())
+		companion = m.newPeer(def.Peer, ph, h, def.steps(), choice)
 		if companion.shell, err = shell.New(tools.Dir(work)); err != nil {
 			return "", err
 		}

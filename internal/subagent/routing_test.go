@@ -31,23 +31,25 @@ func scoring(scores map[string]float64) (Tierer, func() []string) {
 		}
 }
 
-func exploring() *Definition {
+func unpinned(t *testing.T) *Definition {
+	t.Setenv("ALUX_MODEL", "mock")
 	def := echo(false)
-	def.Explore = true
+	def.Model = nil
 	return def
 }
 
-func TestGuardiansLikeliestTierPicksTheModel(t *testing.T) {
+func TestGuardiansLikeliestTierPicksTheModelAndEffort(t *testing.T) {
 	for _, tc := range []struct {
 		scores map[string]float64
 		model  string
 		tier   string
+		effort any
 	}{
-		{map[string]float64{"small": 0.6, "medium": 0.3, "large": 0.1}, "small-model", "small"},
-		{map[string]float64{"small": 0.1, "medium": 0.6, "large": 0.3}, "medium-model", "medium"},
-		{map[string]float64{"small": 0.1, "medium": 0.3, "large": 0.6}, "mock", "large"},
+		{map[string]float64{"small": 0.6, "medium": 0.3, "large": 0.1}, "small-model", "small", "low"},
+		{map[string]float64{"small": 0.1, "medium": 0.6, "large": 0.3}, "medium-model", "medium", "medium"},
+		{map[string]float64{"small": 0.1, "medium": 0.3, "large": 0.6}, "mock", "large", nil},
 	} {
-		m, server := manager(t, exploring(), mockapi.Turn{Text: "done"})
+		m, server := manager(t, unpinned(t), mockapi.Turn{Text: "done"})
 		m.Routing = routed
 		m.Tier, _ = scoring(tc.scores)
 		logged := capture(m)
@@ -57,6 +59,10 @@ func TestGuardiansLikeliestTierPicksTheModel(t *testing.T) {
 		}
 		if got := server.LastRequest()["model"]; got != tc.model {
 			t.Errorf("%s: request went to %v, want %s", tc.tier, got, tc.model)
+		}
+		output, _ := server.LastRequest()["output_config"].(map[string]any)
+		if got := output["effort"]; got != tc.effort {
+			t.Errorf("%s: effort = %v, want %v", tc.tier, got, tc.effort)
 		}
 		rec := logged()[0]
 		if rec.Model != tc.model || rec.Tier != tc.tier || rec.TierScores[tc.tier] != 0.6 {
@@ -70,7 +76,7 @@ func TestGuardiansLikeliestTierPicksTheModel(t *testing.T) {
 }
 
 func TestARunGuardianCannotScoreStaysOnTheAgentsOwnModel(t *testing.T) {
-	m, server := manager(t, exploring(), mockapi.Turn{Text: "done"})
+	m, server := manager(t, unpinned(t), mockapi.Turn{Text: "done"})
 	m.Routing = routed
 	m.Tier, _ = scoring(nil)
 	logged := capture(m)
@@ -89,7 +95,7 @@ func TestARunGuardianCannotScoreStaysOnTheAgentsOwnModel(t *testing.T) {
 	}
 }
 
-func TestAnAgentThatDoesNotExploreIsNeverScored(t *testing.T) {
+func TestAnAgentWithAPinnedModelIsNeverScored(t *testing.T) {
 	m, server := manager(t, echo(false), mockapi.Turn{Text: "done"})
 	m.Routing = routed
 	tier, asked := scoring(map[string]float64{"small": 1})
@@ -108,7 +114,7 @@ func TestAnAgentThatDoesNotExploreIsNeverScored(t *testing.T) {
 
 func TestASkillRunIsScoredOnItsBoundBriefNotThePointerTask(t *testing.T) {
 	def := probing(t)
-	def.Explore = true
+	def.Model = nil
 	m, _ := manager(t, def, note("n1"), note("n2"), finish("f1"), mockapi.Turn{Text: "Checked."})
 	m.Routing = routed
 	tier, asked := scoring(map[string]float64{"small": 0.1, "medium": 0.8, "large": 0.1})
@@ -156,15 +162,14 @@ func TestLoadRoutingTurnsOffUnlessBothTiersAreNamed(t *testing.T) {
 	}
 }
 
-func TestOnlyResearchCoderAndPairExplore(t *testing.T) {
-	want := map[string]bool{"research": true, "coder": true, "pair": true}
+func TestOnlyTheReviewerIsPinnedAmongTheWorkAgents(t *testing.T) {
 	root := t.TempDir()
 	for _, def := range []*Definition{
 		Research(), coderDef(root, nil), pairedCoderDef(root, nil), Navigator(), Verifier(),
 		Reviewer([]anthropic.ToolUnionParam{strict("pr_detail", "x", map[string]any{}, nil)}, nil),
 	} {
-		if def.Explore != want[def.Name] {
-			t.Errorf("%s explores = %v", def.Name, def.Explore)
+		if def.routed() != (def.Name != "review") {
+			t.Errorf("%s routed = %v", def.Name, def.routed())
 		}
 	}
 }
