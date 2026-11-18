@@ -497,6 +497,25 @@ func TestOOnOneOfMyPRsOpensItInTheBrowser(t *testing.T) {
 	}
 }
 
+func TestThePRUnderTheCursorShowsItsDetailsBesideTheBox(t *testing.T) {
+	m, _ := harness(t, 140, 30)
+	m.sidebarOpen = true
+	send(m, PRsMsg{States: []prs.RepoState{{Repo: "acme/web", Queue: prs.Queue{Mine: []prs.Item{
+		pr(1, "first"), pr(2, "[ABC-12] add the export retry with backoff ENDWORD")}}}}})
+	cmdE(m)
+	if strings.Contains(screen(m), "ENDWORD") {
+		t.Fatalf("the second PR's details show with the cursor on the first:\n%s", screen(m))
+	}
+	press(m, "down")
+	if s := screen(m); !strings.Contains(s, "ENDWORD") || !strings.Contains(s, "acme/web#2") {
+		t.Errorf("the PR under the cursor should show in full beside the box:\n%s", s)
+	}
+	press(m, "esc")
+	if strings.Contains(screen(m), "ENDWORD") {
+		t.Errorf("the details outlived the cursor:\n%s", screen(m))
+	}
+}
+
 func TestMyStackedPRsAreDrawnAsTheirStackWithTheBaseINeverOpened(t *testing.T) {
 	m, _ := harness(t, 140, 30)
 	m.sidebarOpen = true
