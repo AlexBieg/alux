@@ -17,6 +17,30 @@ func (m *Model) focusedRun() (subagent.Run, int, bool) {
 	return run, at, found
 }
 
+// focusedLand is the run waiting to land that the running box's cursor is on and the box row its item starts on.
+func (m *Model) focusedLand() (subagent.Run, int, bool) {
+	t, at, ok := m.focusedTarget()
+	if !ok || t.run == 0 || !t.scroll {
+		return subagent.Run{}, 0, false
+	}
+	run, found := m.findRun(t.run)
+	return run, at, found && len(run.Kept) > 0
+}
+
+// landPeekRows is the run's title and the files its change holds, then its report.
+func (m *Model) landPeekRows(run subagent.Run, width int) []string {
+	rows := styledWrap(tileTitle(run), lipgloss.NewStyle().Foreground(readyColor).Bold(true), width)
+	rows = append(rows, styledWrap(plural(len(run.Kept), "file")+" to land · "+tileAge(m.landAge(run)), dimStyle, width)...)
+	rows = append(rows, "")
+	for _, f := range run.Kept {
+		rows = append(rows, styledWrap(f, plainStyle, width)...)
+	}
+	if run.Result != "" {
+		rows = append(append(rows, "", runRule("report", width)), splitBlock(prose(run.Result, width))...)
+	}
+	return rows
+}
+
 // agentPeekRows is the run's title, status and task over the newest of its trail that fits in room rows, then how it ended.
 func (m *Model) agentPeekRows(run subagent.Run, width, room int) []string {
 	tone := m.pillColor(run)

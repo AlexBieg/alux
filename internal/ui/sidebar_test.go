@@ -613,6 +613,18 @@ func TestTheCommandUnderTheCursorShowsItsOutputBesideTheBox(t *testing.T) {
 	}
 }
 
+func TestARunWaitingToLandShowsItsFilesBesideTheBox(t *testing.T) {
+	m, s := harness(t, 140, 30)
+	s.Roster = subagent.NewRoster(nil)
+	s.Roster.AddForTest(subagent.Run{Agent: "coder", Name: "fix", State: subagent.Done, Ended: time.Now(),
+		Kept: []string{"internal/KEPTFILE.go", "internal/OTHERFILE.go"}, Result: "REPORTWORD"})
+	settle(m)
+	cmdE(m)
+	if out := screen(m); !strings.Contains(out, "KEPTFILE") || !strings.Contains(out, "OTHERFILE") || !strings.Contains(out, "REPORTWORD") {
+		t.Errorf("the popup should list the files waiting to land and the report:\n%s", out)
+	}
+}
+
 func TestMyStackedPRsAreDrawnAsTheirStackWithTheBaseINeverOpened(t *testing.T) {
 	m, _ := harness(t, 140, 30)
 	m.sidebarOpen = true
