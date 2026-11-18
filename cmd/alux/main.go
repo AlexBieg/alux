@@ -486,6 +486,7 @@ func run() error {
 	commands.WorkerList = s.Workers
 	if lander != nil && !lander.PRFlow() {
 		commands.LandCandidates = landSuggestions(lander.Candidates)
+		commands.ResumeCandidates = resumeSuggestions(lander.Candidates)
 	}
 	// Off unless settings.json configures it: the sidecar is an 808 MB checkpoint in a Python
 	// process, which is too much to boot for a feature nobody asked for.

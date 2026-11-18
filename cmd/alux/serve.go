@@ -182,6 +182,15 @@ func reachWorkers(model *ui.Model) {
 
 // landSuggestions is what /land completes to, from list.
 func landSuggestions(list func() ([]orchestrator.Unlanded, error)) func() []commands.Suggestion {
+	return unlandedSuggestions(list, true)
+}
+
+// resumeSuggestions is what /resume completes to: list without this session's own stack.
+func resumeSuggestions(list func() ([]orchestrator.Unlanded, error)) func() []commands.Suggestion {
+	return unlandedSuggestions(list, false)
+}
+
+func unlandedSuggestions(list func() ([]orchestrator.Unlanded, error), mine bool) func() []commands.Suggestion {
 	return func() []commands.Suggestion {
 		unlanded, err := list()
 		if err != nil {
@@ -189,6 +198,9 @@ func landSuggestions(list func() ([]orchestrator.Unlanded, error)) func() []comm
 		}
 		var out []commands.Suggestion
 		for _, u := range unlanded {
+			if u.Mine && !mine {
+				continue
+			}
 			out = append(out, commands.Suggestion{Value: u.Change, Label: u.Change, Description: u.Description + " (" + u.Age + ")"})
 		}
 		return out
@@ -420,7 +432,7 @@ func holdScreen(next int) int {
 // and returns the session the user switched to, or 0.
 func attachOnce(pid int) (int, error) {
 	clear(commands.Unconfigured)
-	commands.LandCandidates = nil
+	commands.LandCandidates, commands.ResumeCandidates = nil, nil
 	sock, err := attach.SocketPath(pid)
 	if err != nil {
 		return 0, err
@@ -479,6 +491,7 @@ func attachOnce(pid int) (int, error) {
 		model.Land, model.VCSScope, model.VCSSlug = land, hello.VCSScope, hello.VCSSlug
 		if !hello.PRFlow {
 			commands.LandCandidates = landSuggestions(client.LandCandidates)
+			commands.ResumeCandidates = resumeSuggestions(client.LandCandidates)
 		}
 	} else {
 		commands.Unconfigured["land"], commands.Unconfigured["resume"] = true, true

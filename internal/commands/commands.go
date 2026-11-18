@@ -116,6 +116,9 @@ var (
 // LandCandidates offers /land the unlanded changes; nil outside a pool workspace.
 var LandCandidates func() []Suggestion
 
+// ResumeCandidates offers /resume the ended sessions' unlanded changes; nil outside a pool workspace.
+var ResumeCandidates func() []Suggestion
+
 // WorkerList offers /workers this repo's workers to complete; nil offers only its verbs.
 var WorkerList func() []workers.Worker
 
@@ -401,6 +404,12 @@ var table = []Command{
 				}
 				ctx.Show(report)
 			}
+		},
+		Args: func(done []string) []Suggestion {
+			if len(done) > 0 || ResumeCandidates == nil {
+				return nil
+			}
+			return ResumeCandidates()
 		},
 	},
 	{

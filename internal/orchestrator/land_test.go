@@ -52,6 +52,37 @@ func TestALeftSessionsWorkIsListedAndLandsUnderTheDefaultWorkingCopy(t *testing.
 	}
 }
 
+func TestUnlandedMarksOnlyTheAskingSessionsOwnWorkAsMine(t *testing.T) {
+	t.Parallel()
+	p, _ := poolRepo(t)
+	ended, err := p.Claim(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, ended.Dir, "b.txt", "ended\n")
+	must(t, ended.Dir, "describe", "-m", "ended work")
+	p.Release(ctx, ended)
+	s, err := p.Claim(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Release(ctx, s)
+	write(t, s.Dir, "c.txt", "own\n")
+	must(t, s.Dir, "describe", "-m", "own work")
+
+	list, err := p.Unlanded(ctx, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mine := map[string]bool{}
+	for _, u := range list {
+		mine[u.Description] = u.Mine
+	}
+	if len(list) != 2 || mine["ended work"] || !mine["own work"] {
+		t.Errorf("unlanded is %+v, want own work marked mine and the ended session's not", list)
+	}
+}
+
 func TestLandingTheSessionsOwnWorkCarriesItOnOnTopOfIt(t *testing.T) {
 	t.Parallel()
 	p, _ := poolRepo(t)

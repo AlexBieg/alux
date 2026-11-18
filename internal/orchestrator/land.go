@@ -74,6 +74,8 @@ type Unlanded struct {
 	Change, Age, Description string
 	// With is the other listed changes that land with it, newest first: its ancestors, and for this session's own work its whole stack.
 	With []string
+	// Mine is whether the change is in this session's own stack, which /resume refuses.
+	Mine bool
 }
 
 // Unlanded lists, newest first, the described work sessions made in slots that is not yet under the default workspace's @, own included.
@@ -106,7 +108,7 @@ func (p *Pool) Unlanded(ctx context.Context, own *Slot) ([]Unlanded, error) {
 		if f := strings.SplitN(line, "\t", 5); len(f) == 5 {
 			full[f[1]] = len(list)
 			parents = append(parents, strings.Split(f[2], ","))
-			list = append(list, Unlanded{Change: f[0], Age: f[3], Description: f[4]})
+			list = append(list, Unlanded{Change: f[0], Age: f[3], Description: f[4], Mine: slices.Contains(mine, f[1])})
 		}
 	}
 	for i := range list {
