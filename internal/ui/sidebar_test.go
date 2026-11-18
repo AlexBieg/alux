@@ -481,6 +481,22 @@ func TestLOnOneOfMyPRsPutsItInFrontOfTheDraftAndGivesTheKeysBack(t *testing.T) {
 	}
 }
 
+func TestOOnOneOfMyPRsOpensItInTheBrowser(t *testing.T) {
+	var opened []string
+	was := openURL
+	openURL = func(url string) error { opened = append(opened, url); return nil }
+	t.Cleanup(func() { openURL = was })
+	m, _ := harness(t, 140, 30)
+	m.sidebarOpen = true
+	send(m, PRsMsg{States: []prs.RepoState{{Repo: "acme/web", Queue: prs.Queue{Mine: []prs.Item{pr(1, "first"), pr(2, "second")}}}}})
+	cmdE(m)
+	press(m, "down")
+	runCmd(m, press(m, "o"))
+	if len(opened) != 1 || opened[0] != "https://github.com/acme/web/pull/second" {
+		t.Errorf("opened %v, want the second PR", opened)
+	}
+}
+
 func TestTheBoxWidensOverTheMainColumnWhileItsCursorIsOn(t *testing.T) {
 	m, _ := harness(t, 140, 30)
 	m.sidebarOpen = true

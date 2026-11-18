@@ -199,6 +199,10 @@ func (m *Model) onSideKey(key string) tea.Cmd {
 		if i >= 0 {
 			return m.stopSessionKey(stops[i].target)
 		}
+	case "o":
+		if i >= 0 && stops[i].target.url != "" {
+			return m.activate(stops[i].target)
+		}
 	case "l":
 		if i < 0 || stops[i].target.url == "" {
 			return nil
