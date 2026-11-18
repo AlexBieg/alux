@@ -503,7 +503,7 @@ func (m *Model) openRows(it sideItems, width, room int) ([]string, []sideTarget)
 	add("SESSIONS", false, sessions)
 	tree := slices.ContainsFunc(it.myPRs, func(r pickerRow) bool { return r.tree != "" })
 	for _, r := range it.myPRs {
-		glyph, style := statusIcon(r.item.Status)
+		glyph, style := itemIcon(r.item)
 		ink := plainStyle
 		if r.ghost {
 			glyph, ink = " ", dimStyle

@@ -59,6 +59,15 @@ func TestStatusIconsAreOneCellWide(t *testing.T) {
 	}
 }
 
+func TestADraftsGlyphTakesItsCIColour(t *testing.T) {
+	_, failing := itemIcon(prs.Item{PR: prs.PR{Draft: true, Checks: "FAILURE"}, Status: prs.StatusDraft})
+	_, passing := itemIcon(prs.Item{PR: prs.PR{Draft: true, Checks: "SUCCESS"}, Status: prs.StatusDraft})
+	_, none := itemIcon(prs.Item{PR: prs.PR{Draft: true}, Status: prs.StatusDraft})
+	if failing.GetForeground() != errorColor || passing.GetForeground() != readyColor || none.GetForeground() != mutedColor {
+		t.Errorf("draft inks failing/passing/none = %v/%v/%v", failing.GetForeground(), passing.GetForeground(), none.GetForeground())
+	}
+}
+
 func TestPRRowTotalCountsDraftsAndCIRuns(t *testing.T) {
 	m, _ := harness(t, 100, 20)
 	send(m, PRsMsg{States: []prs.RepoState{{Repo: "acme/web", Queue: queue(0, prs.StatusWaitingCI, prs.StatusWaitingCI, prs.StatusDraft)}}})

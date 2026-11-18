@@ -616,7 +616,7 @@ func (m *Model) pickerRow(r pickerRow, selected, loading, tree bool, authorWidth
 	if selected {
 		marker = "❯ "
 	}
-	glyph, glyphStyle := statusIcon(r.item.Status)
+	glyph, glyphStyle := itemIcon(r.item)
 	if r.section != "mine" {
 		glyph, glyphStyle = checksIcon(r.item.PR)
 	}

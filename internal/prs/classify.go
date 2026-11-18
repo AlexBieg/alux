@@ -20,6 +20,8 @@ type PR struct {
 	Labels         []string
 	ReviewDecision string // APPROVED, CHANGES_REQUESTED, REVIEW_REQUIRED, or ""
 	Checks         string // SUCCESS, FAILURE, ERROR, PENDING, EXPECTED, or "" when nothing ran
+	// RequiredChecks rolls up only the checks branch protection requires; it is read only for approved PRs whose Checks are red.
+	RequiredChecks string `json:",omitempty"`
 	Mergeable      string // MERGEABLE, CONFLICTING, or UNKNOWN while GitHub is still computing it
 	// Head and Base are the PR's branch and the branch it merges into; HeadSHA is the head branch's commit.
 	Head, Base, HeadSHA string `json:",omitempty"`
@@ -57,13 +59,17 @@ const (
 	StatusReady            Status = "ready to land"
 	StatusConflict         Status = "merge conflict"
 	StatusChangesRequested Status = "changes requested"
+	StatusApprovedFailing  Status = "approved, required check failing"
 	StatusFailing          Status = "CI failing"
 	StatusWaitingCI        Status = "waiting on CI"
+	StatusRequiredReview   Status = "approved, required review missing"
 	StatusWaiting          Status = "waiting on review"
 	StatusDraft            Status = "draft"
 )
 
-var statusOrder = []Status{StatusReady, StatusConflict, StatusChangesRequested, StatusFailing, StatusWaitingCI, StatusWaiting, StatusDraft}
+// StatusOrder is most actionable first: the queue's sort and the summary's count order.
+var StatusOrder = []Status{StatusReady, StatusConflict, StatusChangesRequested, StatusApprovedFailing, StatusFailing, StatusWaitingCI,
+	StatusRequiredReview, StatusWaiting, StatusDraft}
 
 type Item struct {
 	PR
@@ -117,7 +123,7 @@ func Classify(f Fetched) Queue {
 		q.Mine = append(q.Mine, Item{PR: p, Status: status(p)})
 	}
 	slices.SortStableFunc(q.Mine, func(a, b Item) int {
-		return cmp.Or(cmp.Compare(slices.Index(statusOrder, a.Status), slices.Index(statusOrder, b.Status)),
+		return cmp.Or(cmp.Compare(slices.Index(StatusOrder, a.Status), slices.Index(StatusOrder, b.Status)),
 			longestIdleFirst(a, b))
 	})
 
@@ -214,12 +220,23 @@ func status(p PR) Status {
 		return StatusDraft
 	case p.ReviewDecision == "CHANGES_REQUESTED":
 		return StatusChangesRequested
+	case p.ReviewDecision == "APPROVED":
+		checks := p.Checks
+		if p.Red() && p.RequiredChecks != "" {
+			checks = p.RequiredChecks
+		}
+		switch checks {
+		case "FAILURE", "ERROR":
+			return StatusApprovedFailing
+		case "SUCCESS":
+			return StatusReady
+		case "PENDING", "EXPECTED":
+			return StatusWaitingCI
+		}
 	case p.Red():
 		return StatusFailing
-	case p.ReviewDecision == "APPROVED" && p.Checks == "SUCCESS":
-		return StatusReady
-	case p.ReviewDecision == "APPROVED" && (p.Checks == "PENDING" || p.Checks == "EXPECTED"):
-		return StatusWaitingCI
+	case p.ReviewDecision == "REVIEW_REQUIRED" && approvedBy(p, func(r Review) bool { return !r.Bot }):
+		return StatusRequiredReview
 	}
 	return StatusWaiting
 }

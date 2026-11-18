@@ -74,11 +74,23 @@ type checkContext struct {
 	Conclusion string `json:"conclusion"`
 	Context    string `json:"context"`
 	State      string `json:"state"`
+	IsRequired bool   `json:"isRequired"`
 }
 
-const headCommitFields = `commits(last: 1) { nodes { commit { oid committedDate statusCheckRollup { state contexts(first: 100) { ` + pageFields + ` nodes {
-      ` + checkFields + `
+// requiredCheckFields adds whether branch protection requires each check, which GitHub answers only per PR.
+func requiredCheckFields(number int) string {
+	return fmt.Sprintf(`__typename
+      ... on CheckRun { name status conclusion isRequired(pullRequestNumber: %[1]d) }
+      ... on StatusContext { context state isRequired(pullRequestNumber: %[1]d) }`, number)
+}
+
+func headCommitSelection(fields string) string {
+	return `commits(last: 1) { nodes { commit { oid committedDate statusCheckRollup { state contexts(first: 100) { ` + pageFields + ` nodes {
+      ` + fields + `
     } } } } } }`
+}
+
+var headCommitFields = headCommitSelection(checkFields)
 
 // headCommit is the PR's last commit and the first page of its checks.
 type headCommit struct {
@@ -95,7 +107,7 @@ type headCommit struct {
 }
 
 // checks is every check on the head commit; later pages are read by oid so a push between pages cannot mix commits.
-func (h headCommit) checks(ctx context.Context, gql GraphQL, owner, name string) (state string, all []checkContext, err error) {
+func (h headCommit) checks(ctx context.Context, gql GraphQL, owner, name, fields string) (state string, all []checkContext, err error) {
 	n := len(h.Nodes)
 	if n == 0 || h.Nodes[n-1].Commit.Rollup == nil {
 		return "", nil, nil
@@ -103,7 +115,7 @@ func (h headCommit) checks(ctx context.Context, gql GraphQL, owner, name string)
 	c := h.Nodes[n-1].Commit
 	all, err = c.Rollup.Contexts.all(ctx, gql, owner, name, "object.statusCheckRollup.contexts", func(after string) string {
 		return fmt.Sprintf("object(oid: %q) { ... on Commit { statusCheckRollup { contexts(first: 100, after: %q) { %s nodes {\n      %s\n    } } } } }",
-			c.Oid, after, pageFields, checkFields)
+			c.Oid, after, pageFields, fields)
 	})
 	return c.Rollup.State, all, err
 }

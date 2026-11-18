@@ -57,8 +57,7 @@ func mineSummary(mine map[prs.Status]int) string {
 		total += n
 	}
 	parts := []string{countStyle(total).Render(fmt.Sprint(total))}
-	for _, s := range []prs.Status{prs.StatusReady, prs.StatusConflict, prs.StatusChangesRequested, prs.StatusFailing,
-		prs.StatusWaitingCI, prs.StatusWaiting, prs.StatusDraft} {
+	for _, s := range prs.StatusOrder {
 		if n := mine[s]; n > 0 {
 			glyph, style := statusIcon(s)
 			parts = append(parts, style.Render(fmt.Sprintf("%s%d", glyph, n)))
@@ -78,12 +77,16 @@ const (
 	iconDraft    = "○"
 )
 
-const iconLegend = "✓ ready · ≠ conflict · ✗ changes asked · ● CI failing · ↻ CI running · ◷ awaiting review · ○ draft · R reviewed (dim: PR moved since) · ┬├└ stack (dim rows: not in your lists) · time idle"
+const iconLegend = "✓ ready (red: required check failing) · ≠ conflict · ✗ changes asked · ● CI failing · ↻ CI running · ◷ awaiting review (yellow: approved, required review missing) · ○ draft (coloured by CI) · R reviewed (dim: PR moved since) · ┬├└ stack (dim rows: not in your lists) · time idle"
 
 func statusIcon(s prs.Status) (string, lipgloss.Style) {
 	switch s {
 	case prs.StatusReady:
 		return iconReady, lipgloss.NewStyle().Foreground(readyColor)
+	case prs.StatusApprovedFailing:
+		return iconReady, errorStyle
+	case prs.StatusRequiredReview:
+		return iconWaiting, lipgloss.NewStyle().Foreground(pendingColor)
 	case prs.StatusConflict:
 		return iconConflict, errorStyle
 	case prs.StatusChangesRequested:
@@ -96,6 +99,17 @@ func statusIcon(s prs.Status) (string, lipgloss.Style) {
 		return iconDraft, dimStyle
 	}
 	return iconWaiting, dimStyle
+}
+
+// itemIcon is statusIcon, with a draft's glyph inked by its CI state.
+func itemIcon(it prs.Item) (string, lipgloss.Style) {
+	glyph, style := statusIcon(it.Status)
+	if it.Status == prs.StatusDraft {
+		if ci, ciStyle := checksIcon(it.PR); ci != " " {
+			style = ciStyle
+		}
+	}
+	return glyph, style
 }
 
 // checksIcon is a PR's CI state, for the review list where its approval status is not the question.

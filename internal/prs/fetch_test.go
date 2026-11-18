@@ -108,6 +108,47 @@ func TestFetchReadsReviewsAndThreadsPastTheFirstPage(t *testing.T) {
 	}
 }
 
+func TestFetchReadsWhichFailingChecksAreRequiredOnApprovedPRs(t *testing.T) {
+	search := `{"data": {"viewer": {"login": "me"}, "team": {"team": {"members": {"nodes": []}}},
+  "review0": {"issueCount": 0, "nodes": []},
+  "mine0": {"issueCount": 3, "nodes": [
+    {"number": 1, "reviewDecision": "APPROVED", "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "FAILURE"}}}]}},
+    {"number": 2, "reviewDecision": "APPROVED", "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "FAILURE"}}}]}},
+    {"number": 3, "reviewDecision": "REVIEW_REQUIRED", "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "FAILURE"}}}]}}]}}}`
+	checks := func(contexts string) []byte {
+		return []byte(`{"data": {"repository": {"pullRequest": {"commits": {"nodes": [{"commit": {"oid": "a", "statusCheckRollup": {"state": "FAILURE",
+  "contexts": {"pageInfo": {"hasNextPage": false}, "nodes": [` + contexts + `]}}}}]}}}}}`)
+	}
+	var mu sync.Mutex
+	var asked []string
+	f, err := Fetch(context.Background(), func(_ context.Context, q string) ([]byte, error) {
+		mu.Lock()
+		asked = append(asked, q)
+		mu.Unlock()
+		switch {
+		case strings.Contains(q, "isRequired(pullRequestNumber: 1)"):
+			return checks(`{"__typename": "CheckRun", "status": "COMPLETED", "conclusion": "FAILURE", "isRequired": false},
+  {"__typename": "CheckRun", "status": "COMPLETED", "conclusion": "SUCCESS", "isRequired": true}`), nil
+		case strings.Contains(q, "isRequired(pullRequestNumber: 2)"):
+			return checks(`{"__typename": "StatusContext", "state": "FAILURE", "isRequired": true}`), nil
+		}
+		return []byte(search), nil
+	}, testRepo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[int]string{}
+	for _, p := range f.Mine[0] {
+		got[p.Number] = p.RequiredChecks
+	}
+	if got[1] != "SUCCESS" || got[2] != "FAILURE" || got[3] != "" {
+		t.Errorf("required checks = %v; want #1 passing despite its optional failure, #2 failing, #3 not asked", got)
+	}
+	if len(asked) != 5 {
+		t.Errorf("sent %d requests, want the three searches plus one per approved red PR", len(asked))
+	}
+}
+
 func TestFetchRefusesUnresolvedTeam(t *testing.T) {
 	_, err := Fetch(context.Background(), func(context.Context, string) ([]byte, error) {
 		return []byte(`{"data": {"viewer": {"login": "me"}, "team": {"team": null}}}`), nil

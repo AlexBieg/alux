@@ -87,7 +87,7 @@ func FetchReviewApp(ctx context.Context, gql GraphQL, conf ReviewAppConfig, owne
 		return ReviewApp{State: EnvNone, Label: conf.Label}, nil
 	}
 
-	_, checks, err := raw.Commits.checks(ctx, gql, owner, name)
+	_, checks, err := raw.Commits.checks(ctx, gql, owner, name, checkFields)
 	if err != nil {
 		return ReviewApp{}, err
 	}

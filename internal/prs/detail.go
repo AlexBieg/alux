@@ -127,7 +127,7 @@ func FetchDetail(ctx context.Context, gql GraphQL, owner, name string, number in
 	if err != nil {
 		return Detail{}, err
 	}
-	checkState, checks, err := raw.Commits.checks(ctx, gql, owner, name)
+	checkState, checks, err := raw.Commits.checks(ctx, gql, owner, name, checkFields)
 	if err != nil {
 		return Detail{}, err
 	}
@@ -160,22 +160,37 @@ func FetchDetail(ctx context.Context, gql GraphQL, owner, name string, number in
 	}
 	d.Checks = checkState
 	for _, c := range checks {
-		name, state := c.Name, c.Conclusion
+		name := c.Name
 		if c.Type == "StatusContext" {
-			name, state = c.Context, c.State
-		} else if c.Status != "COMPLETED" {
-			state = "PENDING"
+			name = c.Context
 		}
-		switch state {
-		case "SUCCESS", "NEUTRAL", "SKIPPED":
+		switch c.outcome() {
+		case "SUCCESS":
 			d.PassingChecks++
-		case "PENDING", "EXPECTED", "":
+		case "PENDING":
 			d.PendingChecks = append(d.PendingChecks, name)
 		default:
 			d.FailingChecks = append(d.FailingChecks, name)
 		}
 	}
 	return d, nil
+}
+
+// outcome is SUCCESS, PENDING or FAILURE, folding neutral and skipped runs into success.
+func (c checkContext) outcome() string {
+	state := c.Conclusion
+	if c.Type == "StatusContext" {
+		state = c.State
+	} else if c.Status != "COMPLETED" {
+		state = "PENDING"
+	}
+	switch state {
+	case "SUCCESS", "NEUTRAL", "SKIPPED":
+		return "SUCCESS"
+	case "PENDING", "EXPECTED", "":
+		return "PENDING"
+	}
+	return "FAILURE"
 }
 
 func excerpt(s string, n int) string {

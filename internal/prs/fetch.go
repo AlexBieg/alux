@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -252,7 +253,79 @@ func decode(ctx context.Context, gql GraphQL, data map[string]json.RawMessage, r
 	if f.Mine, err = read("mine", repo.Mine.Queries); err != nil {
 		return Fetched{}, err
 	}
+	if err := readRequiredChecks(ctx, gql, repo, f.Mine); err != nil {
+		return Fetched{}, err
+	}
 	return f, nil
+}
+
+// readRequiredChecks sets RequiredChecks on approved PRs with red checks, one query each, so an optional check cannot hold one back.
+func readRequiredChecks(ctx context.Context, gql GraphQL, repo Repo, batches [][]PR) error {
+	var numbers []int
+	for _, batch := range batches {
+		for _, p := range batch {
+			if p.ReviewDecision == "APPROVED" && p.Red() && !slices.Contains(numbers, p.Number) {
+				numbers = append(numbers, p.Number)
+			}
+		}
+	}
+	states := make([]string, len(numbers))
+	errs := make([]error, len(numbers))
+	var wg sync.WaitGroup
+	for i, n := range numbers {
+		wg.Go(func() { states[i], errs[i] = requiredChecks(ctx, gql, repo.Owner, repo.Name, n) })
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return err
+	}
+	for _, batch := range batches {
+		for i := range batch {
+			if j := slices.Index(numbers, batch[i].Number); j >= 0 {
+				batch[i].RequiredChecks = states[j]
+			}
+		}
+	}
+	return nil
+}
+
+// requiredChecks is FAILURE when a required check fails, PENDING when one is still running, and SUCCESS otherwise.
+func requiredChecks(ctx context.Context, gql GraphQL, owner, name string, number int) (string, error) {
+	fields := requiredCheckFields(number)
+	body, err := gql(ctx, fmt.Sprintf("query {\n  repository(owner: %q, name: %q) { pullRequest(number: %d) {\n    %s\n  } }\n}",
+		owner, name, number, headCommitSelection(fields)))
+	if err != nil {
+		return "", err
+	}
+	data, err := dataOf(body)
+	if err != nil {
+		return "", fmt.Errorf("prs: #%d required checks: %w", number, err)
+	}
+	var repo *struct {
+		PullRequest *struct {
+			Commits headCommit `json:"commits"`
+		} `json:"pullRequest"`
+	}
+	if err := json.Unmarshal(data["repository"], &repo); err != nil || repo == nil || repo.PullRequest == nil {
+		return "", fmt.Errorf("prs: no pull request #%d in %s/%s", number, owner, name)
+	}
+	_, checks, err := repo.PullRequest.Commits.checks(ctx, gql, owner, name, fields)
+	if err != nil {
+		return "", err
+	}
+	state := "SUCCESS"
+	for _, c := range checks {
+		if !c.IsRequired {
+			continue
+		}
+		switch c.outcome() {
+		case "FAILURE":
+			return "FAILURE", nil
+		case "PENDING":
+			state = "PENDING"
+		}
+	}
+	return state, nil
 }
 
 // morePages reads the reviews and review threads past the first page.

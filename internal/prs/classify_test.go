@@ -126,10 +126,17 @@ func TestClassifyMineByNextAction(t *testing.T) {
 		{Number: 8, ReviewDecision: "CHANGES_REQUESTED", Checks: "FAILURE", Mergeable: "CONFLICTING"},
 		{Number: 9, ReviewDecision: "APPROVED", Checks: "SUCCESS", Mergeable: "UNKNOWN"},
 		{Number: 10, Draft: true, Mergeable: "CONFLICTING"},
+		{Number: 11, ReviewDecision: "APPROVED", Checks: "FAILURE", RequiredChecks: "SUCCESS"},
+		{Number: 12, ReviewDecision: "APPROVED", Checks: "FAILURE", RequiredChecks: "PENDING"},
+		{Number: 13, ReviewDecision: "APPROVED", Checks: "FAILURE", RequiredChecks: "FAILURE"},
+		{Number: 14, ReviewDecision: "REVIEW_REQUIRED", Checks: "SUCCESS", Reviews: []Review{review("sam", "APPROVED", time.Hour)}},
+		{Number: 15, ReviewDecision: "REVIEW_REQUIRED", Checks: "SUCCESS", Reviews: []Review{{Author: "cursor", Bot: true, State: "APPROVED"}}},
+		{Number: 16, ReviewDecision: "REVIEW_REQUIRED", Checks: "FAILURE", Reviews: []Review{review("sam", "APPROVED", time.Hour)}},
 	}}})
 
-	want := map[int]Status{1: StatusDraft, 2: StatusWaiting, 3: StatusFailing, 4: StatusReady, 5: StatusChangesRequested, 6: StatusWaitingCI, 7: StatusWaiting,
-		8: StatusConflict, 9: StatusReady, 10: StatusConflict}
+	want := map[int]Status{1: StatusDraft, 2: StatusWaiting, 3: StatusApprovedFailing, 4: StatusReady, 5: StatusChangesRequested, 6: StatusWaitingCI, 7: StatusWaiting,
+		8: StatusConflict, 9: StatusReady, 10: StatusConflict, 11: StatusReady, 12: StatusWaitingCI, 13: StatusApprovedFailing,
+		14: StatusRequiredReview, 15: StatusWaiting, 16: StatusFailing}
 	for _, it := range q.Mine {
 		if it.Status != want[it.Number] {
 			t.Errorf("#%d = %q, want %q", it.Number, it.Status, want[it.Number])
