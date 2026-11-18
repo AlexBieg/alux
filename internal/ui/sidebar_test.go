@@ -13,6 +13,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/alexbieg/alux/internal/procs"
 	"github.com/alexbieg/alux/internal/prs"
 	"github.com/alexbieg/alux/internal/registry"
 	"github.com/alexbieg/alux/internal/subagent"
@@ -588,6 +589,26 @@ func TestTheAgentUnderTheCursorShowsItsTaskAndTrailBesideTheBox(t *testing.T) {
 	}
 	press(m, "esc")
 	if strings.Contains(screen(m), "SECONDTASK") {
+		t.Errorf("the popup outlived the cursor:\n%s", screen(m))
+	}
+}
+
+func TestTheCommandUnderTheCursorShowsItsOutputBesideTheBox(t *testing.T) {
+	m, _ := harness(t, 140, 30)
+	m.snap.Procs = []procs.Info{
+		{Command: "make first", Call: "c1", Tail: "FIRSTOUT"},
+		{Command: "make second", Call: "c2", Tail: "old line\nSECONDOUT\n"},
+	}
+	cmdE(m)
+	if out := screen(m); !strings.Contains(out, "FIRSTOUT") || strings.Contains(out, "SECONDOUT") {
+		t.Fatalf("the popup should show only the command under the cursor:\n%s", out)
+	}
+	press(m, "down")
+	if out := screen(m); !strings.Contains(out, "SECONDOUT") {
+		t.Errorf("the popup should follow the cursor to the next command:\n%s", out)
+	}
+	press(m, "esc")
+	if strings.Contains(screen(m), "SECONDOUT") {
 		t.Errorf("the popup outlived the cursor:\n%s", screen(m))
 	}
 }

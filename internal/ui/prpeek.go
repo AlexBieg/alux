@@ -70,6 +70,9 @@ func (m *Model) overlayPeek(body string) string {
 	} else if run, at, ok := m.focusedRun(); ok {
 		w, row = min(agentPeekWide, right-1), at
 		rows = m.agentPeekRows(run, panelInner(w), room*2/3-2)
+	} else if p, at, ok := m.focusedProc(); ok {
+		w, row = min(procPeekWide, right-1), at
+		rows = procPeekRows(p, panelInner(w), room*2/3-2)
 	}
 	if rows == nil || w < 12 {
 		return body
