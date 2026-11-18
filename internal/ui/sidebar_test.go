@@ -71,7 +71,7 @@ func TestAWorkerRowIsDrawnIndentedStraightAfterItsParentsRow(t *testing.T) {
 	lines := strings.Split(box, "\n")
 	parent := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "pane") })
 	worker := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "ABC-1") })
-	if parent < 0 || worker != parent+1 || !strings.HasPrefix(strings.TrimLeft(lines[worker], "│ "+eyeGlyph), "╰") {
+	if parent < 0 || worker != parent+1 || !strings.HasPrefix(strings.TrimLeft(lines[worker], "│ "+attachedBar), "╰") {
 		t.Errorf("the worker row does not follow its parent's row behind a bracket:\n%s", box)
 	}
 }
@@ -87,7 +87,7 @@ func TestAPlainChildRowIsDrawnStraightAfterItsParentsRow(t *testing.T) {
 	lines := strings.Split(plainBox(m), "\n")
 	parent := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "pane") })
 	child := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "kid") })
-	if parent < 0 || child != parent+1 || !strings.HasPrefix(strings.TrimLeft(lines[child], "│ "+eyeGlyph), "╰") {
+	if parent < 0 || child != parent+1 || !strings.HasPrefix(strings.TrimLeft(lines[child], "│ "+attachedBar), "╰") {
 		t.Errorf("the plain child row does not follow its parent's row behind a bracket:\n%s", strings.Join(lines, "\n"))
 	}
 }
@@ -103,7 +103,7 @@ func TestAChildOfAWorkerNestsUnderTheWorkersRow(t *testing.T) {
 	lines := strings.Split(plainBox(m), "\n")
 	parent := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "ABC-1") })
 	child := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "kid") })
-	if parent < 0 || child != parent+1 || !strings.HasPrefix(strings.TrimLeft(lines[child], "│ "+eyeGlyph), "╰") {
+	if parent < 0 || child != parent+1 || !strings.HasPrefix(strings.TrimLeft(lines[child], "│ "+attachedBar), "╰") {
 		t.Errorf("the child row does not follow its worker parent's row behind a bracket:\n%s", strings.Join(lines, "\n"))
 	}
 }

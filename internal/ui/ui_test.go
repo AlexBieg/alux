@@ -2619,7 +2619,7 @@ func TestOtherSessionsAreListedInTheBox(t *testing.T) {
 		}
 	}
 	if !slices.ContainsFunc(strings.Split(box[sessions:], "\n"), func(line string) bool {
-		return strings.HasPrefix(strings.TrimSpace(strings.Trim(line, " │")), "zzz") && strings.HasSuffix(strings.TrimRight(line, " │"), "done")
+		return strings.HasPrefix(strings.TrimSpace(strings.Trim(line, " │"+attachedBar)), "zzz") && strings.HasSuffix(strings.TrimRight(line, " │"), "done")
 	}) {
 		t.Errorf("the topic row has no project line under it with the state word flush right:\n%s", box)
 	}
@@ -2628,13 +2628,13 @@ func TestOtherSessionsAreListedInTheBox(t *testing.T) {
 	}
 }
 
-func TestOnlySessionsWithATUIAttachedCarryTheEye(t *testing.T) {
+func TestOnlySessionsWithATUIAttachedCarryTheBar(t *testing.T) {
 	m, _ := harness(t, 140, 30)
 	m.Registry = registry.New(t.TempDir(), "here", "/tmp/here")
 	detached := true
 	m.Registry.Publish(registry.Patch{Detached: &detached})
 	m.others = []registry.Info{
-		{PID: 1, Name: "pane", State: registry.Working},
+		{PID: 1, Name: "pane", Topic: "two-line pane", State: registry.Working},
 		{PID: 2, Name: "headless", Worker: "ABC-42", Detached: true, State: registry.Idle},
 		{PID: 3, Name: "orphan", Detached: true, State: registry.Idle},
 		{PID: 4, Name: "watched", Worker: "ABC-43", State: registry.Idle},
@@ -2642,12 +2642,15 @@ func TestOnlySessionsWithATUIAttachedCarryTheEye(t *testing.T) {
 	m.sidebarOpen = true
 	settle(m)
 	box := plainBox(m)
-	for name, eye := range map[string]bool{"pane": true, "here": true, "ABC-43": true, "ABC-42": false, "orphan": false} {
-		lines := strings.Split(box, "\n")
+	lines := strings.Split(box, "\n")
+	for name, barred := range map[string]bool{"pane": true, "here": true, "ABC-43": true, "ABC-42": false, "orphan": false} {
 		i := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, name) })
-		if i < 0 || strings.Contains(lines[i], eyeGlyph) != eye {
-			t.Errorf("%s's row should carry the eye: %v\n%s", name, eye, box)
+		if i < 0 || strings.Contains(lines[i], attachedBar) != barred {
+			t.Errorf("%s's row should carry the bar: %v\n%s", name, barred, box)
 		}
+	}
+	if i := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "two-line pane") }); i < 0 || !strings.Contains(lines[i+1], attachedBar) {
+		t.Errorf("the bar stops at an attached session's first line:\n%s", box)
 	}
 	if strings.Contains(box, "BACKGROUND") {
 		t.Errorf("sessions with no TUI were split into their own group:\n%s", box)

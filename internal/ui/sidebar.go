@@ -34,8 +34,8 @@ const (
 	landGlyph    = "⇣"
 	skillGlyph   = "▸"
 	sessionGlyph = "◎"
-	// nf-md-eye, one cell in Monaspace Neon NF: a TUI is attached to the session.
-	eyeGlyph     = "\U000F0208"
+	// Drawn down every line of a session a TUI is attached to.
+	attachedBar  = "▎"
 	createdGlyph = "+"
 	editedGlyph  = "~"
 )
@@ -683,25 +683,21 @@ func (m *Model) sessionSideRow(s registry.Info, parent string, width int) sideRo
 	return sideRow{lines: lines, compact: compact, target: target}
 }
 
-// paneSideRows is each of list's rows behind a column holding an eye on each session a TUI is attached to.
+// paneSideRows is each of list's rows behind a column barred down every line of a session a TUI is attached to.
 func (m *Model) paneSideRows(it sideItems, list []registry.Info, width int) []sideRow {
 	out := make([]sideRow, len(list))
 	for i, s := range list {
-		row := m.paneSideRow(it, s, i+1 < len(list) && it.nested[list[i+1].PID], width-2)
-		eye := "  "
+		row := m.paneSideRow(it, s, i+1 < len(list) && it.nested[list[i+1].PID], width-1)
+		bar := " "
 		// An attached TUI's own entry is read before the server marks it watched, so it can still say detached.
 		if !s.Detached || s.PID == m.Registry.OwnPID() {
-			eye = dimStyle.Render(eyeGlyph) + " "
+			bar = userStyle.Render(attachedBar)
 		}
 		for j := range row.lines {
-			if j == 0 {
-				row.lines[j] = eye + row.lines[j]
-			} else {
-				row.lines[j] = "  " + row.lines[j]
-			}
+			row.lines[j] = bar + row.lines[j]
 		}
 		if row.compact != "" {
-			row.compact = eye + row.compact
+			row.compact = bar + row.compact
 		}
 		out[i] = row
 	}
