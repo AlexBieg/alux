@@ -742,7 +742,11 @@ func (m *Model) workerSideRow(s registry.Info, parent string, width int) sideRow
 	if word == "" {
 		word = sessionWord(s)
 	}
-	head := glyphRow(glyph, s.Worker, dimStyle.Render(word), width)
+	ink := plainStyle
+	if s.PID == m.Registry.OwnPID() {
+		ink = thisSessionStyle
+	}
+	head := inkedGlyphRow(glyph, s.Worker, ink, dimStyle.Render(word), width)
 	var under []string
 	if s.Stage != "" {
 		under = append(under, s.Stage)
