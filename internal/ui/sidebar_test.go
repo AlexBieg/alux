@@ -571,6 +571,27 @@ func TestTheSessionUnderTheCursorShowsItsLiveTranscriptBesideTheBox(t *testing.T
 	}
 }
 
+func TestTheAgentUnderTheCursorShowsItsTaskAndTrailBesideTheBox(t *testing.T) {
+	m, s := harness(t, 140, 30)
+	s.Roster = subagent.NewRoster(nil)
+	s.Roster.AddForTest(subagent.Run{Agent: "research", Name: "first", State: subagent.Running, Task: "FIRSTTASK"})
+	s.Roster.AddForTest(subagent.Run{Agent: "coder", Name: "second", State: subagent.Running, Task: "SECONDTASK",
+		Trail: []subagent.Entry{{Kind: subagent.EntryTool, Text: "TRAILSTEP"}}})
+	settle(m)
+	cmdE(m)
+	if out := screen(m); !strings.Contains(out, "FIRSTTASK") || strings.Contains(out, "SECONDTASK") {
+		t.Fatalf("the popup should show only the run under the cursor:\n%s", out)
+	}
+	press(m, "down")
+	if out := screen(m); !strings.Contains(out, "SECONDTASK") || !strings.Contains(out, "TRAILSTEP") {
+		t.Errorf("the popup should follow the cursor to the next run, trail and all:\n%s", out)
+	}
+	press(m, "esc")
+	if strings.Contains(screen(m), "SECONDTASK") {
+		t.Errorf("the popup outlived the cursor:\n%s", screen(m))
+	}
+}
+
 func TestMyStackedPRsAreDrawnAsTheirStackWithTheBaseINeverOpened(t *testing.T) {
 	m, _ := harness(t, 140, 30)
 	m.sidebarOpen = true

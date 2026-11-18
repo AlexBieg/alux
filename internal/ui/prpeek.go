@@ -9,20 +9,29 @@ import (
 
 const prPeekWide = 56
 
-// focusedPR is the PR the running box's cursor is on and the box row its item starts on.
-func (m *Model) focusedPR() (prs.Item, int, bool) {
+// focusedTarget is where the running box's cursor is and the box row its item starts on.
+func (m *Model) focusedTarget() (sideTarget, int, bool) {
 	if !m.sideFocused() {
-		return prs.Item{}, 0, false
+		return sideTarget{}, 0, false
 	}
 	_, targets := m.sidebar()
 	stops := sideStops(targets)
 	i := m.focusedStop(stops)
-	if i < 0 || stops[i].target.url == "" {
+	if i < 0 {
+		return sideTarget{}, 0, false
+	}
+	return stops[i].target, stops[i].first, true
+}
+
+// focusedPR is the PR the running box's cursor is on and the box row its item starts on.
+func (m *Model) focusedPR() (prs.Item, int, bool) {
+	t, at, ok := m.focusedTarget()
+	if !ok || t.url == "" {
 		return prs.Item{}, 0, false
 	}
 	for _, r := range m.sideItems().myPRs {
-		if r.item.URL == stops[i].target.url {
-			return r.item, stops[i].first, true
+		if r.item.URL == t.url {
+			return r.item, at, true
 		}
 	}
 	return prs.Item{}, 0, false
@@ -46,7 +55,7 @@ func (m *Model) prPeek(it prs.Item, width int) []string {
 	return append(rows, wrapChips(prChips(&it.PR, ""), width)...)
 }
 
-// overlayPeek draws the detail box for the PR or session under the running box's cursor against the box's left edge,
+// overlayPeek draws the detail box for the item under the running box's cursor against the box's left edge,
 // level with the cursor's row.
 func (m *Model) overlayPeek(body string) string {
 	right, top, room := m.mainWidth(), m.sidebarTop(), m.sidebarCap()
@@ -58,6 +67,9 @@ func (m *Model) overlayPeek(body string) string {
 	} else if s, at, ok := m.focusedSession(); ok {
 		w, row = min(sessionPeekWide, right-1), at
 		rows = m.sessionPeekRows(s, panelInner(w), room*2/3-2)
+	} else if run, at, ok := m.focusedRun(); ok {
+		w, row = min(agentPeekWide, right-1), at
+		rows = m.agentPeekRows(run, panelInner(w), room*2/3-2)
 	}
 	if rows == nil || w < 12 {
 		return body

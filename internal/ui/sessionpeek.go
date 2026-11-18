@@ -33,19 +33,14 @@ func readSessionLog(path string) ([]subagent.TranscriptEvent, error) {
 
 // focusedSession is the other session the running box's cursor is on and the box row its item starts on.
 func (m *Model) focusedSession() (registry.Info, int, bool) {
-	if !m.sideFocused() {
-		return registry.Info{}, 0, false
-	}
-	_, targets := m.sidebar()
-	stops := sideStops(targets)
-	i := m.focusedStop(stops)
-	if i < 0 || stops[i].target.stop == 0 {
+	t, at, ok := m.focusedTarget()
+	if !ok || t.stop == 0 {
 		return registry.Info{}, 0, false
 	}
 	it := m.sideItems()
 	for _, s := range append(it.needSessions, it.sessions...) {
-		if s.PID == stops[i].target.stop {
-			return s, stops[i].first, true
+		if s.PID == t.stop {
+			return s, at, true
 		}
 	}
 	return registry.Info{}, 0, false

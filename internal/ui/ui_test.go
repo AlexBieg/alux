@@ -1293,6 +1293,13 @@ func TestLongTextWrapsOnEverySurface(t *testing.T) {
 			send(m, SessionsMsg{Sessions: []registry.Info{{PID: 1, Name: "other", State: registry.Working, Topic: words(6, "ENDPOPTOPIC"), Transcript: log}}})
 			runAll(m, tea.Batch(m.focusSidebar(), m.loadSessionPeek()))
 		}, []string{"ENDSESSIONLOG", "ENDPOPTOPIC"}},
+		{"agent popup", func(m *Model, s *session.Session) {
+			s.Roster = subagent.NewRoster(nil)
+			s.Roster.AddForTest(subagent.Run{Agent: "research", Name: words(6, "ENDPOPNAME"), State: subagent.Running,
+				Task: words(20, "ENDPOPTASK"), Trail: []subagent.Entry{{Kind: subagent.EntryTool, Text: words(10, "ENDPOPTRAIL")}}})
+			settle(m)
+			m.focusSidebar()
+		}, []string{"ENDPOPNAME", "ENDPOPTASK", "ENDPOPTRAIL"}},
 		{"expanded run head", func(m *Model, s *session.Session) {
 			s.Roster = subagent.NewRoster(nil)
 			id := s.Roster.AddForTest(subagent.Run{Agent: "research", Name: "STARTNAME " + words(8, "ENDNAME"),
@@ -1508,7 +1515,7 @@ func TestLongTextWrapsOnEverySurface(t *testing.T) {
 		}, []string{"Authenticate", "ENDNODE"}},
 	}
 	// The running box's cases run with it open, at widths that allow it.
-	inBox := map[string]bool{"notice": true, "agent row": true, "focused agent row": true, "running box": true, "skill section": true, "session row topic": true, "my PR row": true, "PR detail box": true, "session popup": true}
+	inBox := map[string]bool{"notice": true, "agent row": true, "focused agent row": true, "running box": true, "skill section": true, "session row topic": true, "my PR row": true, "PR detail box": true, "session popup": true, "agent popup": true}
 	for _, c := range cases {
 		widths := []int{40, 80}
 		if inBox[c.name] {
