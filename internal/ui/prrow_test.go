@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/prs"
 	"github.com/alexbieg/alux/internal/session"
@@ -61,22 +62,23 @@ func TestStatusIconsAreOneCellWide(t *testing.T) {
 
 func TestDraftAndWaitingGlyphsTakeTheirCIColour(t *testing.T) {
 	cases := []struct {
-		status prs.Status
-		checks string
-		want   any
+		status           prs.Status
+		checks, required string
+		want             any
 	}{
-		{prs.StatusDraft, "FAILURE", errorColor},
-		{prs.StatusDraft, "SUCCESS", readyColor},
-		{prs.StatusDraft, "", mutedColor},
-		{prs.StatusWaiting, "SUCCESS", readyColor},
-		{prs.StatusWaiting, "PENDING", workingColor},
-		{prs.StatusWaiting, "", mutedColor},
-		{prs.StatusRequiredReview, "SUCCESS", pendingColor},
+		{prs.StatusDraft, "FAILURE", "", errorColor},
+		{prs.StatusDraft, "SUCCESS", "", readyColor},
+		{prs.StatusDraft, "", "", mutedColor},
+		{prs.StatusWaiting, "SUCCESS", "", readyColor},
+		{prs.StatusWaiting, "PENDING", "", lipgloss.Yellow},
+		{prs.StatusWaiting, "PENDING", "SUCCESS", readyColor},
+		{prs.StatusWaiting, "", "", mutedColor},
+		{prs.StatusRequiredReview, "SUCCESS", "", lipgloss.Magenta},
 	}
 	for _, c := range cases {
-		_, style := itemIcon(prs.Item{PR: prs.PR{Checks: c.checks}, Status: c.status})
+		_, style := itemIcon(prs.Item{PR: prs.PR{Checks: c.checks, RequiredChecks: c.required}, Status: c.status})
 		if got := style.GetForeground(); got != c.want {
-			t.Errorf("%s with checks %q inked %v, want %v", c.status, c.checks, got, c.want)
+			t.Errorf("%s with checks %q, required %q inked %v, want %v", c.status, c.checks, c.required, got, c.want)
 		}
 	}
 }

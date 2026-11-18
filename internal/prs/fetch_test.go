@@ -108,13 +108,14 @@ func TestFetchReadsReviewsAndThreadsPastTheFirstPage(t *testing.T) {
 	}
 }
 
-func TestFetchReadsWhichFailingChecksAreRequiredOnApprovedPRs(t *testing.T) {
+func TestFetchReadsRequiredChecksOnApprovedRedAndWaitingPendingPRs(t *testing.T) {
 	search := `{"data": {"viewer": {"login": "me"}, "team": {"team": {"members": {"nodes": []}}},
   "review0": {"issueCount": 0, "nodes": []},
-  "mine0": {"issueCount": 3, "nodes": [
+  "mine0": {"issueCount": 4, "nodes": [
     {"number": 1, "reviewDecision": "APPROVED", "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "FAILURE"}}}]}},
     {"number": 2, "reviewDecision": "APPROVED", "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "FAILURE"}}}]}},
-    {"number": 3, "reviewDecision": "REVIEW_REQUIRED", "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "FAILURE"}}}]}}]}}}`
+    {"number": 3, "reviewDecision": "REVIEW_REQUIRED", "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "FAILURE"}}}]}},
+    {"number": 4, "reviewDecision": "REVIEW_REQUIRED", "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "PENDING"}}}]}}]}}}`
 	checks := func(contexts string) []byte {
 		return []byte(`{"data": {"repository": {"pullRequest": {"commits": {"nodes": [{"commit": {"oid": "a", "statusCheckRollup": {"state": "FAILURE",
   "contexts": {"pageInfo": {"hasNextPage": false}, "nodes": [` + contexts + `]}}}}]}}}}}`)
@@ -131,6 +132,9 @@ func TestFetchReadsWhichFailingChecksAreRequiredOnApprovedPRs(t *testing.T) {
   {"__typename": "CheckRun", "status": "COMPLETED", "conclusion": "SUCCESS", "isRequired": true}`), nil
 		case strings.Contains(q, "isRequired(pullRequestNumber: 2)"):
 			return checks(`{"__typename": "StatusContext", "state": "FAILURE", "isRequired": true}`), nil
+		case strings.Contains(q, "isRequired(pullRequestNumber: 4)"):
+			return checks(`{"__typename": "CheckRun", "status": "IN_PROGRESS", "isRequired": false},
+  {"__typename": "CheckRun", "status": "COMPLETED", "conclusion": "SUCCESS", "isRequired": true}`), nil
 		}
 		return []byte(search), nil
 	}, testRepo)
@@ -141,11 +145,11 @@ func TestFetchReadsWhichFailingChecksAreRequiredOnApprovedPRs(t *testing.T) {
 	for _, p := range f.Mine[0] {
 		got[p.Number] = p.RequiredChecks
 	}
-	if got[1] != "SUCCESS" || got[2] != "FAILURE" || got[3] != "" {
-		t.Errorf("required checks = %v; want #1 passing despite its optional failure, #2 failing, #3 not asked", got)
+	if got[1] != "SUCCESS" || got[2] != "FAILURE" || got[3] != "" || got[4] != "SUCCESS" {
+		t.Errorf("required checks = %v; want #1 passing despite its optional failure, #2 failing, #3 not asked, #4 passing despite its running optional check", got)
 	}
-	if len(asked) != 5 {
-		t.Errorf("sent %d requests, want the three searches plus one per approved red PR", len(asked))
+	if len(asked) != 6 {
+		t.Errorf("sent %d requests, want the three searches plus one per approved red or waiting pending PR", len(asked))
 	}
 }
 

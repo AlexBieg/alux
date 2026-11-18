@@ -20,7 +20,7 @@ type PR struct {
 	Labels         []string
 	ReviewDecision string // APPROVED, CHANGES_REQUESTED, REVIEW_REQUIRED, or ""
 	Checks         string // SUCCESS, FAILURE, ERROR, PENDING, EXPECTED, or "" when nothing ran
-	// RequiredChecks rolls up only the checks branch protection requires; it is read only for approved PRs whose Checks are red.
+	// RequiredChecks rolls up only the checks branch protection requires; it is read only when NeedsRequiredChecks.
 	RequiredChecks string `json:",omitempty"`
 	Mergeable      string // MERGEABLE, CONFLICTING, or UNKNOWN while GitHub is still computing it
 	// Head and Base are the PR's branch and the branch it merges into; HeadSHA is the head branch's commit.
@@ -42,6 +42,22 @@ type Review struct {
 func (p PR) HasLabel(name string) bool { return slices.Contains(p.Labels, name) }
 
 func (p PR) Red() bool { return p.Checks == "FAILURE" || p.Checks == "ERROR" }
+
+func (p PR) pending() bool { return p.Checks == "PENDING" || p.Checks == "EXPECTED" }
+
+// NeedsRequiredChecks is an approved PR with red checks, or one waiting on review with checks still running.
+func (p PR) NeedsRequiredChecks() bool {
+	if p.Draft || p.Mergeable == "CONFLICTING" || p.ReviewDecision == "CHANGES_REQUESTED" {
+		return false
+	}
+	if p.ReviewDecision == "APPROVED" {
+		return p.Red()
+	}
+	return p.pending()
+}
+
+// GateChecks is the required checks' state where it was read, else every check's.
+func (p PR) GateChecks() string { return cmp.Or(p.RequiredChecks, p.Checks) }
 
 // Fetched is one poll's raw material for one repo: every query's results, before any rule runs.
 type Fetched struct {
@@ -221,11 +237,7 @@ func status(p PR) Status {
 	case p.ReviewDecision == "CHANGES_REQUESTED":
 		return StatusChangesRequested
 	case p.ReviewDecision == "APPROVED":
-		checks := p.Checks
-		if p.Red() && p.RequiredChecks != "" {
-			checks = p.RequiredChecks
-		}
-		switch checks {
+		switch p.GateChecks() {
 		case "FAILURE", "ERROR":
 			return StatusApprovedFailing
 		case "SUCCESS":

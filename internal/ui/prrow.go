@@ -11,7 +11,12 @@ import (
 // PRsMsg carries the latest PR poll, sent whenever any repo's state changes.
 type PRsMsg struct{ States []prs.RepoState }
 
-var readyColor = lipgloss.Green
+var (
+	readyColor = lipgloss.Green
+	// runningColor is not cyan: in common themes cyan reads as a teal too close to readyColor.
+	runningColor       = pendingColor
+	reviewMissingColor = lipgloss.Magenta
+)
 
 // renderPRs is the top row's PR summary, most urgent first; empty until the first poll lands.
 func (m *Model) renderPRs() string {
@@ -77,7 +82,7 @@ const (
 	iconDraft    = "○"
 )
 
-const iconLegend = "✓ ready (red: required check failing) · ≠ conflict · ✗ changes asked · ● CI failing · ↻ CI running · ◷ awaiting review (coloured by CI; yellow: approved, required review missing) · ○ draft (coloured by CI) · R reviewed (dim: PR moved since) · ┬├└ stack (dim rows: not in your lists) · time idle"
+const iconLegend = "✓ ready (red: required check failing) · ≠ conflict · ✗ changes asked · ● CI failing · ↻ CI running · ◷ awaiting review (coloured by required CI; magenta: approved, required review missing) · ○ draft (coloured by CI) · R reviewed (dim: PR moved since) · ┬├└ stack (dim rows: not in your lists) · time idle"
 
 func statusIcon(s prs.Status) (string, lipgloss.Style) {
 	switch s {
@@ -86,7 +91,7 @@ func statusIcon(s prs.Status) (string, lipgloss.Style) {
 	case prs.StatusApprovedFailing:
 		return iconReady, errorStyle
 	case prs.StatusRequiredReview:
-		return iconWaiting, lipgloss.NewStyle().Foreground(pendingColor)
+		return iconWaiting, lipgloss.NewStyle().Foreground(reviewMissingColor)
 	case prs.StatusConflict:
 		return iconConflict, errorStyle
 	case prs.StatusChangesRequested:
@@ -94,18 +99,20 @@ func statusIcon(s prs.Status) (string, lipgloss.Style) {
 	case prs.StatusFailing:
 		return iconFailing, errorStyle
 	case prs.StatusWaitingCI:
-		return iconRunning, lipgloss.NewStyle().Foreground(workingColor)
+		return iconRunning, lipgloss.NewStyle().Foreground(runningColor)
 	case prs.StatusDraft:
 		return iconDraft, dimStyle
 	}
 	return iconWaiting, dimStyle
 }
 
-// itemIcon is statusIcon, with a draft's or waiting PR's glyph inked by its CI state.
+// itemIcon is statusIcon, with a draft's or waiting PR's glyph inked by its CI state, required checks only where they were read.
 func itemIcon(it prs.Item) (string, lipgloss.Style) {
 	glyph, style := statusIcon(it.Status)
 	if it.Status == prs.StatusDraft || it.Status == prs.StatusWaiting {
-		if ci, ciStyle := checksIcon(it.PR); ci != " " {
+		gate := it.PR
+		gate.Checks = gate.GateChecks()
+		if ci, ciStyle := checksIcon(gate); ci != " " {
 			style = ciStyle
 		}
 	}
@@ -120,7 +127,7 @@ func checksIcon(p prs.PR) (string, lipgloss.Style) {
 	case p.Checks == "SUCCESS":
 		return iconReady, lipgloss.NewStyle().Foreground(readyColor)
 	case p.Checks == "PENDING" || p.Checks == "EXPECTED":
-		return iconRunning, lipgloss.NewStyle().Foreground(workingColor)
+		return iconRunning, lipgloss.NewStyle().Foreground(runningColor)
 	}
 	return " ", dimStyle
 }

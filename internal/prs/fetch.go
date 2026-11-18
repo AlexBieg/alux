@@ -259,12 +259,12 @@ func decode(ctx context.Context, gql GraphQL, data map[string]json.RawMessage, r
 	return f, nil
 }
 
-// readRequiredChecks sets RequiredChecks on approved PRs with red checks, one query each, so an optional check cannot hold one back.
+// readRequiredChecks sets RequiredChecks where NeedsRequiredChecks, one query each, so an optional check cannot hold a PR back.
 func readRequiredChecks(ctx context.Context, gql GraphQL, repo Repo, batches [][]PR) error {
 	var numbers []int
 	for _, batch := range batches {
 		for _, p := range batch {
-			if p.ReviewDecision == "APPROVED" && p.Red() && !slices.Contains(numbers, p.Number) {
+			if p.NeedsRequiredChecks() && !slices.Contains(numbers, p.Number) {
 				numbers = append(numbers, p.Number)
 			}
 		}
