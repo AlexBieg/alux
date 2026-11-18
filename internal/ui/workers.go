@@ -77,8 +77,8 @@ func (m *Model) refreshWorkers(others []registry.Info) tea.Cmd {
 			}
 			t = workerPrompt{key: key, pid: o.PID, p: p, seen: m.now()}
 		}
-		// A live parent's pane alone answers its worker's questions, detached or not.
-		if !mine && t.p.Kind == "question" {
+		// A live parent's agent alone answers its worker's questions, relaying intent ones with its own ask_user.
+		if t.p.Kind == "question" && (!mine || self == o.ParentSession) {
 			continue
 		}
 		queue = append(queue, t)

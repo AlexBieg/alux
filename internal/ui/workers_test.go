@@ -123,13 +123,23 @@ func TestAQuestionWithAnotherLiveParentIsQueuedOnlyOnceTheParentIsGone(t *testin
 	}
 }
 
-func TestTheParentPaneQueuesItsWorkersQuestion(t *testing.T) {
+func TestTheParentPaneLeavesItsWorkersQuestionToItsAgent(t *testing.T) {
 	m, _ := harness(t, 80, 40)
 	ownSession(t, m, "p1")
 	parkWorker(m, workerQuestion)
 	send(m, childOf("p1"))
+	if out := screen(m); strings.Contains(out, "[ABC-1]") {
+		t.Errorf("the parent pane showed its worker's question beside its agent's relay:\n%s", out)
+	}
+}
+
+func TestTheParentPaneQueuesItsWorkersApproval(t *testing.T) {
+	m, _ := harness(t, 80, 40)
+	ownSession(t, m, "p1")
+	parkWorker(m, workers.Prompt{ID: "99-1", Kind: "approval", Label: "$ make worker"})
+	send(m, childOf("p1"))
 	if out := screen(m); !strings.Contains(out, "[ABC-1]") {
-		t.Errorf("the parent pane did not show its worker's question:\n%s", out)
+		t.Errorf("the parent pane did not show its worker's approval:\n%s", out)
 	}
 }
 
@@ -167,7 +177,7 @@ func TestAnAnswerAnotherPaneGaveFirstIsReportedAndTakenOffScreen(t *testing.T) {
 	}
 }
 
-func TestAPlainChildsQuestionIsQueuedOnlyInItsParentsPane(t *testing.T) {
+func TestAPlainChildsQuestionIsQueuedInNoPaneWhileItsParentLives(t *testing.T) {
 	plain := func(others ...registry.Info) SessionsMsg {
 		msg := childOf("p1", others...)
 		msg.Sessions[0].Worker = ""
@@ -177,8 +187,8 @@ func TestAPlainChildsQuestionIsQueuedOnlyInItsParentsPane(t *testing.T) {
 	ownSession(t, m, "p1")
 	parkWorker(m, workerQuestion)
 	send(m, plain())
-	if out := screen(m); !strings.Contains(out, "[99]") {
-		t.Errorf("the parent pane did not show its plain child's question:\n%s", out)
+	if out := screen(m); strings.Contains(out, "[99]") {
+		t.Errorf("the parent pane showed its plain child's question:\n%s", out)
 	}
 
 	m, _ = harness(t, 80, 40)

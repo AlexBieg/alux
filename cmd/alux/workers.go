@@ -183,13 +183,17 @@ func replyWorker(in workerReplyInput, self string, children []registry.Info, par
 	return fmt.Sprintf("answered worker %s's question %s", key, in.ID), nil
 }
 
-func workerReplyHandler(self string, children func() []registry.Info, parked func(int) (workers.Prompt, bool), answer answerFunc, gate func() error) agent.Handler {
+func workerReplyHandler(self string, children func() []registry.Info, parked func(int) (workers.Prompt, bool), answer answerFunc, gate func() error,
+	answered func(key, answer string)) agent.Handler {
 	return func(_ context.Context, call agent.Call, _ agent.Callbacks) anthropic.ContentBlockParamUnion {
 		var in workerReplyInput
 		if err := decodeInput(call.Input, &in); err != nil {
 			return toolResult(call.ID, "", err)
 		}
 		out, err := replyWorker(in, self, children(), parked, answer, gate)
+		if err == nil {
+			answered(in.Key, strings.TrimSpace(in.Answer))
+		}
 		return toolResult(call.ID, out, err)
 	}
 }

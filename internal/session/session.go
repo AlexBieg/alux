@@ -1490,8 +1490,13 @@ func (s *Session) OfferQuestion(key string, p workers.Prompt) bool {
 	}
 	s.workerQuestions = append(s.workerQuestions, workerQuestion{key: key, block: workers.QuestionBlock(key, p)})
 	s.mu.Unlock()
-	s.push(KindInfo, fmt.Sprintf("worker %s asked a question", key), "", "")
+	s.push(KindInfo, fmt.Sprintf("worker %s asked: %s", key, p.Question.Question), "", "")
 	return true
+}
+
+// NoteWorkerAnswer leaves a transcript line for an answer this session's agent gave worker key.
+func (s *Session) NoteWorkerAnswer(key, answer string) {
+	s.push(KindInfo, fmt.Sprintf("answered worker %s: %s", key, answer), "", "")
 }
 
 // QuestionShown reports whether the prompt id has been offered already.

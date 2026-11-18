@@ -422,7 +422,7 @@ func run() error {
 	handlers[workerStopTool] = workerStopHandler(stopDeps{origin: project.Origin(), self: sessionID, others: others, stop: stopSession, gate: parentGate,
 		delivered: func(c registry.Info) bool { return reports.covered(c.Session, c.Turns) && !s.ReportPending(c.Session) }})
 	handlers[workerReplyTool] = workerReplyHandler(sessionID, func() []registry.Info { return registry.Default("", "").Others() },
-		attach.ParkedPrompt, attach.AnswerPrompt, parentGate)
+		attach.ParkedPrompt, attach.AnswerPrompt, parentGate, s.NoteWorkerAnswer)
 	a.Screen = guardian.Gate{Client: judge, Criteria: mainCommands, Allowed: s.Allowed}
 	a.Allows = s.Allows
 	if sandbox.Enabled() {
