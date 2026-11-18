@@ -22,7 +22,6 @@ import (
 const (
 	sidebarRail      = 5
 	sidebarWide      = 32
-	sidebarBrowse    = 52
 	sidebarMinScreen = 90
 	sideCountMax     = 99
 	sessionTitleRows = 3
@@ -49,14 +48,6 @@ func (m *Model) sidebarWidth() int {
 
 func (m *Model) sidebarDrawnOpen() bool {
 	return m.sidebarWidth() == sidebarWide
-}
-
-// boxWidth is the open box's columns, wider over the main column while the keyboard cursor is in it.
-func (m *Model) boxWidth() int {
-	if m.sideFocused() {
-		return max(sidebarWide, min(sidebarBrowse, m.width/2))
-	}
-	return sidebarWide
 }
 
 // mainWidth is the left column the transcript, graph view and run view lay out to.
@@ -382,7 +373,7 @@ func (m *Model) sidebar() (string, []sideTarget) {
 	if !m.sidebarDrawnOpen() {
 		return strings.Join(framed("", clip(m.railRows(it), room-2), sidebarRail, 0, edge), "\n"), nil
 	}
-	width := panelInner(m.boxWidth())
+	width := panelInner(sidebarWide)
 	rows, targets := m.openRows(it, width, room-2)
 	if m.sideFocused() {
 		edge = lipgloss.NewStyle().Foreground(userColor)
@@ -394,7 +385,7 @@ func (m *Model) sidebar() (string, []sideTarget) {
 			}
 		}
 	}
-	return strings.Join(framed(sideTitle, rows, m.boxWidth(), 1, edge), "\n"), targets
+	return strings.Join(framed(sideTitle, rows, sidebarWide, 1, edge), "\n"), targets
 }
 
 func clip[T any](rows []T, n int) []T {
@@ -917,19 +908,13 @@ const (
 
 // inSidebarColumn reports whether a cell is right of the main column, between the top bar and the bottom section.
 func (m *Model) inSidebarColumn(x, y int) bool {
-	if box, _ := m.sidebar(); m.sideFocused() && x >= m.width-m.boxWidth() && y >= m.sidebarTop() && y < m.sidebarTop()+lipgloss.Height(box) {
-		return true
-	}
 	return x >= m.mainWidth() && y >= m.sidebarTop() && y < m.height-lipgloss.Height(m.renderBottom())
 }
 
 // sidebarAt is what of the box a cell lands on, read from the same rows the box was drawn from.
 func (m *Model) sidebarAt(x, y int) (sideHit, sideTarget) {
 	box, targets := m.sidebar()
-	top, left := m.sidebarTop(), m.width-m.boxWidth()
-	if !m.sidebarDrawnOpen() {
-		left = m.mainWidth()
-	}
+	top, left := m.sidebarTop(), m.mainWidth()
 	if box == "" || x < left || y < top || y >= top+lipgloss.Height(box) {
 		return sideMiss, sideTarget{}
 	}
@@ -938,7 +923,7 @@ func (m *Model) sidebarAt(x, y int) (sideHit, sideTarget) {
 	}
 	if y == top {
 		from := left + ansi.StringWidth(panelLead)
-		if x >= from && x < from+ansi.StringWidth(panelHeadTitle(sideTitle, m.boxWidth())) {
+		if x >= from && x < from+ansi.StringWidth(panelHeadTitle(sideTitle, sidebarWide)) {
 			return sideOnTitle, sideTarget{}
 		}
 		return sideMiss, sideTarget{}
