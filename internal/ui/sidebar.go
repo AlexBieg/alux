@@ -29,7 +29,7 @@ const (
 	sideTitle        = "running"
 	tooNarrow        = "too narrow to open the running box; widen past 90 columns"
 	nothingToOpen    = "nothing running to open"
-	sideFocusHint    = "↑↓/jk move · enter opens · esc back"
+	sideFocusHint    = "↑↓/jk move · enter opens · esc/q back"
 
 	needGlyph    = "!"
 	landGlyph    = "⇣"
@@ -179,7 +179,7 @@ func (m *Model) onSideKey(key string) tea.Cmd {
 	stops := sideStops(targets)
 	i := m.focusedStop(stops)
 	switch key {
-	case "esc", "super+e":
+	case "esc", "q", "super+e":
 		m.sideFocus.on = false
 	case "up", "k", "down", "j":
 		if i < 0 {

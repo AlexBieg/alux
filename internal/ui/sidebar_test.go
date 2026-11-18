@@ -297,6 +297,11 @@ func TestCmdEFromTheRailOpensTheBoxAndEscGivesTheKeysBack(t *testing.T) {
 	if m.sideFocused() || m.input.Value() != "x" {
 		t.Errorf("after esc focused=%v prompt=%q, want the prompt to have the keys", m.sideFocused(), m.input.Value())
 	}
+	cmdE(m)
+	press(m, "q")
+	if m.sideFocused() || m.input.Value() != "x" {
+		t.Errorf("after q focused=%v prompt=%q, want the keys back with q not typed", m.sideFocused(), m.input.Value())
+	}
 }
 
 func TestCmdEOverARunViewShowsTheBox(t *testing.T) {
