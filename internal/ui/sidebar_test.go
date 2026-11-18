@@ -459,6 +459,46 @@ func TestClickingOneOfMyPRsOpensItInTheBrowser(t *testing.T) {
 	}
 }
 
+func TestTheBoxWidensOverTheMainColumnWhileItsCursorIsOn(t *testing.T) {
+	m, _ := harness(t, 140, 30)
+	m.sidebarOpen = true
+	long := pr(1, "[ABC-12] add the export retry ENDWORD")
+	send(m, PRsMsg{States: []prs.RepoState{{Repo: "acme/web", Queue: prs.Queue{Mine: []prs.Item{long}}}}})
+	shows := func() bool {
+		for _, line := range strings.Split(screen(m), "\n") {
+			if w := ansi.StringWidth(line); w > m.width {
+				t.Fatalf("a %d-cell line on a %d-column screen: %q", w, m.width, line)
+			}
+			if strings.Contains(line, "ENDWORD") {
+				return true
+			}
+		}
+		return false
+	}
+	if shows() {
+		t.Fatalf("the narrow box should cut the title:\n%s", screen(m))
+	}
+	press(m, "super+e")
+	if !shows() {
+		t.Errorf("the box under the cursor should be wide enough for the whole title:\n%s", screen(m))
+	}
+	press(m, "esc")
+	if shows() {
+		t.Errorf("esc should narrow the box again:\n%s", screen(m))
+	}
+	var opened []string
+	was := openURL
+	openURL = func(url string) error { opened = append(opened, url); return nil }
+	t.Cleanup(func() { openURL = was })
+	press(m, "super+e")
+	_, row := boxLine(t, m, sideTarget{url: long.URL})
+	_, cmd := m.Update(tea.MouseClickMsg{Button: tea.MouseLeft, X: m.width - sidebarBrowse + 4, Y: m.sidebarTop() + 1 + row})
+	runCmd(m, cmd)
+	if len(opened) != 1 || opened[0] != long.URL {
+		t.Errorf("a click on the widened part of the row should open it, opened %v", opened)
+	}
+}
+
 func TestMyStackedPRsAreDrawnAsTheirStackWithTheBaseINeverOpened(t *testing.T) {
 	m, _ := harness(t, 140, 30)
 	m.sidebarOpen = true

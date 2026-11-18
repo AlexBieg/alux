@@ -277,10 +277,21 @@ func (m *Model) renderMiddle() string {
 	if box, _ := m.sidebar(); box != "" && (m.sidebarDrawnOpen() || !m.panelOpen()) {
 		side = strings.Split(box, "\n")
 	}
+	if over := m.boxWidth() - sidebarWide; m.sidebarDrawnOpen() && over > 0 {
+		for i := range min(len(side), len(main)) {
+			main[i] = ansi.Truncate(main[i], w-over, "")
+		}
+	}
 	for len(side) < len(main) {
 		side = append(side, strings.Repeat(" ", m.sidebarWidth()))
 	}
-	return lipgloss.JoinHorizontal(lipgloss.Top, strings.Join(main, "\n"), strings.Join(side, "\n"))
+	for len(main) < len(side) {
+		main = append(main, strings.Repeat(" ", w))
+	}
+	for i := range main {
+		main[i] += side[i]
+	}
+	return strings.Join(main, "\n")
 }
 
 // linesBelow is how much of the transcript sits under the viewport, zero when it shows the tail.
