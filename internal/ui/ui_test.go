@@ -2631,6 +2631,8 @@ func TestOtherSessionsAreListedInTheBox(t *testing.T) {
 func TestOnlySessionsWithATUIAttachedCarryTheEye(t *testing.T) {
 	m, _ := harness(t, 140, 30)
 	m.Registry = registry.New(t.TempDir(), "here", "/tmp/here")
+	detached := true
+	m.Registry.Publish(registry.Patch{Detached: &detached})
 	m.others = []registry.Info{
 		{PID: 1, Name: "pane", State: registry.Working},
 		{PID: 2, Name: "headless", Worker: "ABC-42", Detached: true, State: registry.Idle},

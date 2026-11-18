@@ -689,7 +689,8 @@ func (m *Model) paneSideRows(it sideItems, list []registry.Info, width int) []si
 	for i, s := range list {
 		row := m.paneSideRow(it, s, i+1 < len(list) && it.nested[list[i+1].PID], width-2)
 		eye := "  "
-		if !s.Detached {
+		// An attached TUI's own entry is read before the server marks it watched, so it can still say detached.
+		if !s.Detached || s.PID == m.Registry.OwnPID() {
 			eye = dimStyle.Render(eyeGlyph) + " "
 		}
 		for j := range row.lines {
