@@ -1,8 +1,11 @@
 package ui
 
 import (
+	"encoding/json"
 	"fmt"
 	"image/color"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -513,6 +516,58 @@ func TestThePRUnderTheCursorShowsItsDetailsBesideTheBox(t *testing.T) {
 	press(m, "esc")
 	if strings.Contains(screen(m), "ENDWORD") {
 		t.Errorf("the details outlived the cursor:\n%s", screen(m))
+	}
+}
+
+// runAll runs cmd and every command a batch holds, feeding each message back and following a transcript read's next read.
+func runAll(m *Model, cmd tea.Cmd) {
+	if cmd == nil {
+		return
+	}
+	switch msg := cmd().(type) {
+	case nil:
+	case tea.BatchMsg:
+		for _, c := range msg {
+			runAll(m, c)
+		}
+	case sessionTranscriptMsg:
+		_, next := m.Update(msg)
+		runAll(m, next)
+	default:
+		m.Update(msg)
+	}
+}
+
+func TestTheSessionUnderTheCursorShowsItsLiveTranscriptBesideTheBox(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "other.jsonl")
+	say := func(text string) {
+		f, err := os.OpenFile(log, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		line, _ := json.Marshal(subagent.TranscriptEvent{Kind: subagent.TranscriptText, Text: text})
+		f.Write(append(line, '\n'))
+	}
+	m, _ := harness(t, 140, 30)
+	m.Registry = registry.New(t.TempDir(), "here", "/tmp/here")
+	other := registry.Info{PID: 4242, Name: "other", State: registry.Working, Transcript: log, UpdatedAt: 1}
+	say("FIRSTWORD")
+	send(m, SessionsMsg{Sessions: []registry.Info{other}})
+	runAll(m, cmdE(m))
+	if !strings.Contains(screen(m), "FIRSTWORD") {
+		t.Fatalf("the session under the cursor should show its transcript:\n%s", screen(m))
+	}
+	say("SECONDWORD")
+	other.UpdatedAt = 2
+	_, cmd := m.Update(SessionsMsg{Sessions: []registry.Info{other}})
+	runAll(m, cmd)
+	if !strings.Contains(screen(m), "SECONDWORD") {
+		t.Errorf("the popup should follow the session as it moves:\n%s", screen(m))
+	}
+	press(m, "esc")
+	if strings.Contains(screen(m), "SECONDWORD") {
+		t.Errorf("the popup outlived the cursor:\n%s", screen(m))
 	}
 }
 

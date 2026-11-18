@@ -238,8 +238,10 @@ type Model struct {
 	// pane scrolls whatever the expanded running box shows, leaving the transcript's scroll alone.
 	pane viewport.Model
 	// sidebarOpen is the running box's mode, rail when false; starts open and is never saved.
-	sidebarOpen bool
-	sideFocus   sideFocus
+	sidebarOpen    bool
+	sideFocus      sideFocus
+	peek           *sessionPeek
+	readSessionLog func(path string) ([]subagent.TranscriptEvent, error)
 
 	newFindingChat func(dir string, brief subagent.FindingBrief) (session.Chat, error)
 }
@@ -307,6 +309,7 @@ func New(s SessionClient) *Model {
 		readTranscript: func(dispatch string) ([]subagent.TranscriptEvent, error) {
 			return subagent.ReadTranscript(subagent.DefaultTranscriptDir(), dispatch)
 		},
+		readSessionLog: readSessionLog,
 		newFindingChat: s.FindingChat,
 		recap:          s.Recap,
 	}
@@ -453,7 +456,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.setAside = nil
 		m.pickPrompt()
 		m.layout()
-		return m, tea.Batch(cmd, workerCmd)
+		return m, tea.Batch(cmd, workerCmd, m.loadSessionPeek())
 
 	case workerRetry:
 		m.workerRetrying = false
@@ -629,6 +632,9 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case runTranscriptMsg:
 		return m, m.onRunTranscript(msg)
+
+	case sessionTranscriptMsg:
+		return m, m.onSessionTranscript(msg)
 
 	case skillDrawnMsg:
 		return m, m.onSkillDrawn(msg)
@@ -922,10 +928,10 @@ func (m *Model) onKey(msg tea.KeyPressMsg) tea.Cmd {
 	}
 	pending := prompt.pending != ""
 	if m.sideFocused() && !pending {
-		return m.onSideKey(key)
+		return tea.Batch(m.onSideKey(key), m.loadSessionPeek())
 	}
 	if key == "super+e" && !pending {
-		return m.focusSidebar()
+		return tea.Batch(m.focusSidebar(), m.loadSessionPeek())
 	}
 	if m.picker != nil && !pending {
 		return m.onPickerKey(key)

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -1281,6 +1283,16 @@ func TestLongTextWrapsOnEverySurface(t *testing.T) {
 			send(m, PRsMsg{States: []prs.RepoState{{Repo: "acme/web", Queue: prs.Queue{Mine: []prs.Item{pr(4321, words(20, "ENDPEEK"))}}}}})
 			m.focusSidebar()
 		}, []string{"ENDPEEK", "acme/web#4321"}},
+		{"session popup", func(m *Model, _ *session.Session) {
+			log := filepath.Join(t.TempDir(), "other.jsonl")
+			line, _ := json.Marshal(subagent.TranscriptEvent{Kind: subagent.TranscriptText, Text: words(40, "ENDSESSIONLOG")})
+			if err := os.WriteFile(log, append(line, '\n'), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			m.Registry = registry.New(t.TempDir(), "here", "/tmp/here")
+			send(m, SessionsMsg{Sessions: []registry.Info{{PID: 1, Name: "other", State: registry.Working, Topic: words(6, "ENDPOPTOPIC"), Transcript: log}}})
+			runAll(m, tea.Batch(m.focusSidebar(), m.loadSessionPeek()))
+		}, []string{"ENDSESSIONLOG", "ENDPOPTOPIC"}},
 		{"expanded run head", func(m *Model, s *session.Session) {
 			s.Roster = subagent.NewRoster(nil)
 			id := s.Roster.AddForTest(subagent.Run{Agent: "research", Name: "STARTNAME " + words(8, "ENDNAME"),
@@ -1496,7 +1508,7 @@ func TestLongTextWrapsOnEverySurface(t *testing.T) {
 		}, []string{"Authenticate", "ENDNODE"}},
 	}
 	// The running box's cases run with it open, at widths that allow it.
-	inBox := map[string]bool{"notice": true, "agent row": true, "focused agent row": true, "running box": true, "skill section": true, "session row topic": true, "my PR row": true, "PR detail box": true}
+	inBox := map[string]bool{"notice": true, "agent row": true, "focused agent row": true, "running box": true, "skill section": true, "session row topic": true, "my PR row": true, "PR detail box": true, "session popup": true}
 	for _, c := range cases {
 		widths := []int{40, 80}
 		if inBox[c.name] {

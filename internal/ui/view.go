@@ -256,7 +256,7 @@ func (m *Model) render() tea.View {
 	}
 	sections = append(sections, m.renderMiddle(), m.renderBottom())
 	body := lipgloss.JoinVertical(lipgloss.Left, sections...)
-	view.SetContent(m.overlayNotices(m.overlayPRPeek(m.overlayPanel(m.overlayScrolled(m.overlayAlux(m.overlayPinned(body)))))))
+	view.SetContent(m.overlayNotices(m.overlayPeek(m.overlayPanel(m.overlayScrolled(m.overlayAlux(m.overlayPinned(body)))))))
 
 	// The cursor belongs to whichever text input is live, and nowhere when neither is.
 	if !m.onScreen().waiting() && !m.sideFocused() && m.runView == nil && m.skillPane == nil && (m.fileGraph == nil || !m.fileGraph.chatting) {

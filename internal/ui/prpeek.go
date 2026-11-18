@@ -46,16 +46,23 @@ func (m *Model) prPeek(it prs.Item, width int) []string {
 	return append(rows, wrapChips(prChips(&it.PR, ""), width)...)
 }
 
-// overlayPRPeek draws the detail box against the running box's left edge, level with the cursor's row.
-func (m *Model) overlayPRPeek(body string) string {
-	it, row, ok := m.focusedPR()
-	right := m.mainWidth()
-	w := min(prPeekWide, right-1)
-	if !ok || w < 12 {
+// overlayPeek draws the detail box for the PR or session under the running box's cursor against the box's left edge,
+// level with the cursor's row.
+func (m *Model) overlayPeek(body string) string {
+	right, top, room := m.mainWidth(), m.sidebarTop(), m.sidebarCap()
+	var rows []string
+	var row, w int
+	if it, at, ok := m.focusedPR(); ok {
+		w, row = min(prPeekWide, right-1), at
+		rows = m.prPeek(it, panelInner(w))
+	} else if s, at, ok := m.focusedSession(); ok {
+		w, row = min(sessionPeekWide, right-1), at
+		rows = m.sessionPeekRows(s, panelInner(w), room*2/3-2)
+	}
+	if rows == nil || w < 12 {
 		return body
 	}
-	top, room := m.sidebarTop(), m.sidebarCap()
-	rows := clip(m.prPeek(it, panelInner(w)), room-2)
+	rows = clip(rows, room-2)
 	box := framed("", rows, w, 1, lipgloss.NewStyle().Foreground(userColor))
 	y := max(top, min(top+1+row, top+room-len(box)))
 	return lipgloss.NewCompositor(

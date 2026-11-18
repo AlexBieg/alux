@@ -12,6 +12,8 @@ import (
 const (
 	diffIDBase       = -2
 	transcriptIDBase = -1002
+	// Far below transcriptIDBase, so a session popup's boxes never share ids with an open run view's.
+	sessionPeekIDBase = -1 << 30
 )
 
 // transcriptItems are a run's events as transcript items, numbered from base, with each box's default openness.
