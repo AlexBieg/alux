@@ -216,13 +216,20 @@ func profile(writable, denied []string, network bool) (string, []string) {
 		fmt.Fprintf(&b, "\n    (literal %q)", dev)
 	}
 	b.WriteString("\n    (subpath \"/dev/fd\")")
+	var under []string
 	for i, path := range writable {
-		b.WriteString("\n    " + param("W", i, path))
+		under = append(under, param("W", i, path))
+		b.WriteString("\n    " + under[i])
 	}
 	b.WriteString(")\n")
 	if !network {
 		b.WriteString("(deny network*)\n(allow network-outbound (remote ip \"localhost:*\"))\n" +
 			"(allow network-inbound network-bind (local ip \"localhost:*\"))\n")
+		// Unix sockets only where the command could write anyway: elsewhere sit the Docker and SSH agent sockets.
+		for _, filter := range under {
+			fmt.Fprintf(&b, "(allow network-inbound network-bind (local unix-socket %s))\n", filter)
+			fmt.Fprintf(&b, "(allow network-outbound (remote unix-socket %s))\n", filter)
+		}
 	}
 	b.WriteString("(deny " + denyOps)
 	for i, path := range denied {

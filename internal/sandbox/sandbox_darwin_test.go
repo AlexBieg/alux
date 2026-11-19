@@ -2,6 +2,7 @@ package sandbox
 
 import (
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -270,7 +271,7 @@ func TestAPoolWorkspaceCannotWriteConfigOrPointerFilesButJJStillWorks(t *testing
 }
 
 func TestLoopbackIsReachableAndTheNetworkIsNot(t *testing.T) {
-	root, _ := confined(t)
+	root, outside := confined(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("local-ok")) }))
 	defer server.Close()
 	if out, err := run(t, Profile{Root: root}, "curl -sS -m 5 "+server.URL); err != nil || !strings.Contains(out, "local-ok") {
@@ -279,6 +280,21 @@ func TestLoopbackIsReachableAndTheNetworkIsNot(t *testing.T) {
 	serve := "printf 'HTTP/1.0 200 OK\\r\\n\\r\\nserved-ok' | nc -l 127.0.0.1 47613 & sleep 0.5; curl -sS -m 5 http://127.0.0.1:47613; wait"
 	if out, err := run(t, Profile{Root: root}, serve); err != nil || !strings.Contains(out, "served-ok") {
 		t.Errorf("a server on loopback inside the sandbox did not answer: %v %q", err, out)
+	}
+	// Relative socket paths, since a temporary directory's full path can pass the 104-byte limit.
+	serveUnix := `cd "$TMPDIR" && python3 -c 'import socket; s=socket.socket(socket.AF_UNIX); s.bind("s"); s.listen(); c=socket.socket(socket.AF_UNIX); c.connect("s"); print("unix-ok")'`
+	if out, err := run(t, Profile{Root: root}, serveUnix); err != nil || !strings.Contains(out, "unix-ok") {
+		t.Errorf("a Unix socket in the temporary directory could not be bound and reached: %v %q", err, out)
+	}
+	t.Chdir(outside)
+	listener, err := net.Listen("unix", "s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	reach := fmt.Sprintf(`cd %q && python3 -c 'import socket; socket.socket(socket.AF_UNIX).connect("s")'`, outside)
+	if out, err := run(t, Profile{Root: root}, reach); err == nil {
+		t.Errorf("a Unix socket outside the writable paths was reached: %q", out)
 	}
 	if out, err := run(t, Profile{Root: root}, "curl -sS -m 5 https://1.1.1.1"); err == nil {
 		t.Errorf("a non-loopback connect went through: %q", out)
