@@ -613,7 +613,7 @@ func ledger(ev []Event, ws string, keep bool, reply func(ev []Event, i, age int)
 			for _, g := range groups {
 				var ids []string
 				for id := range g.ids {
-					if !keep || !listed[id] && !strings.Contains(so, id) {
+					if !listed[id] && !strings.Contains(so, id) {
 						listed[id] = true
 						ids = append(ids, id)
 					}

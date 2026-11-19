@@ -124,6 +124,23 @@ func TestAnAskUserStepKeepsQuestionsAnswersAndNotesButNotItsContext(t *testing.T
 	}
 }
 
+func TestAnExploreIdentifierIsListedOnceAndNotWhenTheViewAlreadyNamesIt(t *testing.T) {
+	t.Setenv("ALUX_RECORDS_EMBED", "off")
+	ev := []Event{
+		{Kind: "user", Text: "find FooBarBaz"},
+		{Kind: "tool", Name: "grep", Input: []byte(`{"pattern":"one"}`), Output: "QuxQuuxThing FooBarBaz"},
+		{Kind: "tool", Name: "grep", Input: []byte(`{"pattern":"two"}`), Output: "QuxQuuxThing"},
+		{Kind: "tool", Name: "made_up_tool", Input: []byte(`{"code":"QuxQuuxThing FooBarBaz"}`), Output: "ok"},
+	}
+	view, _ := Build(ev, "", filepath.Join(t.TempDir(), "v.bin"))
+	if n := strings.Count(view, "QuxQuuxThing"); n != 1 {
+		t.Errorf("an identifier two searches found is listed %d times, want once:\n%s", n, view)
+	}
+	if n := strings.Count(view, "FooBarBaz"); n != 1 {
+		t.Errorf("an identifier the user message already names is listed again:\n%s", view)
+	}
+}
+
 func TestTheLastTurnIsStillRunningOnlyWhenTheCutFallsBeforeItsReply(t *testing.T) {
 	t.Setenv("ALUX_RECORDS_EMBED", "off")
 	turn := []Event{
