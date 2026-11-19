@@ -95,6 +95,8 @@ type NodeResult struct {
 	Stopped       string
 	// Item of Items is a running foreach's current item, Round of Rounds a running repeat's round; zero otherwise.
 	Item, Items, Round, Rounds int
+	// Lane is the item id of the parallel foreach lane a flow stage node belongs to, named <foreach>[<id>].<stage>.
+	Lane string
 }
 
 type Result struct {

@@ -34,6 +34,8 @@ type Stage struct {
 	Max    int                 `json:"max"`
 	// Strict fails the flow when this run or spawn stage fails, rather than stopping for a rerun or waiver.
 	Strict bool `json:"strict"`
+	// Commit marks a stage of a parallel foreach past which a lane keeps its place when an on_fail reopens a stage before the foreach.
+	Commit bool `json:"commit"`
 }
 
 func (st *Stage) UnmarshalJSON(b []byte) error {
@@ -76,8 +78,22 @@ var ReportRoot = filepath.Join(paths.State, "skills")
 type Foreach struct {
 	In string `json:"in"`
 	As string `json:"as"`
-	// Parallel starts every item at once; its stages must be one spawn stage.
+	// Parallel starts every item at once, each running the stages as its own lane.
 	Parallel bool `json:"parallel"`
+	// After is a parallel foreach's item field listing the ids of the items that must finish before the item starts.
+	After string `json:"after"`
+}
+
+// ParallelStages lets a parallel foreach hold stages other than one spawn; the host that drives lanes removes it.
+var ParallelStages bool
+
+// Lanes reports whether st is a parallel foreach whose items each run as a lane, rather than one spawn each.
+func (st *Stage) Lanes() bool {
+	if st.Foreach == nil || !st.Foreach.Parallel {
+		return false
+	}
+	one := st.Stages
+	return st.Foreach.After != "" || len(one) != 1 || one[0].Spawn == nil || one[0].When != nil || one[0].OnFail != "" || one[0].Commit
 }
 
 // Repeat runs its stages until Until holds after a round, at most Max rounds before it asks the user.
@@ -205,12 +221,13 @@ func (s *Skill) checkFlow(name string) Problems {
 // scope is what a stage may refer to: the stages before it in its own list and in every list around it,
 // and each enclosing foreach's item. Those stages are also the ones its on_fail may name.
 type scope struct {
-	stages map[string]*Stage
-	items  map[string]OutField
+	stages   map[string]*Stage
+	items    map[string]OutField
+	parallel bool
 }
 
 func (sc scope) withStage(st *Stage) scope {
-	out := scope{stages: maps.Clone(sc.stages), items: sc.items}
+	out := scope{stages: maps.Clone(sc.stages), items: sc.items, parallel: sc.parallel}
 	if out.stages == nil {
 		out.stages = map[string]*Stage{}
 	}
@@ -219,7 +236,7 @@ func (sc scope) withStage(st *Stage) scope {
 }
 
 func (sc scope) withItem(as string, item OutField) scope {
-	out := scope{stages: sc.stages, items: maps.Clone(sc.items)}
+	out := scope{stages: sc.stages, items: maps.Clone(sc.items), parallel: sc.parallel}
 	if out.items == nil {
 		out.items = map[string]OutField{}
 	}
@@ -292,12 +309,17 @@ func (s *Skill) checkStages(prefix string, list []Stage, sc scope, add func(stri
 		case kinds != 1:
 		case st.Foreach != nil:
 			item := s.checkForeach(at+".foreach", st.Foreach, sc, add)
-			s.checkStages(at+".stages", st.Stages, sc.withItem(st.Foreach.As, item), add)
+			inner := sc.withItem(st.Foreach.As, item)
 			if st.Foreach.Parallel {
-				if one := st.Stages; len(one) != 1 || one[0].Spawn == nil || one[0].When != nil || one[0].OnFail != "" {
-					add("%s.foreach.parallel: a parallel foreach runs one spawn stage, with no when or on_fail", at)
+				if sc.parallel {
+					add("%s.foreach.parallel: a parallel foreach cannot be inside another", at)
 				}
+				if st.Lanes() && !ParallelStages {
+					add("%s.foreach.parallel: a parallel foreach runs one spawn stage, with no when, on_fail, commit or after", at)
+				}
+				inner.parallel = true
 			}
+			s.checkStages(at+".stages", st.Stages, inner, add)
 		case st.Repeat != nil:
 			s.checkCount(at+".repeat.max", st.Repeat.Max, add)
 			if st.Repeat.Max.Ref == "" && st.Repeat.Max.N < 1 {
@@ -354,6 +376,9 @@ func (s *Skill) checkStages(prefix string, list []Stage, sc scope, add func(stri
 		if st.Strict && st.Run == nil && st.Spawn == nil {
 			add("%s.strict: only a run or spawn stage fails; the others end when their work is in", at)
 		}
+		if st.Commit && (!sc.parallel || container) {
+			add("%s.commit: only a checklist, run or spawn stage inside a parallel foreach commits", at)
+		}
 		if st.Max != 0 && st.OnFail == "" {
 			add("%s.max: max limits on_fail, which this stage does not have", at)
 		}
@@ -394,6 +419,14 @@ func (s *Skill) checkForeach(at string, f *Foreach, sc scope, add func(string, .
 	case list.Items.Properties["id"].Type != "string":
 		add("%s.in: the items of %s need a string id, which keys them", at, f.In)
 	default:
+		if f.After != "" {
+			if !f.Parallel {
+				add("%s.after: only a parallel foreach waits on after", at)
+			}
+			if ids := list.Items.Properties[f.After]; ids.Type != "array" || ids.Items == nil || ids.Items.Type != "string" {
+				add("%s.after: item field %s is not a list of string ids", at, f.After)
+			}
+		}
 		return *list.Items
 	}
 	return OutField{}

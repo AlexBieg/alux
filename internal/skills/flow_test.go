@@ -61,3 +61,31 @@ func TestAFlowsGraphLoopsBackSkipsPastAGatedRunAndFailsBackOutOfItsLoop(t *testi
 		t.Errorf("a skip lands inside the run of stages it should pass over:\n%+v", got)
 	}
 }
+
+const laneItems = "  - a: { checklist: c, out: { xs: { type: array, items: { type: object, properties: { id: string, n: string, deps: { type: array, items: { type: string } } } } } } }\n"
+
+func TestAParallelForeachOfMoreThanOneSpawnLoadsOnlyWhileParallelStagesIsSet(t *testing.T) {
+	body := flowHead + "stages:\n" + laneItems + "  - e: { foreach: { in: a.xs, as: x, parallel: true, after: deps }, stages: [{ r: { checklist: c } }, { s: { run: { tool: bash } } }] }\n"
+	if _, err := Parse("f", []byte(body)); err == nil || !strings.Contains(err.Error(), "foreach.parallel") {
+		t.Errorf("a parallel foreach of a checklist and a run loaded (%v) without ParallelStages", err)
+	}
+	ParallelStages = true
+	t.Cleanup(func() { ParallelStages = false })
+	if _, err := Parse("f", []byte(body)); err != nil {
+		t.Errorf("a parallel foreach of a checklist and a run did not load with ParallelStages: %v", err)
+	}
+}
+
+func TestALaneFlowIsRefusedWhereItsAfterCommitOrNestingIsWrong(t *testing.T) {
+	ParallelStages = true
+	t.Cleanup(func() { ParallelStages = false })
+	for body, want := range map[string]string{
+		laneItems + "  - e: { foreach: { in: a.xs, as: x, parallel: true }, stages: [{ i: { foreach: { in: a.xs, as: y, parallel: true }, stages: [{ r: { checklist: c } }] } }] }\n": "cannot be inside another",
+		laneItems + "  - b: { checklist: c, commit: true }\n":                                                                "parallel foreach commits",
+		laneItems + "  - e: { foreach: { in: a.xs, as: x, parallel: true, after: n }, stages: [{ r: { checklist: c } }] }\n": "is not a list of string ids",
+	} {
+		if _, err := Parse("f", []byte(flowHead+"stages:\n"+body)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s\ngave %v, want a problem containing %q", body, err, want)
+		}
+	}
+}

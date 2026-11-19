@@ -130,7 +130,8 @@
           "properties": {
             "in": { "type": "string", "pattern": "^[a-z][a-z0-9-]*\\.[a-z][a-z0-9_]*$" },
             "as": { "$ref": "#/$defs/ident" },
-            "parallel": { "type": "boolean" }
+            "parallel": { "type": "boolean" },
+            "after": { "$ref": "#/$defs/ident" }
           }
         },
         "repeat": {
@@ -147,7 +148,8 @@
         "when": { "$ref": "#/$defs/condition" },
         "on_fail": { "$ref": "#/$defs/name" },
         "max": { "type": "integer", "minimum": 1 },
-        "strict": { "type": "boolean" }
+        "strict": { "type": "boolean" },
+        "commit": { "type": "boolean" }
       }
     },
     "field": {
