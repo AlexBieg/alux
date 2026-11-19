@@ -25,6 +25,7 @@ import (
 	"github.com/alexbieg/alux/internal/orchestrator"
 	"github.com/alexbieg/alux/internal/paths"
 	"github.com/alexbieg/alux/internal/programstatus"
+	"github.com/alexbieg/alux/internal/project"
 	"github.com/alexbieg/alux/internal/prs"
 	"github.com/alexbieg/alux/internal/registry"
 	"github.com/alexbieg/alux/internal/resolve"
@@ -446,6 +447,7 @@ func attachOnce(pid int) (int, error) {
 			return 0, fmt.Errorf("moving to the session's directory: %w", err)
 		}
 	}
+	project.Resolve()
 	var program *tea.Program
 	ready := make(chan struct{})
 	notify := coalesce(25*time.Millisecond, func() {

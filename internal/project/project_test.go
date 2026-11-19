@@ -2,6 +2,7 @@ package project
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 )
@@ -46,5 +47,32 @@ func TestRepoOfFollowsAWorkspaceBackToItsMainCheckout(t *testing.T) {
 				t.Fatalf("RepoOf = %q, %q; want %q, %q", root, origin, c.root, c.origin)
 			}
 		})
+	}
+}
+
+func TestResolveFollowsTheWorkingDirectoryToAnotherWorkspace(t *testing.T) {
+	if _, err := exec.LookPath("jj"); err != nil {
+		t.Skip("jj not installed")
+	}
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, second := filepath.Join(base, "first"), filepath.Join(base, "second")
+	for _, dir := range []string{first, second} {
+		if out, err := exec.Command("jj", "git", "init", dir).CombinedOutput(); err != nil {
+			t.Fatalf("jj git init %s: %v\n%s", dir, err, out)
+		}
+	}
+
+	t.Chdir(first)
+	Resolve()
+	if got := JJRoot(); got != first {
+		t.Fatalf("JJRoot = %q, want %q", got, first)
+	}
+	t.Chdir(second)
+	Resolve()
+	if got := JJRoot(); got != second {
+		t.Fatalf("after moving, JJRoot = %q, want %q", got, second)
 	}
 }

@@ -10,12 +10,32 @@ import (
 )
 
 var (
-	once   sync.Once
-	cwd    string
-	jjDir  string
-	root   string
-	origin string
+	mu       sync.Mutex
+	resolved bool
+	cwd      string
+	jjDir    string
+	root     string
+	origin   string
 )
+
+// Resolve reads the directories again from the working directory, for a client that has moved to another session's.
+func Resolve() {
+	mu.Lock()
+	defer mu.Unlock()
+	resolve()
+	resolved = true
+}
+
+// get resolves on first use and returns one of the resolved directories.
+func get(field *string) string {
+	mu.Lock()
+	defer mu.Unlock()
+	if !resolved {
+		resolve()
+		resolved = true
+	}
+	return *field
+}
 
 func run(name string, args ...string) string {
 	out, err := exec.Command(name, args...).Output()
@@ -61,13 +81,13 @@ func resolve() {
 
 // Cwd is the working directory, with symlinks resolved. Comparing an unresolved path against a
 // resolved one is the macOS /tmp trap, so everything here is resolved up front.
-func Cwd() string { once.Do(resolve); return cwd }
+func Cwd() string { return get(&cwd) }
 
 // JJRoot is the jj workspace root, or "" outside a jj repo.
-func JJRoot() string { once.Do(resolve); return jjDir }
+func JJRoot() string { return get(&jjDir) }
 
 // Origin is the root of the repo's default workspace, which keys its settings, or JJRoot when it has none.
-func Origin() string { once.Do(resolve); return origin }
+func Origin() string { return get(&origin) }
 
 // Home is the path that names this repo in settings and notes: Origin in a jj repo, Root otherwise.
 func Home() string {
@@ -79,18 +99,22 @@ func Home() string {
 
 // Workspace is the jj workspace's name, read off its root since pool slots are named for their directories, or "" outside a jj repo.
 func Workspace() string {
-	switch once.Do(resolve); {
-	case jjDir == "":
+	get(&jjDir)
+	mu.Lock()
+	dir, o := jjDir, origin
+	mu.Unlock()
+	switch {
+	case dir == "":
 		return ""
-	case jjDir == origin:
+	case dir == o:
 		return "default"
 	default:
-		return filepath.Base(jjDir)
+		return filepath.Base(dir)
 	}
 }
 
 // Root is the repository root, falling back to the working directory.
-func Root() string { once.Do(resolve); return root }
+func Root() string { return get(&root) }
 
 // RepoOf is the root of the jj or git workspace holding path and the root of its repo's main workspace, or "" for both outside any repo.
 func RepoOf(path string) (root, origin string) {
