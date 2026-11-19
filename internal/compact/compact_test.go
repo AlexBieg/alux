@@ -141,6 +141,32 @@ func TestAnExploreIdentifierIsListedOnceAndNotWhenTheViewAlreadyNamesIt(t *testi
 	}
 }
 
+func TestTheLastTurnKeepsItsWorkingMessagesWholeOnlyWhileItIsRunning(t *testing.T) {
+	t.Setenv("ALUX_RECORDS_EMBED", "off")
+	working := "Checking the socket next. Stopping takes alux stop with the pid."
+	turn := []Event{
+		{Kind: "user", Text: "build it"},
+		{Kind: "text", Text: working},
+		{Kind: "tool", Name: "bash", Input: []byte(`{"command":"go test ./..."}`), Output: "ok"},
+	}
+	for _, c := range []struct {
+		name  string
+		ev    []Event
+		whole bool
+	}{
+		{"running", turn, true},
+		{"finished", append(append([]Event{}, turn...), Event{Kind: "text", Text: "Done."}), false},
+	} {
+		view, _ := Build(c.ev, "", filepath.Join(t.TempDir(), "v.bin"))
+		if got := strings.Contains(view, "alux stop"); got != c.whole {
+			t.Errorf("%s turn: working message kept whole = %v, want %v:\n%s", c.name, got, c.whole, view)
+		}
+		if !c.whole && !strings.Contains(view, "Done.") {
+			t.Errorf("finished turn lost its final reply:\n%s", view)
+		}
+	}
+}
+
 func TestTheLastTurnIsStillRunningOnlyWhenTheCutFallsBeforeItsReply(t *testing.T) {
 	t.Setenv("ALUX_RECORDS_EMBED", "off")
 	turn := []Event{

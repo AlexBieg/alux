@@ -472,7 +472,7 @@ func ledger(ev []Event, ws string, keep bool, reply func(ev []Event, i, age int)
 		finalReply[i] = next == cut || ls[next].class == "user"
 	}
 	// the turn still running at the cut keeps all its prose: its plan lives in mid-turn notes
-	for i := cut - 1; i >= 0 && ls[i].class != "user"; i-- {
+	for i := cut - 1; i >= 0 && ls[i].class != "user" && ls[cut-1].class != "assistant"; i-- {
 		if ls[i].class == "assistant" {
 			finalReply[i] = true
 		}
