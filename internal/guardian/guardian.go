@@ -492,19 +492,33 @@ const (
 	TierLarge  = "large"
 )
 
-var tierOptions = menu{
-	{TierSmall, "Small: a short, simple task. Create or change one small file, run a few given commands, or find one thing in the code and report it."},
-	{TierMedium, "Ordinary engineering: a clear goal in known code that needs some reading, a few files and running the tests, but no open design question."},
-	{TierLarge, "Hard: an ambiguous or open goal, design choices to make, changes across many files or systems, subtle correctness, or research that must weigh many sources."},
+// TierPrompt is the wording of the tier question: its instructions and one description per tier.
+type TierPrompt struct {
+	Instructions string `json:"instructions"`
+	Small        string `json:"small"`
+	Medium       string `json:"medium"`
+	Large        string `json:"large"`
+}
+
+// DefaultTierPrompt is the wording routing asks with.
+var DefaultTierPrompt = TierPrompt{
+	Instructions: "Which model tier should a coding agent use for this task? Judge how hard the task is.",
+	Small:        "Small: a short, simple task. Create or change one small file, run a few given commands, or find one thing in the code and report it.",
+	Medium:       "Ordinary engineering: a clear goal in known code that needs some reading, a few files and running the tests, but no open design question.",
+	Large:        "Hard: an ambiguous or open goal, design choices to make, changes across many files or systems, subtle correctness, or research that must weigh many sources.",
+}
+
+func (p TierPrompt) menu() menu {
+	return menu{{TierSmall, p.Small}, {TierMedium, p.Medium}, {TierLarge, p.Large}}
 }
 
 // tierChars caps the task text sent, as in the replay the tier question was fitted on.
 const tierChars = 6000
 
-func tierQuestions(m menu) map[string]any {
+func tierQuestions(instructions string, m menu) map[string]any {
 	return map[string]any{"tier": map[string]any{
 		"type":         "choice",
-		"instructions": "Which model tier should a coding agent use for this task? Judge how hard the task is.",
+		"instructions": instructions,
 		"criteria":     m,
 	}}
 }
@@ -512,17 +526,23 @@ func tierQuestions(m menu) map[string]any {
 // Tier is how likely task is to be small, medium or large work, asked in both option orders and averaged
 // because the model leans to the first option; false for every failure.
 func (c *Client) Tier(ctx context.Context, task string) (map[string]float64, bool) {
+	return c.TierWith(ctx, task, DefaultTierPrompt)
+}
+
+// TierWith is Tier asked with wording p.
+func (c *Client) TierWith(ctx context.Context, task string, p TierPrompt) (map[string]float64, bool) {
 	if c == nil || c.http == nil {
 		return nil, false
 	}
 	if len(task) > tierChars {
 		task = strings.ToValidUTF8(task[:tierChars], "")
 	}
-	reversed := slices.Clone(tierOptions)
+	options := p.menu()
+	reversed := slices.Clone(options)
 	slices.Reverse(reversed)
 	sum := map[string]float64{}
-	for _, m := range []menu{tierOptions, reversed} {
-		raw, _, ok := c.askAbout(ctx, map[string]string{"task": task}, tierQuestions(m))
+	for _, m := range []menu{options, reversed} {
+		raw, _, ok := c.askAbout(ctx, map[string]string{"task": task}, tierQuestions(p.Instructions, m))
 		if !ok {
 			return nil, false
 		}

@@ -373,7 +373,7 @@ func TestABaseIsRefusedWithoutAWorkspaceOrWithAChangeToEdit(t *testing.T) {
 		t.Errorf("base with a change gave %v, want it refused naming the agent", err)
 	}
 	m.Layers = nil
-	if _, err := m.dispatchWith(context.Background(), agent.Call{}, "coder", "", "make a file", "", BaseTrunk, &detach, nil, agent.Callbacks{}); err == nil ||
+	if _, err := m.dispatchWith(context.Background(), agent.Call{}, "coder", "", "make a file", "", BaseTrunk, &detach, nil, "", agent.Callbacks{}); err == nil ||
 		!strings.Contains(err.Error(), "agent coder") {
 		t.Errorf("base without a workspace gave %v, want it refused naming the agent", err)
 	}

@@ -24,9 +24,11 @@ type Dispatch struct {
 	Model      string             `json:"model"`
 	Tier       string             `json:"tier"`
 	TierScores map[string]float64 `json:"tier_scores,omitempty"`
-	Background bool               `json:"background"`
-	Task       string             `json:"task"`
-	Context    string             `json:"context,omitempty"`
+	// Declared is the tier the dispatch's complexity named; the run took the lower of it and guardian's.
+	Declared   string `json:"declared,omitempty"`
+	Background bool   `json:"background"`
+	Task       string `json:"task"`
+	Context    string `json:"context,omitempty"`
 	// Inputs are a skill run's bound inputs, which hold its real brief.
 	Inputs map[string]any `json:"inputs,omitempty"`
 	// SeedsAsked is the dispatch's seed input; Seeds is what was actually read in, after missing files, bad ranges and the byte cap.

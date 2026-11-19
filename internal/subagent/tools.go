@@ -156,6 +156,16 @@ func (m *Manager) Tools() []anthropic.ToolUnionParam {
 						"reproduced as given, so put here what must not be paraphrased.",
 				},
 				"background": backgroundArg,
+				"complexity": map[string]any{
+					"type": "string",
+					"enum": []string{"low", "medium", "high"},
+					"description": "How much the task asks of the agent that does it. low: the brief names where to look or what to " +
+						"run and asks for what is there: what one file, function or type contains, a value or a fact, a toy script, or " +
+						"a fixed list of commands. medium: a clear goal in known code that needs following a few files or call sites, " +
+						"or a contained change with its tests, and no open design question. high: an open or ambiguous goal, design " +
+						"choices, changes across many files or systems, subtle correctness, finding every instance or gap, a survey or " +
+						"inventory, or weighing many sources.",
+				},
 				"base": map[string]any{
 					"type": "string",
 					"enum": []string{BaseParent, BaseTrunk},
@@ -180,7 +190,7 @@ func (m *Manager) Tools() []anthropic.ToolUnionParam {
 					},
 				},
 			},
-			[]string{"agent", "name", "objective", "done", "report"}),
+			[]string{"agent", "name", "objective", "done", "report", "complexity"}),
 	}
 
 	runArg := func(description string) map[string]any {
@@ -291,6 +301,7 @@ type dispatchInput struct {
 	Background *bool  `json:"background"`
 	Seed       []Seed `json:"seed"`
 	Base       string `json:"base"`
+	Complexity string `json:"complexity"`
 }
 
 // Objective leads so a run without a name is named by its objective's first words.
@@ -327,7 +338,7 @@ func (m *Manager) runDispatch(ctx context.Context, call agent.Call, cb agent.Cal
 	if err != nil {
 		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
 	}
-	return m.dispatch(ctx, call, in.Agent, in.Name, task, in.Context, in.Base, in.Background, in.Seed, cb)
+	return m.dispatch(ctx, call, in.Agent, in.Name, task, in.Context, in.Base, in.Background, in.Seed, in.Complexity, cb)
 }
 
 // aliasHandler is the named front door onto one agent. It takes the same path as the generic
@@ -341,7 +352,7 @@ func (m *Manager) aliasHandler(name string) agent.Handler {
 		if err := json.Unmarshal(call.Input, &in); err != nil {
 			return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
 		}
-		return m.dispatch(ctx, call, name, "", in.Task, "", "", in.Background, nil, cb)
+		return m.dispatch(ctx, call, name, "", in.Task, "", "", in.Background, nil, "", cb)
 	}
 }
 
@@ -425,7 +436,7 @@ func statusDetail(run Run, now time.Time) string {
 }
 
 // label is the run's short name; empty takes the first words of the task.
-func (m *Manager) dispatch(ctx context.Context, call agent.Call, name, label, task, extra, base string, detach *bool, seeds []Seed, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+func (m *Manager) dispatch(ctx context.Context, call agent.Call, name, label, task, extra, base string, detach *bool, seeds []Seed, complexity string, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
 	id := call.ID
 	if strings.TrimSpace(task) == "" {
 		return anthropic.NewToolResultBlock(id, "task is required", true)
@@ -458,7 +469,7 @@ func (m *Manager) dispatch(ctx context.Context, call agent.Call, name, label, ta
 		return anthropic.NewToolResultBlock(id, "Interrupted by the user.", true)
 	}
 
-	report, err := m.dispatchWith(ctx, call, name, label, task, extra, base, detach, seeds, cb)
+	report, err := m.dispatchWith(ctx, call, name, label, task, extra, base, detach, seeds, complexity, cb)
 	if err != nil {
 		return anthropic.NewToolResultBlock(id, err.Error(), true)
 	}

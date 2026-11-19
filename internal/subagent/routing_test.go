@@ -131,6 +131,39 @@ func TestASkillRunIsScoredOnItsBoundBriefNotThePointerTask(t *testing.T) {
 	}
 }
 
+func TestARunTakesTheLowerOfItsDeclaredComplexityAndGuardiansTier(t *testing.T) {
+	medium := map[string]float64{"small": 0.1, "medium": 0.8, "large": 0.1}
+	for _, tc := range []struct {
+		complexity string
+		scores     map[string]float64
+		model      string
+		tier       string
+		declared   string
+	}{
+		{"low", medium, "small-model", "small", "small"},
+		{"high", medium, "medium-model", "medium", "large"},
+		{"medium", map[string]float64{"small": 0.7, "medium": 0.2, "large": 0.1}, "small-model", "small", "medium"},
+		{"high", nil, "mock", "large", "large"},
+	} {
+		m, server := manager(t, unpinned(t), mockapi.Turn{Text: "done"})
+		m.Routing = routed
+		m.Tier, _ = scoring(tc.scores)
+		logged := capture(m)
+
+		call := agent.Call{ID: "d1", Name: DispatchTool,
+			Input: []byte(`{"agent":"echo","name":"n","objective":"o","done":"d","report":"r","complexity":"` + tc.complexity + `"}`)}
+		if res := m.Handlers()[DispatchTool](context.Background(), call, agent.Callbacks{}); res.OfToolResult.IsError.Or(false) {
+			t.Fatalf("%s/%v: dispatch refused: %+v", tc.complexity, tc.scores, res.OfToolResult.Content)
+		}
+		if got := server.LastRequest()["model"]; got != tc.model {
+			t.Errorf("%s/%v: request went to %v, want %s", tc.complexity, tc.scores, got, tc.model)
+		}
+		if rec := logged()[0]; rec.Tier != tc.tier || rec.Declared != tc.declared {
+			t.Errorf("%s/%v: logged tier %s declared %s, want %s and %s", tc.complexity, tc.scores, rec.Tier, rec.Declared, tc.tier, tc.declared)
+		}
+	}
+}
+
 func TestLoadRoutingTurnsOffUnlessBothTiersAreNamed(t *testing.T) {
 	for _, tc := range []struct {
 		settings string

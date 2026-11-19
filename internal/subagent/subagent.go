@@ -178,6 +178,8 @@ type Definition struct {
 	// seeds are re-read into the first request; asked is the dispatch's seed input as given. Both set only on dispatchDef's copy.
 	seeds []seedFile
 	asked []Seed
+	// declared is the tier the dispatch's complexity names, empty when it named none. Set only on dispatchWith's copy.
+	declared string
 	// Backlog counts the work an automatic run dispatched from session would find; nil means always run.
 	Backlog func(session string) (int, error)
 }
@@ -500,7 +502,7 @@ func (m *Manager) Dispatch(ctx context.Context, name, task, extra string, cb age
 // background and got foreground would carry on as though its turn were free, and the first thing
 // it noticed would be the wait.
 func (m *Manager) DispatchWith(ctx context.Context, name, task, extra string, detach *bool, cb agent.Callbacks) (string, error) {
-	return m.dispatchWith(ctx, agent.Call{}, name, "", task, extra, "", detach, nil, cb)
+	return m.dispatchWith(ctx, agent.Call{}, name, "", task, extra, "", detach, nil, "", cb)
 }
 
 // land tells Landed that the run a dispatch tool call started has ended, with its final report on the check.
@@ -519,10 +521,19 @@ func (m *Manager) land(call agent.Call, h *handle, report string, err error) {
 	m.Landed(call, err != nil, check)
 }
 
-func (m *Manager) dispatchWith(ctx context.Context, call agent.Call, name, label, task, extra, base string, detach *bool, seeds []Seed, cb agent.Callbacks) (string, error) {
+func (m *Manager) dispatchWith(ctx context.Context, call agent.Call, name, label, task, extra, base string, detach *bool, seeds []Seed, complexity string, cb agent.Callbacks) (string, error) {
 	def, ok := m.defs[name]
 	if !ok {
 		return "", fmt.Errorf("no such agent %q; available: %s", name, strings.Join(m.order, ", "))
+	}
+	if complexity != "" {
+		tier, ok := complexityTiers[complexity]
+		if !ok {
+			return "", fmt.Errorf("complexity %q is not one of low, medium or high", complexity)
+		}
+		marked := *def
+		marked.declared = tier
+		def = &marked
 	}
 	report, _, err := m.dispatchDef(ctx, call, def, "", nil, "", base, seeds, label, task, extra, detach, cb)
 	return report, err
@@ -907,7 +918,7 @@ func (m *Manager) loop(ctx, work context.Context, def *Definition, task, extra s
 	h.routed(choice)
 	t.transcript.add(TranscriptEvent{Kind: TranscriptModel, Name: choice.Model})
 	t.set(func(rec *Dispatch) {
-		rec.Model, rec.Tier, rec.TierScores, rec.Inputs = choice.Model, choice.Tier, choice.Scores, def.skillInputs
+		rec.Model, rec.Tier, rec.TierScores, rec.Declared, rec.Inputs = choice.Model, choice.Tier, choice.Scores, choice.Declared, def.skillInputs
 	})
 	first := prompt(task, extra)
 	// The peer is built per run, not per definition: its conversation belongs to this piece of
