@@ -78,11 +78,11 @@ const (
 	iconChanges  = "✗"
 	iconFailing  = "●"
 	iconRunning  = "↻"
-	iconWaiting  = "◷"
+	iconWaiting  = "●"
 	iconDraft    = "○"
 )
 
-const iconLegend = "✓ ready (red: required check failing) · ≠ conflict · ✗ changes asked · ● CI failing · ↻ CI running · ◷ awaiting review (coloured by required CI; magenta: approved, required review missing) · ○ draft (coloured by CI) · R reviewed (dim: PR moved since) · ┬├└ stack (dim rows: not in your lists) · time idle"
+const iconLegend = "✓ ready (red: required check failing) · ≠ conflict · ✗ changes asked · ● red: CI failing · ↻ CI running · ● awaiting review (coloured by required CI; magenta: approved, required review missing) · ○ draft (coloured by CI) · R reviewed (dim: PR moved since) · ┬├└ stack (dim rows: not in your lists) · time idle"
 
 func statusIcon(s prs.Status) (string, lipgloss.Style) {
 	switch s {

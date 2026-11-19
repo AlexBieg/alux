@@ -634,7 +634,7 @@ func TestMyStackedPRsAreDrawnAsTheirStackWithTheBaseINeverOpened(t *testing.T) {
 	send(m, PRsMsg{States: []prs.RepoState{{Repo: "acme/web", Queue: prs.Queue{Mine: []prs.Item{top}}, Stack: []prs.PR{base}}}})
 	upper, i := boxLine(t, m, sideTarget{url: top.URL})
 	lower, j := boxLine(t, m, sideTarget{url: base.URL})
-	if j != i+1 || !strings.Contains(ansi.Strip(upper), "┬ ◷ top") || !strings.Contains(ansi.Strip(lower), "└   base") {
+	if j != i+1 || !strings.Contains(ansi.Strip(upper), "┬ ● top") || !strings.Contains(ansi.Strip(lower), "└   base") {
 		t.Errorf("the stack is not drawn top first under one bracket:\n%s\n%s", ansi.Strip(upper), ansi.Strip(lower))
 	}
 }

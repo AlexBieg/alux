@@ -46,7 +46,7 @@ func TestPRRowSumsReposAndNamesWhatNeedsTheUser(t *testing.T) {
 		{Repo: "acme/api", Queue: queue(2, prs.StatusReady, prs.StatusFailing)},
 	}})
 
-	if got, want := topRow(m), "PRs ⚑1 · review 5 · mine 7 ✓1 ≠1 ✗1 ●2 ◷1 ○1"; !strings.HasSuffix(got, want) {
+	if got, want := topRow(m), "PRs ⚑1 · review 5 · mine 7 ✓1 ≠1 ✗1 ●2 ●1 ○1"; !strings.HasSuffix(got, want) {
 		t.Fatalf("top row = %q, want it to end %q", got, want)
 	}
 }
