@@ -156,3 +156,113 @@ func TestTheRailCountsTheSkillsDoneNodes(t *testing.T) {
 		t.Errorf("the rail lacks the skill's count:\n%s", box)
 	}
 }
+
+// lanesView is a flow whose parallel foreach each has unrolled into lanes a, b and c: a holds the open checklist, b
+// waits first in the queue, and c has finished.
+func lanesView() *session.SkillView {
+	v := &session.SkillView{Name: "lanes", Nodes: []skills.NodeResult{
+		{Name: "plan", State: skills.Done},
+		{Name: "each", State: skills.Running},
+		{Name: "each.code", State: skills.Pending},
+		{Name: "each.land", State: skills.Pending},
+		{Name: "each[a].code", State: skills.Done, Lane: "a"},
+		{Name: "each[a].land", State: skills.Running, Lane: "a", Model: true},
+		{Name: "each[b].code", State: skills.Done, Lane: "b"},
+		{Name: "each[b].land", State: skills.Pending, Lane: "b", Queued: 1},
+		{Name: "each[c].code", State: skills.Done, Lane: "c"},
+		{Name: "each[c].land", State: skills.Done, Lane: "c"},
+		{Name: "ship", State: skills.Pending},
+	}}
+	v.Edges = []skills.Edge{{From: "plan", To: "each"}, {From: "each", To: "each.code"}, {From: "each.code", To: "each.land"}}
+	for _, id := range []string{"a", "b", "c"} {
+		lp := "each[" + id + "]"
+		v.Edges = append(v.Edges, skills.Edge{From: "each", To: lp + ".code"}, skills.Edge{From: lp + ".code", To: lp + ".land"},
+			skills.Edge{From: lp + ".land", To: "ship"})
+	}
+	return v
+}
+
+// folded is v with its lane nodes gone, as a reopen leaves it.
+func folded(v *session.SkillView) *session.SkillView {
+	f := *v
+	f.Nodes = nil
+	for _, n := range v.Nodes {
+		if n.Lane == "" {
+			f.Nodes = append(f.Nodes, n)
+		}
+	}
+	return &f
+}
+
+func TestAnUnrolledForeachDrawsItsLanesWithTheirMarksInPlaceOfItsOwnStages(t *testing.T) {
+	d, nodes := skillDiagram(lanesView())
+	if len(nodes) != len(d.Nodes) {
+		t.Fatalf("%d nodes for %d boxes", len(nodes), len(d.Nodes))
+	}
+	lines := map[string]string{}
+	for i, n := range nodes {
+		if d.Nodes[i].Lines[0] != n.Name {
+			t.Errorf("box %d is %q but its node is %s, so it would be painted in the wrong state", i, d.Nodes[i].Lines[0], n.Name)
+		}
+		lines[n.Name] = strings.Join(d.Nodes[i].Lines, "\n")
+	}
+	if _, ok := lines["each.code"]; ok {
+		t.Error("the foreach's own code stage is drawn beside its lanes")
+	}
+	for name, want := range map[string]string{"each": "each 1/3", "each[a].land": "◆ open", "each[b].land": "⧗ queued #1"} {
+		if !strings.Contains(lines[name], want) {
+			t.Errorf("box %s is %q, want %q in it", name, lines[name], want)
+		}
+	}
+	if len(d.Edges) != 10 {
+		t.Errorf("%d edges, want plan → each and each lane's fork, step and join: %+v", len(d.Edges), d.Edges)
+	}
+
+	d, nodes = skillDiagram(folded(lanesView()))
+	if len(nodes) != 5 || len(d.Edges) != 3 || nodeNames(nodes)[2] != "each.code" {
+		t.Errorf("the folded flow draws %v with %d edges, want the foreach's own stages back with their edges", nodeNames(nodes), len(d.Edges))
+	}
+}
+
+func nodeNames(nodes []skills.NodeResult) []string {
+	var out []string
+	for _, n := range nodes {
+		out = append(out, n.Name)
+	}
+	return out
+}
+
+func TestTheSkillCountsHoldWhetherTheLanesAreThereOrNot(t *testing.T) {
+	for _, v := range []*session.SkillView{lanesView(), folded(lanesView())} {
+		m, _ := harness(t, 140, 30)
+		m.sidebarOpen = true
+		m.snap.Skill = v
+		m.layout()
+		if title, _ := skillProgress(v); !strings.HasSuffix(title, "1 of 5 done") {
+			t.Errorf("with %d nodes the title is %q, want 1 of 5 done", len(v.Nodes), title)
+		}
+		if box := plainBox(m); !strings.Contains(box, "1/5") {
+			t.Errorf("with %d nodes the skill row lacks 1/5:\n%s", len(v.Nodes), box)
+		}
+	}
+	v := lanesView()
+	v.Nodes[1].State = skills.Done
+	if title, _ := skillProgress(v); !strings.HasSuffix(title, "4 of 5 done") {
+		t.Errorf("with the foreach done the title is %q, want its own stages counted done with it", title)
+	}
+}
+
+func TestTheStepsInOrderPutEachLaneOnARowOfItsOwn(t *testing.T) {
+	v := lanesView()
+	_, styles := skillProgress(v)
+	var got []string
+	for _, row := range chainRows(v, styles, 200) {
+		got = append(got, ansi.Strip(row))
+	}
+	a := " " + skillGlyph + " "
+	want := []string{"plan" + a + "each", "each[a].code" + a + "each[a].land", "each[b].code" + a + "each[b].land",
+		"each[c].code" + a + "each[c].land", "ship"}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("rows:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}

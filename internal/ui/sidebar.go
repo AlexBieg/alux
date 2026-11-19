@@ -507,7 +507,8 @@ func (m *Model) openRows(it sideItems, width, room int) ([]string, []sideTarget)
 	}
 	if v := it.skill; v != nil {
 		glyph := lipgloss.NewStyle().Foreground(skillColor(v)).Render(skillGlyph)
-		count := dimStyle.Render(strconv.Itoa(skillDone(v)) + "/" + strconv.Itoa(len(v.Nodes)))
+		done, total := skillCount(v)
+		count := dimStyle.Render(strconv.Itoa(done) + "/" + strconv.Itoa(total))
 		skill = append(skill, sideRow{lines: []string{glyphRow(glyph, v.Name, count, width)}, target: sideTarget{skill: true}})
 	}
 	add("NEEDS YOU", true, need)

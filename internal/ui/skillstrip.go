@@ -31,13 +31,61 @@ func nodeStyle(n skills.NodeResult) lipgloss.Style {
 	return st
 }
 
-func skillDone(v *session.SkillView) int {
-	done := 0
+func finished(s skills.State) bool {
+	return s == skills.Done || s == skills.OutOfOrder || s == skills.Waived
+}
+
+// unrolled is the path of each parallel foreach whose lanes are in nodes.
+func unrolled(nodes []skills.NodeResult) map[string]bool {
+	out := map[string]bool{}
+	for _, n := range nodes {
+		if n.Lane != "" {
+			p, _, _ := strings.Cut(n.Name, "["+n.Lane+"].")
+			out[p] = true
+		}
+	}
+	return out
+}
+
+// laneTemplate is the unrolled foreach whose own copy of a stage n is, which its lanes stand in for.
+func laneTemplate(n skills.NodeResult, foreach map[string]bool) (string, bool) {
+	if n.Lane != "" {
+		return "", false
+	}
+	for p := range foreach {
+		if strings.HasPrefix(n.Name, p+".") {
+			return p, true
+		}
+	}
+	return "", false
+}
+
+// skillCount is the skill's stages done out of its stages, lane nodes left out so the totals hold as lanes come and go.
+func skillCount(v *session.SkillView) (int, int) {
+	foreach := unrolled(v.Nodes)
+	state := map[string]skills.State{}
 	for _, n := range v.Nodes {
-		if n.State == skills.Done || n.State == skills.OutOfOrder || n.State == skills.Waived {
+		state[n.Name] = n.State
+	}
+	done, total := 0, 0
+	for _, n := range v.Nodes {
+		if n.Lane != "" {
+			continue
+		}
+		total++
+		s := n.State
+		if p, ok := laneTemplate(n, foreach); ok {
+			s = state[p]
+		}
+		if finished(s) {
 			done++
 		}
 	}
+	return done, total
+}
+
+func skillDone(v *session.SkillView) int {
+	done, _ := skillCount(v)
 	return done
 }
 
@@ -47,23 +95,45 @@ func skillProgress(v *session.SkillView) (string, []lipgloss.Style) {
 	for i, n := range v.Nodes {
 		styles[i] = nodeStyle(n)
 	}
-	title := fmt.Sprintf("skill %s · %d of %d done", v.Name, skillDone(v), len(v.Nodes))
+	done, total := skillCount(v)
+	title := fmt.Sprintf("skill %s · %d of %d done", v.Name, done, total)
 	if v.Complete {
 		title += " · complete"
 	}
 	return title, styles
 }
 
-// chainRows is the nodes in order joined by arrows, each name whole on a row in its state's colour.
+// chainRows is the nodes in order joined by arrows, each name whole on a row in its state's colour, and each lane
+// of an unrolled foreach on rows of its own in place of the foreach's own stages.
 func chainRows(v *session.SkillView, styles []lipgloss.Style, width int) []string {
+	foreach := unrolled(v.Nodes)
+	var lines []string
+	var run []int
+	lane := ""
+	for i, n := range v.Nodes {
+		if _, ok := laneTemplate(n, foreach); ok {
+			continue
+		}
+		if n.Lane != lane && len(run) > 0 {
+			lines = append(lines, chain(v.Nodes, run, styles, width)...)
+			run = nil
+		}
+		run, lane = append(run, i), n.Lane
+	}
+	return append(lines, chain(v.Nodes, run, styles, width)...)
+}
+
+// chain is the nodes at idx joined by arrows, wrapped to width.
+func chain(nodes []skills.NodeResult, idx []int, styles []lipgloss.Style, width int) []string {
 	width = max(1, width)
 	arrow := lipgloss.NewStyle().Foreground(mutedColor).Render(" " + skillGlyph)
 	var lines []string
 	var row strings.Builder
 	rowW := 0
-	for i, n := range v.Nodes {
+	for k, i := range idx {
+		n := nodes[i]
 		w := ansi.StringWidth(n.Name)
-		if i < len(v.Nodes)-1 {
+		if k < len(idx)-1 {
 			w += 2
 		}
 		if rowW > 0 && rowW+1+w > width {
@@ -84,7 +154,7 @@ func chainRows(v *session.SkillView, styles []lipgloss.Style, width int) []strin
 			row.WriteString(styles[i].Render(part))
 			rowW += ansi.StringWidth(part)
 		}
-		if i < len(v.Nodes)-1 {
+		if k < len(idx)-1 {
 			row.WriteString(arrow)
 			rowW += 2
 		}

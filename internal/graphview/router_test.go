@@ -109,6 +109,38 @@ func TestAMergedLRDrawingIsTheLastResort(t *testing.T) {
 	}
 }
 
+func TestFitPictureFallsBackToTheNarrowerLayoutWhenNeitherFits(t *testing.T) {
+	var edges []e
+	for _, lane := range []string{"alpha", "bravo", "charlie", "delta"} {
+		edges = append(edges, e{"hub", lane + "-code", "", false}, e{lane + "-code", lane + "-land", "", false},
+			e{lane + "-land", lane + "-rounds", "", false}, e{lane + "-rounds", "join", "", false})
+	}
+	d := build(LR, edges...)
+	widths := map[Flow]int{}
+	for _, flow := range []Flow{LR, TD} {
+		d.Flow = flow
+		p, err := layout(context.Background(), d, false)
+		if err != nil || !p.Clean() {
+			t.Fatalf("the four lanes do not lay out cleanly %v: %v\n%s", flow, err, Draw(p))
+		}
+		widths[flow] = p.W
+	}
+	d.Flow = LR
+	if widths[TD] >= widths[LR] {
+		t.Fatalf("TD is %d wide and LR %d, so the fixture cannot tell the narrower from the diagram's own direction", widths[TD], widths[LR])
+	}
+	pic, ok := FitPicture(context.Background(), d, widths[TD]-1)
+	if ok {
+		t.Fatal("reported a fit narrower than either layout")
+	}
+	if len(pic.Cells) == 0 {
+		t.Fatal("drew nothing when neither direction fit")
+	}
+	if len(pic.Cells[0]) != widths[TD] {
+		t.Errorf("fell back to a drawing %d wide, want TD's %d:\n%s", len(pic.Cells[0]), widths[TD], pic)
+	}
+}
+
 func TestFitPictureTurnsAWideFanOutOnItsSide(t *testing.T) {
 	d := build(TD, e{"root", "alpha", "", false}, e{"root", "bravo", "", false}, e{"root", "charlie", "", false},
 		e{"root", "delta", "", false}, e{"root", "echo", "", false})

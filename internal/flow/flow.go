@@ -785,8 +785,67 @@ func (f *Flow) Result() skills.Result {
 		waived[laneStage{w.lane, w.path[len(w.path)-1]}]++
 	}
 	f.nodes(&res, f.root, "", f.skill.Stages, waived)
-	res.Edges = f.skill.StageEdges()
+	res.Edges = f.laneEdges(f.skill.StageEdges())
 	return res
+}
+
+// laneEdges is static with each lane of a parallel foreach drawn as its own row: forking from the foreach, its stages'
+// edges renamed into the lane, joining at the stages after the foreach, and an "after" edge from each lane it waits on.
+func (f *Flow) laneEdges(static []skills.Edge) []skills.Edge {
+	if len(f.lanes) == 0 {
+		return static
+	}
+	owner := f.lanes[0].stack[0].owner
+	var p string
+	f.skill.Walk(func(path string, st *skills.Stage) {
+		if st == owner {
+			p = path
+		}
+	})
+	inside := func(name string) bool { return strings.HasPrefix(name, p+".") }
+	var out, joins []skills.Edge
+	for _, e := range static {
+		switch {
+		case e.From == p && !inside(e.To) && e.To != p && !e.Dashed:
+			joins = append(joins, e)
+		case !inside(e.From) && !inside(e.To):
+			out = append(out, e)
+		}
+	}
+	first, last := "."+owner.Stages[0].Name, "."+owner.Stages[len(owner.Stages)-1].Name
+	running := map[string]bool{}
+	for _, l := range f.lanes {
+		running[l.id] = true
+	}
+	for _, l := range f.lanes {
+		lp := p + "[" + l.id + "]"
+		into := func(name string) string {
+			if inside(name) {
+				return lp + strings.TrimPrefix(name, p)
+			}
+			return name
+		}
+		for _, e := range static {
+			switch {
+			case e.From == p && inside(e.To), inside(e.From) && e.To != p:
+				out = append(out, skills.Edge{From: into(e.From), To: into(e.To), Label: e.Label, Dashed: e.Dashed})
+			case inside(e.From) && e.To == p:
+				for _, j := range joins {
+					label := ""
+					if e.Dashed {
+						label = e.Label
+					}
+					out = append(out, skills.Edge{From: into(e.From), To: j.To, Label: label, Dashed: e.Dashed})
+				}
+			}
+		}
+		for _, dep := range after(owner, l.stack[0].items[0]) {
+			if running[dep] {
+				out = append(out, skills.Edge{From: p + "[" + dep + "]" + last, To: lp + first, Label: "after"})
+			}
+		}
+	}
+	return out
 }
 
 // nodes appends the nodes of list and every list inside it as lane l runs them.
@@ -834,6 +893,10 @@ func (f *Flow) nodes(res *skills.Result, l *lane, prefix string, list []skills.S
 			}
 			if k := l.fails[st]; k > 0 {
 				n.Missing = append(n.Missing, fmt.Sprintf("failed %d time(s)", k))
+			}
+			if l != f.root && st == l.current() {
+				n.Model = l == f.holder
+				n.Queued = slices.Index(f.queue, l) + 1
 			}
 			if st == f.failedAt && f.failLane == l.id {
 				n.Missing = append(n.Missing, f.failed)

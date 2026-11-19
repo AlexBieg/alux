@@ -1315,6 +1315,16 @@ func TestLongTextWrapsOnEverySurface(t *testing.T) {
 			m.snap.Skill = &session.SkillView{Name: words(8, "ENDPOPSKILL"), Nodes: []skills.NodeResult{{Name: "ONLYNODE", State: skills.Pending}}}
 			runAll(m, tea.Batch(m.focusSidebar(), m.loadPeek()))
 		}, []string{"ENDPOPSKILL · 0 of 1 done", "ONLYNODE"}},
+		{"skill lanes in order", func(m *Model, _ *session.Session) {
+			v := &session.SkillView{Name: "s", Nodes: []skills.NodeResult{{Name: "each", State: skills.Running}}}
+			for i := range 5 {
+				id := words(3, fmt.Sprintf("ENDLANE%d", i))
+				v.Nodes = append(v.Nodes, skills.NodeResult{Name: "each[" + id + "].code", State: skills.Done, Lane: id},
+					skills.NodeResult{Name: "each[" + id + "].land", State: skills.Pending, Lane: id})
+			}
+			m.snap.Skill = v
+			runAll(m, tea.Batch(m.focusSidebar(), m.loadPeek()))
+		}, []string{"ENDLANE0].code ▸", "ENDLANE4].land"}},
 		{"expanded run head", func(m *Model, s *session.Session) {
 			s.Roster = subagent.NewRoster(nil)
 			id := s.Roster.AddForTest(subagent.Run{Agent: "research", Name: "STARTNAME " + words(8, "ENDNAME"),
@@ -1530,7 +1540,7 @@ func TestLongTextWrapsOnEverySurface(t *testing.T) {
 		}, []string{"Authenticate", "ENDNODE"}},
 	}
 	// The running box's cases run with it open, at widths that allow it.
-	inBox := map[string]bool{"notice": true, "agent row": true, "focused agent row": true, "running box": true, "skill section": true, "session row topic": true, "my PR row": true, "PR detail box": true, "session popup": true, "agent popup": true, "command popup": true, "land popup": true, "skill popup": true}
+	inBox := map[string]bool{"notice": true, "agent row": true, "focused agent row": true, "running box": true, "skill section": true, "session row topic": true, "my PR row": true, "PR detail box": true, "session popup": true, "agent popup": true, "command popup": true, "land popup": true, "skill popup": true, "skill lanes in order": true}
 	for _, c := range cases {
 		widths := []int{40, 80}
 		if inBox[c.name] {

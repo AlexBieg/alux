@@ -97,6 +97,9 @@ type NodeResult struct {
 	Item, Items, Round, Rounds int
 	// Lane is the item id of the parallel foreach lane a flow stage node belongs to, named <foreach>[<id>].<stage>.
 	Lane string
+	// Model is set on the lane stage holding the open checklist, Queued on one waiting for it: its place in the queue from 1.
+	Model  bool
+	Queued int
 }
 
 type Result struct {

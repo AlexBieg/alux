@@ -365,3 +365,53 @@ func TestALaneAfterAWaivedLaneIsBlocked(t *testing.T) {
 		t.Errorf("waivers %+v, want b's named each[b]", ws)
 	}
 }
+
+func TestLaneNodesForkFromTheForeachAndJoinAtTheNextStage(t *testing.T) {
+	r := startLanes(t, item("a"), item("b", "a"))
+	r.want("spawn a/code")
+	edges := r.f.Result().Edges
+	for _, want := range []skills.Edge{
+		{From: "plan", To: "each"},
+		{From: "each", To: "each[a].code"},
+		{From: "each[a].code", To: "plan", Label: "on fail, at most 2", Dashed: true},
+		{From: "each[a].rounds.fix", To: "each[a].rounds", Label: "next round"},
+		{From: "each[a].rounds", To: "ship"},
+		{From: "each[b].rounds", To: "ship"},
+		{From: "each[a].rounds", To: "each[b].code", Label: "after"},
+	} {
+		if !slices.Contains(edges, want) {
+			t.Errorf("no edge %+v in %+v", want, edges)
+		}
+	}
+	for _, e := range edges {
+		if e.From == "each" && e.To == "ship" || strings.HasPrefix(e.From, "each.") || strings.HasPrefix(e.To, "each.") {
+			t.Errorf("edge %+v bypasses the lanes or names the foreach's own stages", e)
+		}
+	}
+}
+
+func TestAReopenFoldsTheLanesBackToTheStaticEdges(t *testing.T) {
+	r := reopened(t)
+	if got, want := r.f.Result().Edges, r.f.skill.StageEdges(); !reflect.DeepEqual(got, want) {
+		t.Errorf("edges after the reopen:\n%+v\nwant the static ones:\n%+v", got, want)
+	}
+}
+
+func TestTheHolderAndQueuedLanesAreMarked(t *testing.T) {
+	r := startLanes(t, item("a"), item("b"))
+	r.want("spawn a/code", "spawn b/code")
+	r.started("a", "b")
+	r.ran("a", true)
+	r.want("open a/land", "waiting b/code")
+	r.ran("b", true)
+	r.want("open again a/land")
+	if n := r.node("each[a].land"); !n.Model || n.Queued != 0 {
+		t.Errorf("a's land holds the checklist but is %+v", n)
+	}
+	if n := r.node("each[b].land"); n.Model || n.Queued != 1 {
+		t.Errorf("b's land waits first in the queue but is %+v", n)
+	}
+	if n := r.node("each[a].code"); n.Model || n.Queued != 0 {
+		t.Errorf("a's finished code is marked: %+v", n)
+	}
+}

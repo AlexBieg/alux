@@ -19,9 +19,7 @@ const (
 	// The expanded running box covers this share of the screen's width and of the rows between the top bar and the input.
 	panelShareNum = 9
 	panelShareDen = 10
-	// skillUnbounded is the width a skill diagram is laid out to when it cannot fit the panel; the panel then cuts it.
-	skillUnbounded = 1 << 12
-	skillHint      = "esc closes the skill"
+	skillHint     = "esc closes the skill"
 )
 
 // skillPane is the open skill's diagram; view is the last run seen, so a finished run stays on screen.
@@ -234,21 +232,17 @@ func (m *Model) drawSkill(p *skillPane, width int, peek bool) tea.Cmd {
 	if p.view == nil || p.want != "" {
 		return nil
 	}
-	d := skillDiagram(p.view)
+	d, nodes := skillDiagram(p.view)
 	sig := fmt.Sprint(width, d)
 	if sig == p.sig {
 		return nil
 	}
 	p.want = sig
-	nodes := append([]skills.NodeResult{}, p.view.Nodes...)
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		pic, ok := graphview.FitPicture(ctx, d, width)
-		if !ok {
-			pic, ok = graphview.FitPicture(ctx, d, skillUnbounded)
-		}
-		return skillDrawnMsg{peek: peek, sig: sig, pic: pic, nodes: nodes, ok: ok}
+		return skillDrawnMsg{peek: peek, sig: sig, pic: pic, nodes: nodes, ok: ok || len(pic.Cells) > 0}
 	}
 }
 
@@ -269,12 +263,32 @@ func (m *Model) onSkillDrawn(msg skillDrawnMsg) tea.Cmd {
 	return m.loadSkill()
 }
 
-// skillDiagram is the run's nodes, each boxed with its name, any dispatched skill and its state, joined by order edges.
-func skillDiagram(v *session.SkillView) graphview.Diagram {
+// skillDiagram is the run's nodes, each boxed with its name, any dispatched skill and its state, joined by order edges,
+// and the nodes it drew in diagram order: an unrolled foreach's own stages give way to its lanes.
+func skillDiagram(v *session.SkillView) (graphview.Diagram, []skills.NodeResult) {
 	d := graphview.Diagram{Flow: graphview.LR}
+	foreach := unrolled(v.Nodes)
+	// unfinished is, for each unrolled foreach, whether each lane still has a top-level stage to finish.
+	unfinished := map[string]map[string]bool{}
+	for _, n := range v.Nodes {
+		if n.Lane == "" {
+			continue
+		}
+		p, rest, _ := strings.Cut(n.Name, "["+n.Lane+"].")
+		if unfinished[p] == nil {
+			unfinished[p] = map[string]bool{}
+		}
+		top := !strings.Contains(rest, ".")
+		unfinished[p][n.Lane] = unfinished[p][n.Lane] || top && !finished(n.State) && n.State != skills.Skipped
+	}
 	index := map[string]int{}
-	for i, n := range v.Nodes {
-		index[n.Name] = i
+	var kept []skills.NodeResult
+	for _, n := range v.Nodes {
+		if _, ok := laneTemplate(n, foreach); ok {
+			continue
+		}
+		index[n.Name] = len(kept)
+		kept = append(kept, n)
 		state := string(n.State)
 		if n.Optional {
 			state += " · optional"
@@ -283,8 +297,28 @@ func skillDiagram(v *session.SkillView) graphview.Diagram {
 			state += fmt.Sprintf(" · %d waived", n.Waived)
 		}
 		lines := []string{n.Name, state}
-		if note := nodeNote(n); note != "" {
+		note := nodeNote(n)
+		if ls, ok := unfinished[n.Name]; ok {
+			done := 0
+			for _, open := range ls {
+				if !open {
+					done++
+				}
+			}
+			each := fmt.Sprintf("each %d/%d", done, len(ls))
+			if note != "" {
+				each += " · " + note
+			}
+			note = each
+		}
+		if note != "" {
 			lines = append(lines, note)
+		}
+		if n.Model {
+			lines = append(lines, "◆ open")
+		}
+		if n.Queued > 0 {
+			lines = append(lines, fmt.Sprintf("⧗ queued #%d", n.Queued))
 		}
 		d.Nodes = append(d.Nodes, graphview.Node{Lines: lines})
 	}
@@ -295,7 +329,7 @@ func skillDiagram(v *session.SkillView) graphview.Diagram {
 			d.Edges = append(d.Edges, graphview.Edge{From: from, To: to, Label: e.Label, Dashed: e.Dashed})
 		}
 	}
-	return d
+	return d, kept
 }
 
 // nodeNote is a stage's progress, failures and stop in a few words, or "" when it has none.

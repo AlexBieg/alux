@@ -15,8 +15,16 @@ func (noFiles) Open(string) (fs.File, error) { return nil, fs.ErrNotExist }
 func init() { graphviz.SetFileSystem(noFiles{}) }
 
 // FitPicture draws d within width as cells, each mapped to the node it belongs to: clean dot then routed TD in each direction, a merged LR drawing as the last resort.
+// When nothing fits it reports false with the narrowest drawing that was laid out, clean before merged, or an empty Picture.
 func FitPicture(ctx context.Context, d Diagram, width int) (Picture, bool) {
 	var merged []Placed
+	var narrow, narrowMerged *Placed
+	narrower := func(best *Placed, p Placed) *Placed {
+		if best == nil || p.W < best.W {
+			return &p
+		}
+		return best
+	}
 	for _, flow := range []Flow{d.Flow, 1 - d.Flow} {
 		d.Flow = flow
 		for _, routed := range []bool{false, true} {
@@ -24,19 +32,29 @@ func FitPicture(ctx context.Context, d Diagram, width int) (Picture, bool) {
 				continue
 			}
 			p, err := layout(ctx, d, routed)
-			if err != nil || p.W > width {
+			if err != nil {
 				continue
 			}
-			if p.Clean() {
+			clean, mergeable := p.Clean(), flow == LR && p.clearOfBoxes()
+			switch {
+			case p.W <= width && clean:
 				return Draw(p), true
-			}
-			if flow == LR && p.clearOfBoxes() {
+			case p.W <= width && mergeable:
 				merged = append(merged, p)
+			case clean:
+				narrow = narrower(narrow, p)
+			case mergeable:
+				narrowMerged = narrower(narrowMerged, p)
 			}
 		}
 	}
-	if len(merged) > 0 {
+	switch {
+	case len(merged) > 0:
 		return Draw(merged[0]), true
+	case narrow != nil:
+		return Draw(*narrow), false
+	case narrowMerged != nil:
+		return Draw(*narrowMerged), false
 	}
 	return Picture{}, false
 }
