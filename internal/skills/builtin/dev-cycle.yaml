@@ -1,6 +1,6 @@
 schema: 2
 skill: dev-cycle
-version: 12
+version: 13
 when: the user hands over a ticket or goal to take from research through a plan, coders and reviews to watched draft PRs
 not_for: a one-file fix you could just make, reviewing someone else's PR, or shipping hand-written code (use pr-ship)
 starts: [user]
@@ -44,16 +44,20 @@ stages:
               verify: { type: string, format: command }
               bookmark: string
               base: string
+              after: { type: array, items: { type: string } }
               repo: string
   - base: { checklist: dev-base, inputs: { base: "${plan.base}" } }
   - each:
-      foreach: { in: plan.changes, as: change }
+      foreach: { in: plan.changes, as: change, parallel: true, after: after }
       stages:
         - code:
-            spawn: { agent: coder, run: coder-task, inputs: { task: "${change.task}", verify: "${change.verify}" } }
+            spawn: { agent: coder, run: coder-task, base: "${change.base}", inputs: { task: "${change.task}", verify: "${change.verify}" } }
             on_fail: plan
             max: 2
-        - land: { checklist: dev-land, inputs: { id: "${change.id}", name: "${change.name}", bookmark: "${change.bookmark}" } }
+        - land:
+            checklist: dev-land
+            commit: true
+            inputs: { id: "${change.id}", name: "${change.name}", bookmark: "${change.bookmark}", base: "${change.base}" }
         - rounds:
             repeat: { max: "${max_rounds}", until: { field: verdict.kind, equals: clean } }
             stages:

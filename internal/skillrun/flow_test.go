@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/alexbieg/alux/internal/agent"
+	"github.com/alexbieg/alux/internal/flow"
 	"github.com/alexbieg/alux/internal/guardian"
 	"github.com/alexbieg/alux/internal/mockapi"
 	"github.com/alexbieg/alux/internal/shell"
@@ -662,6 +663,25 @@ func TestPortedFlowsLoadEveryChecklistTheyName(t *testing.T) {
 				t.Errorf("%s checked spawns of %v, want %v", flowName, got, spawns[flowName])
 			}
 		})
+	}
+}
+
+func TestDevCyclesPlanIsRefusedWhenAChangeIsAfterAnIdNoChangeHas(t *testing.T) {
+	s, err := skills.Parse("dev-cycle", mustBuiltin(t, "dev-cycle"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := flow.New(s, map[string]any{"goal": "x"}, nil, nil)
+	for _, stage := range []string{"intake", "spec"} {
+		f.Next()
+		if err := f.Finish(nil, nil); err != nil {
+			t.Fatalf("finishing %s: %v", stage, err)
+		}
+	}
+	f.Next()
+	plan := `{"base":"main","changes":[{"id":"a","name":"Add a","task":"t","verify":"go test ./...","bookmark":"acme-a","base":"main","after":["z"],"repo":"/src/acme"}]}`
+	if err := f.Finish(json.RawMessage(plan), nil); err == nil || !strings.Contains(err.Error(), "a is after z") {
+		t.Fatalf("finishing plan with a after an unknown z gave %v, want a refusal naming a and z", err)
 	}
 }
 

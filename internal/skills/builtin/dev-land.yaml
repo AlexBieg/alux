@@ -1,6 +1,6 @@
 schema: 2
 skill: dev-land
-version: 2
+version: 3
 when: the land stage of the dev-cycle flow, once per change
 not_for: starting on its own; dev-cycle runs it
 
@@ -11,6 +11,7 @@ inputs:
   id: { type: string, description: the change's plan id }
   name: { type: string, description: the change's PR title }
   bookmark: { type: string, description: the change's bookmark }
+  base: { type: string, description: the revset the change lands on }
 
 vars:
   RUN: ~/.local/state/alux/skills/dev-cycle/${now_utc}
@@ -18,11 +19,12 @@ vars:
 nodes:
   land:
     say: >
-      Land change ${id} with land_run; its coder has reported. Then in the repo run
-      jj describe -m "${name}", move ${bookmark} to @ (e.g. jj bookmark set ${bookmark} -r @) and
-      jj new, so the next coder builds on it. Append "- ${id} <change id of @->" to ${RUN}/changes.md
-      with the editor.
+      Land change ${id} with land_run; its coder has reported. Give it the coder's run, base ${base} and
+      bookmark ${bookmark}, so the change stays its own change on ${base} with ${bookmark} on it and @ is
+      not touched. Then in the repo run jj describe ${bookmark} -m "${name}". Do not run jj new or set the
+      bookmark yourself. Append "- ${id} <change id>" to ${RUN}/changes.md with the editor, the change id
+      land_run's reply names.
     evidence:
-      - call: { tool: land_run }
-      - call: { tool: bash, when: 'call.commands.exists(c, (cmd(c, "jj bookmark set") || cmd(c, "jj bookmark move") || cmd(c, "jj b set") || cmd(c, "jj b move")) && inputs.bookmark in positional(c))' }
-      - call: { tool: str_replace_based_edit_tool, when: 'call.args.command != "view" && call.args.path.endsWith("/changes.md")' }
+      - call: { tool: land_run, when: 'has(call.args.base) && has(call.args.bookmark) && call.args.base == inputs.base && call.args.bookmark == inputs.bookmark' }
+      - call: { tool: bash, when: 'call.commands.exists(c, cmd(c, "jj describe") && inputs.bookmark in revs(c))' }
+      - call: { tool: str_replace_based_edit_tool, when: 'call.args.command != "view" && call.args.path.endsWith("/changes.md") && ((has(call.args.new_str) && call.args.new_str.contains("- " + inputs.id + " ")) || (has(call.args.insert_text) && call.args.insert_text.contains("- " + inputs.id + " ")) || (has(call.args.file_text) && call.args.file_text.contains("- " + inputs.id + " ")))' }
