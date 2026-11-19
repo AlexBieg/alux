@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -651,7 +652,7 @@ func TestPortedFlowsLoadEveryChecklistTheyName(t *testing.T) {
 			h, _ := host(t, files, tools...)
 			checked := map[string]bool{}
 			h.CheckDispatch = func(_, skill string) error { checked[skill] = true; return nil }
-			h.Dispatch = func(context.Context, agent.Call, string, string, map[string]any, string, string, agent.Callbacks) (int, error) {
+			h.Dispatch = func(context.Context, agent.Call, string, string, map[string]any, string, string, string, agent.Callbacks) (int, error) {
 				return 1, nil
 			}
 			if _, err := h.StartInputs(flowName, input); err != nil {
@@ -725,6 +726,7 @@ type spawnRig struct {
 	calls   []agent.Call
 	inputs  []map[string]any
 	changes []string
+	bases   []string
 	stopped []int
 }
 
@@ -740,8 +742,8 @@ func spawnFlowOf(t *testing.T, body string) *spawnRig {
 	home := t.TempDir()
 	rig.h.Home = func() string { return home }
 	rig.h.CheckDispatch = func(string, string) error { return nil }
-	rig.h.Dispatch = func(_ context.Context, call agent.Call, _, _ string, inputs map[string]any, change, _ string, _ agent.Callbacks) (int, error) {
-		rig.calls, rig.inputs, rig.changes = append(rig.calls, call), append(rig.inputs, inputs), append(rig.changes, change)
+	rig.h.Dispatch = func(_ context.Context, call agent.Call, _, _ string, inputs map[string]any, change, base, _ string, _ agent.Callbacks) (int, error) {
+		rig.calls, rig.inputs, rig.changes, rig.bases = append(rig.calls, call), append(rig.inputs, inputs), append(rig.changes, change), append(rig.bases, base)
 		return 40 + len(rig.calls), nil
 	}
 	rig.h.Stop = func(id int) error { rig.stopped = append(rig.stopped, id); return nil }
@@ -956,8 +958,8 @@ func TestAParallelItemThatLandsIncompleteStopsTheFlowAndARetryRerunsOnlyIt(t *te
 	rig.finish(t, `{"changes":[{"id":"a"},{"id":"b"}]}`)
 	rig.h.Land(rig.calls[0], false, &skills.SkillCheck{Name: "coder-task", Finished: true})
 	rig.h.Land(rig.calls[1], false, &skills.SkillCheck{Name: "coder-task", Finished: false})
-	if text := rig.h.lead(t.Context(), agent.Callbacks{}); !strings.Contains(text, "did not land complete for b") {
-		t.Fatalf("lead after b landed incomplete = %q, want the flow stopped naming b", text)
+	if text := rig.h.lead(t.Context(), agent.Callbacks{}); !strings.Contains(text, "The flow stopped at stage **each[b].code**") {
+		t.Fatalf("lead after b landed incomplete = %q, want the flow stopped at each[b].code", text)
 	}
 	if text, refused := rig.finish(t, `{}`); refused || len(rig.calls) != 3 || rig.inputs[2]["task"] != "do b" {
 		t.Fatalf("retry = %q (refused %v), dispatched %v; want only b started again", text, refused, rig.inputs)
@@ -968,10 +970,194 @@ func TestAParallelItemThatLandsIncompleteStopsTheFlowAndARetryRerunsOnlyIt(t *te
 	}
 }
 
-func TestAParallelForeachOfAnythingButOneSpawnDoesNotLoad(t *testing.T) {
-	body := strings.Replace(spawningEach, `- code: { spawn:`, `- code: { when: { input: x, equals: 1 }, spawn:`, 1)
-	if _, err := skills.Parse("spawning", []byte(body)); err == nil || !strings.Contains(err.Error(), "foreach.parallel") {
-		t.Fatalf("a parallel foreach whose spawn has a when loaded (%v), want refused at foreach.parallel", err)
+const laneFlow = `schema: 2
+skill: spawning
+version: 1
+when: testing lanes
+requires:
+  tools: [bash, str_replace_based_edit_tool]
+stages:
+  - plan:
+      checklist: plan-list
+      out: { changes: { type: array, items: { type: object, properties: { id: string, after: { type: array, items: { type: string } } } } } }
+  - each:
+      foreach: { in: plan.changes, as: change, parallel: true, after: after }
+      stages:
+        - code: { spawn: { agent: coder, run: coder-task, inputs: { task: "do ${change.id}" } }, on_fail: plan, max: 3 }
+        - land: { checklist: plan-list, commit: true }
+        - review: { run: { tool: bash, input: { command: "echo review ${change.id}" } } }
+  - ship: { run: { tool: bash, input: { command: "echo ship" } } }
+`
+
+// lanesOf is a rig on laneFlow with plan finished; each item is an id, then the ids it is after.
+func lanesOf(t *testing.T, items ...[]string) (*spawnRig, string) {
+	t.Helper()
+	var changes []map[string]any
+	for _, it := range items {
+		changes = append(changes, map[string]any{"id": it[0], "after": append([]string{}, it[1:]...)})
+	}
+	out, _ := json.Marshal(map[string]any{"changes": changes})
+	rig := spawnFlowOf(t, laneFlow)
+	text, refused := rig.finish(t, string(out))
+	if refused {
+		t.Fatalf("finishing plan was refused: %s", text)
+	}
+	return rig, text
+}
+
+func (r *spawnRig) land(i int, finished bool) {
+	r.h.Land(r.calls[i], false, &skills.SkillCheck{Name: "coder-task", Finished: finished})
+}
+
+func TestAParallelForeachOfAnyStagesLoads(t *testing.T) {
+	body := strings.Replace(spawningEach, `- code: { spawn:`, `- code: { when: { field: change.id, equals: a }, spawn:`, 1)
+	for _, flow := range []string{laneFlow, body} {
+		if _, err := skills.Parse("spawning", []byte(flow)); err != nil {
+			t.Errorf("a parallel foreach of more than one plain spawn did not load: %v\n%s", err, flow)
+		}
+	}
+}
+
+func TestTwoLanesStartTheirSpawnsInOneAdvance(t *testing.T) {
+	rig, text := lanesOf(t, []string{"a"}, []string{"b"})
+	if len(rig.calls) != 2 || rig.inputs[0]["task"] != "do a" || rig.inputs[1]["task"] != "do b" ||
+		!strings.Contains(text, "Stage **each[a].code** waits") || !strings.Contains(text, "Stage **each[b].code** waits") {
+		t.Fatalf("finishing plan = %q, dispatched %v; want both lanes' code started", text, rig.inputs)
+	}
+}
+
+func TestALandingWhileALaneHoldsTheChecklistKeepsItsEvidenceAndIsReportedAtTheNextFinish(t *testing.T) {
+	rig, _ := lanesOf(t, []string{"a"}, []string{"b"})
+	rig.land(0, true)
+	if text := rig.h.lead(t.Context(), agent.Callbacks{}); !strings.Contains(text, "Stage **each[a].land**") {
+		t.Fatalf("lead after a landed = %q, want a's land open", text)
+	}
+	rig.edit(t)
+	rig.land(1, true)
+	if rig.h.Leading() {
+		t.Fatal("b's landing asked for a turn while a's checklist was open")
+	}
+	if text := rig.h.lead(t.Context(), agent.Callbacks{}); text != "" {
+		t.Fatalf("a turn start with a's checklist open moved the flow: %q", text)
+	}
+	text, refused := rig.finish(t, "null")
+	note, brief := strings.Index(text, "[alux: stage each[b].code (coder running coder-task) landed complete]"), strings.Index(text, "Stage **each[b].land**")
+	if refused || note < 0 || brief < note {
+		t.Fatalf("finishing a's land = %q (refused %v); want a's evidence kept, then b's landing note before b's land brief", text, refused)
+	}
+}
+
+func TestTwoLandingsBeforeOneFinishAreBothInItsReply(t *testing.T) {
+	rig, _ := lanesOf(t, []string{"a"}, []string{"b"}, []string{"c"})
+	rig.land(0, true)
+	rig.h.lead(t.Context(), agent.Callbacks{})
+	rig.edit(t)
+	rig.land(1, true)
+	rig.land(2, true)
+	text, _ := rig.finish(t, "null")
+	for _, id := range []string{"b", "c"} {
+		if !strings.Contains(text, "[alux: stage each["+id+"].code (coder running coder-task) landed complete]") {
+			t.Errorf("finish_stage = %q, want %s's landing note in it", text, id)
+		}
+	}
+}
+
+func TestALandingForALaneAReopenDroppedIsIgnored(t *testing.T) {
+	rig, _ := lanesOf(t, []string{"a"}, []string{"b"})
+	if _, err := rig.h.open.flow.RanIn("b", 0, true); err != nil {
+		t.Fatal(err)
+	}
+	rig.land(0, false)
+	before := rig.h.open.flow.Result()
+	rig.land(1, true)
+	if after := rig.h.open.flow.Result(); !reflect.DeepEqual(before, after) {
+		t.Errorf("b's stale landing changed the result:\n%+v\nto\n%+v", before, after)
+	}
+	text := rig.h.lead(t.Context(), agent.Callbacks{})
+	if !strings.Contains(text, "[alux ignored the landing of stage each[b].code: lane b has started again since]") || !strings.Contains(text, "Stage **plan**") {
+		t.Fatalf("lead after the reopen = %q, want b's landing ignored and plan open", text)
+	}
+}
+
+func TestASpawnsBaseReachesTheDispatch(t *testing.T) {
+	rig := spawnFlowOf(t, strings.Replace(spawning, `change: "${plan.id}" }`, `base: "${plan.id}" }`, 1))
+	rig.finish(t, `{"id":"abc"}`)
+	if len(rig.bases) != 1 || rig.bases[0] != "abc" || rig.changes[0] != "" {
+		t.Fatalf("dispatched with bases %q and changes %q, want base abc and no change", rig.bases, rig.changes)
+	}
+}
+
+// fiveLanes runs lanes a to e, d after c, until a's land and then b's are open, and returns both briefs.
+func fiveLanes(t *testing.T) (*spawnRig, string, string) {
+	t.Helper()
+	rig, _ := lanesOf(t, []string{"a"}, []string{"b"}, []string{"c"}, []string{"d", "c"}, []string{"e"})
+	rig.land(0, true)
+	first := rig.h.lead(t.Context(), agent.Callbacks{})
+	rig.edit(t)
+	rig.land(1, true)
+	rig.land(2, true)
+	second, refused := rig.finish(t, "null")
+	if refused {
+		t.Fatalf("finishing a's land was refused: %s", second)
+	}
+	return rig, first, second
+}
+
+func TestTheBriefNamesTheOpenLaneAndEveryOtherLanesState(t *testing.T) {
+	_, first, second := fiveLanes(t)
+	for brief, want := range map[string]string{
+		first:  "Stage **each[a].land** of the flow **spawning** is open (item a of 5; b running, c running, d waiting on after, e running)",
+		second: "Stage **each[b].land** of the flow **spawning** is open (item b of 5; c waiting for the model, d waiting on after, e running)",
+	} {
+		if !strings.Contains(brief, want) {
+			t.Errorf("brief = %q, want it to contain %q", brief, want)
+		}
+	}
+}
+
+func TestLanesLogTheirEventsAndSkillsLanesListsThem(t *testing.T) {
+	rig, _, _ := fiveLanes(t)
+	paths, _ := filepath.Glob(filepath.Join(rig.h.home(), ".local/state/alux/skills/spawning/*/lanes.log"))
+	got, err := os.ReadFile(strings.Join(paths, ""))
+	if err != nil {
+		t.Fatalf("lanes.log at %v: %v", paths, err)
+	}
+	for _, want := range []string{
+		"\ta\teach[a].code\t" + rig.calls[0].ID + "\tstart\n",
+		"\ta\teach[a].land\t-\topen\n",
+		"\ta\teach[a].code\t" + rig.calls[0].ID + "\tland\n",
+		"\tc\teach[c].land\t-\twaiting for the model\n",
+	} {
+		if !strings.Contains(string(got), want) {
+			t.Errorf("lanes.log has no line ending %q:\n%s", want, got)
+		}
+	}
+	list, err := rig.h.Lanes("")
+	want := "a: finished\nb: open at each[b].land\nc: waiting for the model at each[c].land\nd: waiting on after at each[d].code\ne: running at each[e].code, run 44"
+	if err != nil || list != want {
+		t.Fatalf("/skills lanes = %q (%v), want %q", list, err, want)
+	}
+}
+
+func TestAbandoningARunningLaneWaivesItAndIgnoresItsLanding(t *testing.T) {
+	rig, _, _ := fiveLanes(t)
+	text, err := rig.h.Lanes("abandon e")
+	if err != nil || !slices.Equal(rig.stopped, []int{44}) || !strings.Contains(text, "waived") {
+		t.Fatalf("abandon e = %q (%v), stopped %v; want run 44 stopped and the lane waived", text, err, rig.stopped)
+	}
+	_, before, _ := rig.h.check()
+	rig.h.Land(rig.calls[3], true, nil)
+	rig.edit(t)
+	if text, _ := rig.finish(t, "null"); !strings.Contains(text, "ignored the landing of stage each[e].code") {
+		t.Fatalf("finishing b's land after the abandoned run landed = %q, want its landing reported ignored", text)
+	}
+	if _, after, _ := rig.h.check(); !slices.ContainsFunc(after.Waivers, func(w skills.Waiver) bool {
+		return strings.Contains(w.Step, "[e]") && w.Reason == "abandoned by the user"
+	}) || len(after.Waivers) != len(before.Waivers) {
+		t.Fatalf("waivers after the landing = %+v, want only the abandon's, unchanged by the landing", after.Waivers)
+	}
+	if list, _ := rig.h.Lanes(""); !strings.Contains(list, "e: finished") {
+		t.Errorf("/skills lanes after abandon = %q, want e finished", list)
 	}
 }
 

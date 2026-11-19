@@ -65,9 +65,9 @@ type Host struct {
 	Lands func(tool string) bool
 	// PollOf is the process id a poll call started, 0 for none, which PollEnded's id is matched against.
 	PollOf func(call string) int
-	// Dispatch starts a detached subagent running skill pinned for a spawn stage, editing jj change in place when it is set;
-	// Land hears call when it ends. Nil means this agent cannot run a flow with spawn stages.
-	Dispatch func(ctx context.Context, call agent.Call, agent, skill string, inputs map[string]any, change, task string, cb agent.Callbacks) (int, error)
+	// Dispatch starts a detached subagent running skill pinned for a spawn stage, editing jj change in place when it is set
+	// and otherwise starting from revset base when that is; Land hears call when it ends. Nil means no spawn stages run.
+	Dispatch func(ctx context.Context, call agent.Call, agent, skill string, inputs map[string]any, change, base, task string, cb agent.Callbacks) (int, error)
 	// Stop cancels the subagent run with that id, for a flow that ends while a spawn it started is running.
 	Stop func(run int) error
 	// CheckDispatch says why agent cannot run skill, or nil.
@@ -104,10 +104,17 @@ type run struct {
 	closing string
 	// leading is set while a flow's opening run stages wait for a turn to run in.
 	leading bool
-	// spawned maps each running spawn stage's call id to its subagent run id, for Land and for stopping it.
-	spawned map[string]int
-	// items maps a parallel foreach's spawn call id to the item it runs.
-	items map[string]spawnItem
+	// spawned maps each running spawn stage's call id to what it was dispatched for, for Land and for stopping it.
+	spawned map[string]*laneSpawn
+	// opened is the checklist openStage opened, until finish_stage finishes it; Actions hands it out again meanwhile.
+	opened *flow.Action
+	// drain is the stage an on_fail leaving a lane reopens once the lanes drain, and that lane.
+	drain struct{ stage, lane string }
+	// epochs is each lane's epoch when last seen, so that a lane started again is traced as reset.
+	epochs map[string]int
+	// traceMu serialises lanes.log, which landings append to from their own goroutines; last is each lane's last event there.
+	traceMu sync.Mutex
+	last    map[string]string
 	// landed is what alux tells the model about spawns that landed, sent with the next brief.
 	landed []string
 	// unscreened is each step call whose command an input supplied whole, which is never preapproved.

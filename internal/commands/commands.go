@@ -68,6 +68,8 @@ type Context struct {
 	EndSkill func()
 	// ShowSkill draws the named skill's graph without opening a run.
 	ShowSkill func(name string) (string, error)
+	// SkillLanes is /skills lanes with the text after lanes: it lists the open flow's lanes, or abandons one.
+	SkillLanes func(args string) (string, error)
 }
 
 type Command struct {
@@ -414,7 +416,7 @@ var table = []Command{
 	},
 	{
 		Name:        "skills",
-		Description: "list the skills in ~/.config/alux/skills; /skills run <name> [text] starts one, /skills show <name> draws its graph, /skills end reports and closes it",
+		Description: "list the skills in ~/.config/alux/skills; /skills run <name> [text] starts one, /skills show <name> draws its graph, /skills lanes lists the open flow's lanes, /skills end reports and closes it",
 		Run: func(ctx Context, args string) {
 			if ctx.Skills == nil || ctx.RunSkill == nil || ctx.EndSkill == nil {
 				ctx.Show("skills are not wired in this session")
@@ -447,8 +449,21 @@ var table = []Command{
 				}
 				ctx.Show(graph)
 				return
+			case "lanes":
+				if ctx.SkillLanes == nil {
+					ctx.Show("skill lanes are not wired in this session")
+					return
+				}
+				text, err := ctx.SkillLanes(rest)
+				if err != nil {
+					ctx.Show("skills: " + err.Error())
+					return
+				}
+				ctx.Show(text)
+				return
 			default:
-				ctx.Show("unknown argument " + verb + "; /skills lists them, /skills run <name> [text] starts one, /skills show <name> draws one, /skills end closes it")
+				ctx.Show("unknown argument " + verb + "; /skills lists them, /skills run <name> [text] starts one, /skills show <name> draws one, " +
+					"/skills lanes lists the open flow's lanes, /skills end closes it")
 				return
 			}
 			report, err := ctx.Skills()
@@ -461,7 +476,8 @@ var table = []Command{
 		Args: func(done []string) []Suggestion {
 			switch {
 			case len(done) == 0:
-				return words("run", "start a skill", "show", "draw a skill's graph without running it", "end", "report on the open skill run and close it")
+				return words("run", "start a skill", "show", "draw a skill's graph without running it", "lanes", "list the open flow's lanes, or abandon one",
+					"end", "report on the open skill run and close it")
 			case len(done) == 1 && (done[0] == "run" || done[0] == "show"):
 				return skillNames()
 			}

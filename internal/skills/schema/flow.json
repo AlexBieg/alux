@@ -114,6 +114,7 @@
             "run": { "$ref": "#/$defs/name" },
             "inputs": { "type": "object" },
             "change": { "type": "string" },
+            "base": { "type": "string", "minLength": 1 },
             "report": { "type": "string", "minLength": 1 }
           }
         },

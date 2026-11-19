@@ -495,6 +495,39 @@ func (f *Flow) WaiveIn(lane string, epoch int, reason string, out map[string]any
 	return f.waive(reason, out)
 }
 
+// AbandonIn moves past lane id as waived wherever its cursor is, and starts a new epoch so its outstanding spawn's landing is stale.
+func (f *Flow) AbandonIn(id string, epoch int, reason string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	l, err := f.laneAt(id, epoch)
+	switch {
+	case err != nil:
+		return err
+	case l == f.root:
+		return fmt.Errorf("only a lane can be abandoned")
+	case l.finished:
+		return fmt.Errorf("lane %s has already finished", id)
+	case f.holder == l:
+		return fmt.Errorf("lane %s holds the open checklist: finish or waive it first", id)
+	}
+	var waive func(list []skills.Stage)
+	waive = func(list []skills.Stage) {
+		for i := range list {
+			if s := l.state[&list[i]]; s != skills.Done && s != skills.Skipped {
+				l.state[&list[i]] = skills.Waived
+			}
+			waive(list[i].Stages)
+		}
+	}
+	waive(l.stack[0].stages)
+	l.epoch++
+	f.epochs[l.id] = l.epoch
+	f.queue = slices.DeleteFunc(f.queue, func(q *lane) bool { return q == l })
+	f.stops = slices.DeleteFunc(f.stops, func(s stop) bool { return s.lane == l })
+	f.waiveLane(l, reason)
+	return nil
+}
+
 // halted checks that lane at epoch is the one the flow stopped or blocked at.
 func (f *Flow) halted(lane string, epoch int) error {
 	l, err := f.laneAt(lane, epoch)

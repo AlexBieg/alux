@@ -32,8 +32,6 @@ const (
 	// Spawn is a stage whose subagent alux starts; Waiting is one whose subagent has not landed yet.
 	Spawn
 	Waiting
-	// SpawnEach is a parallel foreach whose Items each need their spawn started; Stage is the foreach.
-	SpawnEach
 	// Paused is a repeat that ran max rounds without its until holding; Extend or Fail decides.
 	Paused
 	Done
@@ -49,7 +47,6 @@ type Action struct {
 	Stage *skills.Stage
 	// Reason is why the flow failed, for Failed, why the stage stopped, for Stopped, and how many rounds ran, for Paused.
 	Reason string
-	Items  []map[string]any
 	// Lane is the item id of the parallel foreach lane the action is for, "" for the flow's own; addressed calls give back its Epoch.
 	Lane  string
 	Epoch int
@@ -79,10 +76,7 @@ type Flow struct {
 
 	mu sync.Mutex
 	// root is the flow's own cursor and the state of every stage outside a lane.
-	root *lane
-	// running is the item ids of a parallel foreach whose spawns have not landed; missed the ones that landed incomplete.
-	running  map[*skills.Stage]map[string]bool
-	missed   map[*skills.Stage][]string
+	root     *lane
 	failed   string
 	failedAt *skills.Stage
 	failLane string
@@ -134,11 +128,6 @@ func pass(fr *frame) string {
 
 // record keeps a waiver of the stage at the cursor, named by its path with each item as [id] and each round as #n, then step.
 func (f *Flow) record(l *lane, step, reason string) {
-	f.recordItem(l, "", step, reason)
-}
-
-// recordItem is record for item id of the parallel foreach at the cursor, under its spawn stage; "" is the cursor's own.
-func (f *Flow) recordItem(l *lane, id, step, reason string) {
 	w := waiver{lane: l.id, Waiver: skills.Waiver{Reason: reason}}
 	var name []string
 	frames := f.frames(l)
@@ -154,12 +143,6 @@ func (f *Flow) recordItem(l *lane, id, step, reason string) {
 			}
 		}
 		name = append(name, part)
-	}
-	if id != "" {
-		inner := &w.path[len(w.path)-1].Stages[0]
-		w.path, w.passes = append(w.path, inner), append(w.passes, id)
-		name[len(name)-1] += "[" + id + "]"
-		name = append(name, inner.Name)
 	}
 	if step != "" {
 		name = append(name, step)
@@ -206,7 +189,7 @@ func inList(list []skills.Stage, st *skills.Stage) bool {
 // New starts s at its first stage with its bound inputs; available says whether a tool is offered, refuse why alux would not run a command.
 func New(s *skills.Skill, inputs map[string]any, available func(string) bool, refuse func(string) string) *Flow {
 	return &Flow{skill: s, inputs: inputs, available: available, refuse: refuse, root: newLane("", 0, &frame{stages: s.Stages}),
-		running: map[*skills.Stage]map[string]bool{}, missed: map[*skills.Stage][]string{}, epochs: map[string]int{}}
+		epochs: map[string]int{}}
 }
 
 // Stage names the stage at the cursor, "" once the flow's own list is done.
@@ -305,17 +288,6 @@ func (f *Flow) step(l *lane) (Action, bool) {
 		case st.Lanes():
 			f.enter(st)
 			return Action{}, true
-		case st.Foreach != nil && st.Foreach.Parallel:
-			if len(f.running[st]) > 0 {
-				return Action{Kind: Waiting, Stage: &st.Stages[0]}, false
-			}
-			items := f.items(l, st)
-			if len(items) == 0 {
-				l.state[st], l.state[&st.Stages[0]] = skills.Done, skills.Done
-				t.cursor++
-				continue
-			}
-			return Action{Kind: SpawnEach, Stage: st, Items: items}, false
 		case st.Foreach != nil:
 			items := f.items(l, st)
 			if len(items) == 0 {
@@ -426,7 +398,6 @@ func (f *Flow) reset(l *lane, list []skills.Stage, clearDone bool) {
 		if clearDone {
 			delete(l.done, st)
 			delete(l.fails, st)
-			delete(f.missed, st)
 		}
 		f.reset(l, st.Stages, clearDone)
 	}
@@ -526,78 +497,6 @@ func (f *Flow) screen(at string, field skills.OutField, v any) error {
 		}
 	}
 	return nil
-}
-
-// Started marks the spawn stage at the cursor as waiting for its subagent.
-func (f *Flow) Started() {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.root.state[f.root.current()] = skills.Running
-}
-
-// Landed records waived, the waivers of the subagent run that the spawn stage at the cursor started, under that stage.
-func (f *Flow) Landed(waived []skills.Waiver) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	for _, w := range waived {
-		f.record(f.root, w.Step, w.Reason)
-	}
-}
-
-// StartedEach marks items ids of the parallel foreach at the cursor as running.
-func (f *Flow) StartedEach(ids []string) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	r := f.root
-	st := r.current()
-	f.running[st] = map[string]bool{}
-	for _, id := range ids {
-		f.running[st][id] = true
-	}
-	r.state[st], r.state[&st.Stages[0]] = skills.Running, skills.Running
-}
-
-// LandedItem records how item id of the parallel foreach at the cursor went, with its run's waivers when it passed, and
-// reports whether it was the last to land. Once all are in, any that failed stop the flow at the foreach for Retry, which
-// runs only those again, or Waive; a strict spawn fails the flow, with the error returned.
-func (f *Flow) LandedItem(id string, passed bool, waived []skills.Waiver) (bool, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	r := f.root
-	st := r.current()
-	if st == nil || !f.running[st][id] {
-		return false, nil
-	}
-	delete(f.running[st], id)
-	if passed {
-		if r.done[st] == nil {
-			r.done[st] = map[string]bool{}
-		}
-		r.done[st][id] = true
-		for _, w := range waived {
-			f.recordItem(r, id, w.Step, w.Reason)
-		}
-	} else {
-		f.missed[st] = append(f.missed[st], id)
-	}
-	if len(f.running[st]) > 0 {
-		return false, nil
-	}
-	missed, inner := f.missed[st], &st.Stages[0]
-	delete(f.missed, st)
-	if len(missed) == 0 {
-		return true, nil
-	}
-	r.fails[inner]++
-	why := fmt.Sprintf("%s did not land complete for %s", inner.Name, strings.Join(missed, ", "))
-	if inner.Strict {
-		f.failed, f.failedAt, f.failLane = why, inner, ""
-		return true, errors.New(why)
-	}
-	delete(r.state, inner)
-	f.stops = append(f.stops, stop{lane: r, st: st, reason: why})
-	delete(r.state, st)
-	return true, nil
 }
 
 // Ran records how the run or spawn stage at the cursor went. A failure reopens its on_fail stage, in its own list or one
@@ -887,9 +786,6 @@ func (f *Flow) nodes(res *skills.Result, l *lane, prefix string, list []skills.S
 			}
 			if p := progress[st]; p != "" {
 				n.Missing = append(n.Missing, p)
-			}
-			if ids := f.running[st]; len(ids) > 0 && l == f.root {
-				n.Missing = append(n.Missing, "running: "+strings.Join(slices.Sorted(maps.Keys(ids)), ", "))
 			}
 			if k := l.fails[st]; k > 0 {
 				n.Missing = append(n.Missing, fmt.Sprintf("failed %d time(s)", k))

@@ -64,7 +64,7 @@ func probing(t *testing.T) *Definition {
 func dispatchProbe(t *testing.T, m *Manager) agent.Call {
 	t.Helper()
 	call := agent.Call{ID: "s1", Name: "dispatch_skill", Input: []byte(`{"skill":"probe"}`)}
-	if _, err := m.DispatchSkill(call, "echo", "probe", map[string]any{"target": "checkout flow"}, "", "verify the change", agent.Callbacks{}); err != nil {
+	if _, err := m.DispatchSkill(call, "echo", "probe", map[string]any{"target": "checkout flow"}, "", "", "verify the change", agent.Callbacks{}); err != nil {
 		t.Fatal(err)
 	}
 	if !m.Roster.Drain(5 * time.Second) {
@@ -177,7 +177,7 @@ func TestAPinnedCoderRunningAFlowLandsCompleteOnlyWhenTheFlowCompletes(t *testin
 		}
 		def.SkillDir = func() (string, error) { return dir, nil }
 		got := listen(m)
-		if _, err := m.DispatchSkill(agent.Call{ID: "s1", Name: "dispatch_skill"}, "coder", "verify-flow", map[string]any{"verify": verify}, "", "make a file", agent.Callbacks{}); err != nil {
+		if _, err := m.DispatchSkill(agent.Call{ID: "s1", Name: "dispatch_skill"}, "coder", "verify-flow", map[string]any{"verify": verify}, "", "", "make a file", agent.Callbacks{}); err != nil {
 			t.Fatal(err)
 		}
 		if !m.Roster.Drain(10 * time.Second) {

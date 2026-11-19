@@ -174,7 +174,7 @@ func TestCompleteOffersEachArgumentLevel(t *testing.T) {
 		start int
 		want  string
 	}{
-		{"/skills ", 8, "run show end"},
+		{"/skills ", 8, "run show lanes end"},
 		{"/skills run research", 12, "deep-research"},
 		{"/skills run deep-research some text", 0, ""},
 		{"/vault re", 7, "rebuild"},

@@ -22,6 +22,8 @@ func TestAFlowIsRefusedWhereItsStagesDisagree(t *testing.T) {
 		"stages:\n  - a: { checklist: c, out: { ids: { type: array, items: { type: string } } } }\n  - e: { foreach: { in: a.ids, as: x }, stages: [{ r: { run: { tool: bash } } }] }\n": "not a list of objects",
 		"stages:\n  - a: { checklist: c, out: { k: [x, y] } }\n  - p: { repeat: { max: 2, until: { field: v.k, equals: x } }, stages: [{ r: { run: { tool: bash } } }] }\n":              "which is not earlier",
 		"stages:\n  - e: { repeat: { max: 2, until: { field: a.k, equals: x } }, stages: [{ a: { checklist: c, out: { k: [x] } } }, { r: { run: { tool: bash }, on_fail: z } }] }\n":     "not an earlier stage in this list or one around it",
+		"stages:\n  - s: { spawn: { agent: coder, run: x, change: c1, base: main } }\n":                                                                                                  "has a base already",
+		"stages:\n  - s: { spawn: { agent: coder, run: x, base: \"${nope.id}\" } }\n":                                                                                                    "spawn.base",
 	} {
 		_, err := Parse("f", []byte(flowHead+body))
 		if err == nil || !strings.Contains(err.Error(), want) {
@@ -64,21 +66,14 @@ func TestAFlowsGraphLoopsBackSkipsPastAGatedRunAndFailsBackOutOfItsLoop(t *testi
 
 const laneItems = "  - a: { checklist: c, out: { xs: { type: array, items: { type: object, properties: { id: string, n: string, deps: { type: array, items: { type: string } } } } } } }\n"
 
-func TestAParallelForeachOfMoreThanOneSpawnLoadsOnlyWhileParallelStagesIsSet(t *testing.T) {
+func TestAParallelForeachOfAChecklistAndARunLoads(t *testing.T) {
 	body := flowHead + "stages:\n" + laneItems + "  - e: { foreach: { in: a.xs, as: x, parallel: true, after: deps }, stages: [{ r: { checklist: c } }, { s: { run: { tool: bash } } }] }\n"
-	if _, err := Parse("f", []byte(body)); err == nil || !strings.Contains(err.Error(), "foreach.parallel") {
-		t.Errorf("a parallel foreach of a checklist and a run loaded (%v) without ParallelStages", err)
-	}
-	ParallelStages = true
-	t.Cleanup(func() { ParallelStages = false })
 	if _, err := Parse("f", []byte(body)); err != nil {
-		t.Errorf("a parallel foreach of a checklist and a run did not load with ParallelStages: %v", err)
+		t.Errorf("a parallel foreach of a checklist and a run did not load: %v", err)
 	}
 }
 
 func TestALaneFlowIsRefusedWhereItsAfterCommitOrNestingIsWrong(t *testing.T) {
-	ParallelStages = true
-	t.Cleanup(func() { ParallelStages = false })
 	for body, want := range map[string]string{
 		laneItems + "  - e: { foreach: { in: a.xs, as: x, parallel: true }, stages: [{ i: { foreach: { in: a.xs, as: y, parallel: true }, stages: [{ r: { checklist: c } }] } }] }\n": "cannot be inside another",
 		laneItems + "  - b: { checklist: c, commit: true }\n":                                                                "parallel foreach commits",

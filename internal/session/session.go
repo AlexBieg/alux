@@ -1606,6 +1606,7 @@ func (s *Session) runCommand(name, args string) {
 		Workers:    s.Workers,
 		RunSkill:   s.runSkill,
 		EndSkill:   s.endSkill,
+		SkillLanes: s.skill.Lanes,
 		Skills: func() (string, error) {
 			dir, err := skills.Dir()
 			if err != nil {

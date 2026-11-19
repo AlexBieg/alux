@@ -43,7 +43,7 @@ func (h *Host) startFlow(bound *skills.Run, by Starter, offered, tools []string)
 	}
 	h.open = r
 	h.mu.Unlock()
-	if k := r.flow.Next().Kind; k == flow.Run || k == flow.Spawn || k == flow.SpawnEach {
+	if slices.ContainsFunc(r.flow.Actions(), func(a flow.Action) bool { return a.Kind == flow.Run || a.Kind == flow.Spawn }) {
 		h.mu.Lock()
 		r.leading = true
 		h.mu.Unlock()
@@ -59,7 +59,7 @@ func (h *Host) startFlow(bound *skills.Run, by Starter, offered, tools []string)
 func (h *Host) lead(ctx context.Context, cb agent.Callbacks) string {
 	h.mu.Lock()
 	r := h.open
-	if r == nil || !r.leading {
+	if r == nil || !r.leading || r.opened != nil {
 		h.mu.Unlock()
 		return ""
 	}
@@ -72,74 +72,87 @@ func (h *Host) lead(ctx context.Context, cb agent.Callbacks) string {
 	return strings.Join(append(notes, text), "\n\n")
 }
 
-// Leading reports whether the open flow waits for a turn to move on in, as it does once a spawn lands.
+// Leading reports whether the open flow waits for a turn to move on in, as it does once a spawn lands with no checklist open.
 func (h *Host) Leading() bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.open != nil && h.open.leading
+	return h.open != nil && h.open.leading && h.open.opened == nil
 }
 
-// spawnItem is the parallel foreach a spawn call runs one item of.
-type spawnItem struct {
-	each *skills.Stage
-	item map[string]any
+// laneSpawn is the lane, epoch and stage a spawn call was dispatched for, and its subagent run once it started.
+type laneSpawn struct {
+	lane  string
+	epoch int
+	stage *skills.Stage
+	runID int
 }
 
-func (it spawnItem) id() string {
-	id, _ := it.item["id"].(string)
-	return id
+// startSpawn starts the subagent of the spawn act is for in the background, and says what happened; Land moves the flow on when it ends.
+func (h *Host) startSpawn(ctx context.Context, r *run, act flow.Action, cb agent.Callbacks) string {
+	st, name := act.Stage, r.stageName(act.Lane, act.Stage)
+	err := h.dispatchSpawn(ctx, r, act, cb)
+	if err == nil {
+		h.changed()
+		return fmt.Sprintf("[alux started stage %s: %s is running %s in the background]", name, st.Spawn.Agent, st.Spawn.Run)
+	}
+	if errors.Is(err, flow.ErrStale) {
+		return h.ignored(r, act.Lane, name, "", "start")
+	}
+	back, ferr := r.flow.RanIn(act.Lane, act.Epoch, false)
+	if errors.Is(ferr, flow.ErrStale) {
+		return h.ignored(r, act.Lane, name, "", "start")
+	}
+	h.noteDrain(r, act.Lane, st, back)
+	h.changed()
+	verdict := "the flow has failed"
+	switch {
+	case ferr == nil && back != "":
+		verdict = "alux reopened " + back
+	case ferr == nil:
+		verdict = "the flow stopped at it"
+	}
+	return fmt.Sprintf("[alux could not start stage %s (%s running %s): %v; %s]", name, st.Spawn.Agent, st.Spawn.Run, err, verdict)
 }
 
-// startSpawn starts a spawn stage's subagent in the background; Land moves the flow on when it ends.
-func (h *Host) startSpawn(ctx context.Context, r *run, st *skills.Stage, cb agent.Callbacks) error {
-	return h.dispatchSpawn(ctx, r, st, nil, cb)
-}
-
-// dispatchSpawn starts st's subagent, for one item of a parallel foreach when it is non-nil.
-func (h *Host) dispatchSpawn(ctx context.Context, r *run, st *skills.Stage, it *spawnItem, cb agent.Callbacks) error {
+// dispatchSpawn starts the subagent of the spawn act is for, its inputs, change and base read as act's lane reads them.
+func (h *Host) dispatchSpawn(ctx context.Context, r *run, act flow.Action, cb agent.Callbacks) error {
 	if h.Dispatch == nil {
 		return errors.New("this agent cannot start subagents")
 	}
-	bound := r.bound
-	if it != nil {
-		bound = bound.WithItem(it.each.Foreach.As, it.item)
-	}
-	inputs, change, err := bound.FillSpawn(st.Spawn)
+	st := act.Stage
+	inputs, change, base, err := r.laneBound(act.Lane).FillSpawn(st.Spawn)
 	if err != nil {
+		return err
+	}
+	if err := r.flow.StartedIn(act.Lane, act.Epoch); err != nil {
 		return err
 	}
 	h.mu.Lock()
 	h.stepN++
 	id := fmt.Sprintf("%s%d", stepPrefix, h.stepN)
 	if r.spawned == nil {
-		r.spawned = map[string]int{}
+		r.spawned = map[string]*laneSpawn{}
 	}
-	r.spawned[id] = 0
-	if it != nil {
-		if r.items == nil {
-			r.items = map[string]spawnItem{}
-		}
-		r.items[id] = *it
-	}
+	sp := &laneSpawn{lane: act.Lane, epoch: act.Epoch, stage: st}
+	r.spawned[id] = sp
 	h.mu.Unlock()
-	if it == nil {
-		r.flow.Started()
-	}
-	task := fmt.Sprintf("Run the %s skill. alux started it for stage %s of the %s flow.", st.Spawn.Run, st.Name, r.skill.Name)
-	runID, err := h.Dispatch(ctx, agent.Call{ID: id, Name: "dispatch"}, st.Spawn.Agent, st.Spawn.Run, inputs, change, task, cb)
+	task := fmt.Sprintf("Run the %s skill. alux started it for stage %s of the %s flow.", st.Spawn.Run, r.stageName(act.Lane, st), r.skill.Name)
+	runID, err := h.Dispatch(ctx, agent.Call{ID: id, Name: "dispatch"}, st.Spawn.Agent, st.Spawn.Run, inputs, change, base, task, cb)
 	h.mu.Lock()
 	if err != nil {
 		delete(r.spawned, id)
-		delete(r.items, id)
-	} else if _, live := r.spawned[id]; live {
-		r.spawned[id] = runID
+	} else {
+		sp.runID = runID
 	}
 	h.mu.Unlock()
+	if err == nil {
+		h.trace(r, act.Lane, r.stageName(act.Lane, st), id, "start")
+	}
 	return err
 }
 
 // landSpawn moves the open flow past a spawn stage whose subagent has ended, and reports whether call was one.
-// The flow moves on in the next turn, since a landing arrives outside any turn.
+// The flow moves on in the next turn, since a landing arrives outside any turn, and only once something can move.
 func (h *Host) landSpawn(call agent.Call, failed bool, check *skills.SkillCheck) bool {
 	h.mu.Lock()
 	r := h.open
@@ -147,30 +160,38 @@ func (h *Host) landSpawn(call agent.Call, failed bool, check *skills.SkillCheck)
 		h.mu.Unlock()
 		return false
 	}
-	if _, ok := r.spawned[call.ID]; !ok {
+	sp, ok := r.spawned[call.ID]
+	if !ok {
 		h.mu.Unlock()
 		return false
 	}
 	delete(r.spawned, call.ID)
-	it, each := r.items[call.ID]
-	delete(r.items, call.ID)
 	h.mu.Unlock()
-	if each {
-		h.landItem(r, it, failed, check)
-		return true
-	}
-	st := r.flow.Next().Stage
+	st, name := sp.stage, r.stageName(sp.lane, sp.stage)
 	complete := !failed && check != nil && check.Finished
 	var wrote error
 	if complete && st.Spawn.Report != "" {
-		if wrote = h.writeReport(r.bound.Expand(st.Spawn.Report), check.Report); wrote != nil {
+		if wrote = h.writeReport(r.laneBound(sp.lane).Expand(st.Spawn.Report), check.Report); wrote != nil {
 			complete = false
 		}
 	}
+	var err error
 	if complete {
-		r.flow.Landed(check.Waivers)
+		err = r.flow.LandedIn(sp.lane, sp.epoch, check.Waivers)
 	}
-	back, err := r.flow.Ran(complete)
+	back := ""
+	if err == nil {
+		back, err = r.flow.RanIn(sp.lane, sp.epoch, complete)
+	}
+	if errors.Is(err, flow.ErrStale) {
+		note := h.ignored(r, sp.lane, name, call.ID, "landing")
+		h.mu.Lock()
+		r.landed = append(r.landed, note)
+		h.mu.Unlock()
+		return true
+	}
+	h.trace(r, sp.lane, name, call.ID, "land")
+	h.noteDrain(r, sp.lane, st, back)
 	verdict := "landed complete"
 	switch {
 	case complete && len(check.Waivers) > 0:
@@ -180,72 +201,24 @@ func (h *Host) landSpawn(call agent.Call, failed bool, check *skills.SkillCheck)
 	case !complete && back == "":
 		verdict = "did not land complete, so the flow stopped at it"
 	case back != "":
-		verdict = fmt.Sprintf("did not land complete (%d of at most %s), so alux reopened %s", r.flow.Fails(st), most(st.Max), back)
+		verdict = fmt.Sprintf("did not land complete (%d of at most %s), so alux reopened %s", r.flow.FailsIn(sp.lane, st), most(st.Max), back)
 	}
 	if wrote != nil {
 		verdict += "; alux could not write its report: " + wrote.Error()
 	}
+	moves := slices.ContainsFunc(r.flow.Actions(), func(a flow.Action) bool { return a.Kind != flow.Waiting })
 	h.mu.Lock()
-	r.landed = append(r.landed, fmt.Sprintf("[alux: stage %s (%s running %s) %s]", st.Name, st.Spawn.Agent, st.Spawn.Run, verdict))
-	r.leading = true
+	r.landed = append(r.landed, fmt.Sprintf("[alux: stage %s (%s running %s) %s]", name, st.Spawn.Agent, st.Spawn.Run, verdict))
+	r.leading = r.leading || moves
 	h.mu.Unlock()
 	h.changed()
 	return true
 }
 
-// landItem records one landed item of a parallel foreach, and lets the flow move on once the last is in.
-func (h *Host) landItem(r *run, it spawnItem, failed bool, check *skills.SkillCheck) {
-	st := &it.each.Stages[0]
-	complete := !failed && check != nil && check.Finished
-	var wrote error
-	if complete && st.Spawn.Report != "" {
-		if wrote = h.writeReport(r.bound.WithItem(it.each.Foreach.As, it.item).Expand(st.Spawn.Report), check.Report); wrote != nil {
-			complete = false
-		}
-	}
-	var waivers []skills.Waiver
-	verdict := "did not land complete"
-	if complete {
-		waivers, verdict = check.Waivers, "landed complete"
-		if len(waivers) > 0 {
-			verdict += withWaivers(waivers)
-		}
-	}
-	if wrote != nil {
-		verdict += "; alux could not write its report: " + wrote.Error()
-	}
-	last, _ := r.flow.LandedItem(it.id(), complete, waivers)
-	h.mu.Lock()
-	r.landed = append(r.landed, fmt.Sprintf("[alux: stage %s[%s] (%s running %s) %s]", it.each.Name, it.id(), st.Spawn.Agent, st.Spawn.Run, verdict))
-	r.leading = r.leading || last
-	h.mu.Unlock()
-	h.changed()
-}
-
-// startEach starts the spawn of every item a parallel foreach has left, and says what started.
-func (h *Host) startEach(ctx context.Context, r *run, act flow.Action, cb agent.Callbacks) string {
-	each, st := act.Stage, &act.Stage.Stages[0]
-	ids := make([]string, len(act.Items))
-	for i, item := range act.Items {
-		ids[i] = spawnItem{item: item}.id()
-	}
-	r.flow.StartedEach(ids)
-	var started, notes []string
-	for _, item := range act.Items {
-		it := spawnItem{each: each, item: item}
-		if err := h.dispatchSpawn(ctx, r, st, &it, cb); err != nil {
-			_, _ = r.flow.LandedItem(it.id(), false, nil)
-			notes = append(notes, fmt.Sprintf("[alux could not start stage %s[%s] (%s running %s): %v]", each.Name, it.id(), st.Spawn.Agent, st.Spawn.Run, err))
-			continue
-		}
-		started = append(started, it.id())
-	}
-	h.changed()
-	if len(started) > 0 {
-		notes = append(notes, fmt.Sprintf("[alux started stage %s: %s is running %s in the background for %s]",
-			each.Name, st.Spawn.Agent, st.Spawn.Run, strings.Join(started, ", ")))
-	}
-	return strings.Join(notes, "\n")
+// ignored logs a call made for a lane that has started again since, and says what alux ignored.
+func (h *Host) ignored(r *run, lane, name, call, what string) string {
+	h.trace(r, lane, name, call, "ignored")
+	return fmt.Sprintf("[alux ignored the %s of stage %s: lane %s has started again since]", what, name, lane)
 }
 
 // writeReport writes a landed spawn's report to path, which must be under the skill runs' state dir.
@@ -275,12 +248,12 @@ func withWaivers(ws []skills.Waiver) string {
 
 func (h *Host) stopSpawns(r *run) {
 	h.mu.Lock()
-	ids := slices.Collect(maps.Values(r.spawned))
+	spawns := slices.Collect(maps.Values(r.spawned))
 	r.spawned = nil
 	h.mu.Unlock()
-	for _, id := range ids {
-		if id != 0 && h.Stop != nil {
-			_ = h.Stop(id)
+	for _, sp := range spawns {
+		if sp.runID != 0 && h.Stop != nil {
+			_ = h.Stop(sp.runID)
 		}
 	}
 }
@@ -401,9 +374,10 @@ func (h *Host) finishStage(ctx context.Context, call agent.Call, cb agent.Callba
 	h.mu.Lock()
 	r := h.open
 	var log []skills.Event
+	var opened *flow.Action
 	closing := ""
 	if r != nil {
-		log, closing = slices.Clone(r.log), r.closing
+		log, closing, opened = slices.Clone(r.log), r.closing, r.opened
 	}
 	h.mu.Unlock()
 	switch {
@@ -417,9 +391,6 @@ func (h *Host) finishStage(ctx context.Context, call agent.Call, cb agent.Callba
 		return anthropic.NewToolResultBlock(call.ID, "Refused: "+FinishStageTool+" must be the only tool call in its message, "+
 			"so that no call lands on either side of the stage's edge. Call it again on its own.", true)
 	}
-	if h.Leading() {
-		return anthropic.NewToolResultBlock(call.ID, h.lead(ctx, cb)+"\n\nThe stage you were finishing had already ended; this is where the flow is now.", false)
-	}
 	var in struct {
 		Out json.RawMessage `json:"out"`
 	}
@@ -428,11 +399,22 @@ func (h *Host) finishStage(ctx context.Context, call agent.Call, cb agent.Callba
 			return anthropic.NewToolResultBlock(call.ID, "finish_stage input is not valid: "+err.Error(), true)
 		}
 	}
-	switch act := r.flow.Next(); act.Kind {
-	case flow.Waiting:
-		return anthropic.NewToolResultBlock(call.ID, "Refused: "+waitingText(act.Stage), true)
-	case flow.Open:
-		ws, err := parseWaivers(call.Input, r.run.Skill.Nodes, act.Stage.Name)
+	acts := r.flow.Actions()
+	var open, halt *flow.Action
+	for i, a := range acts {
+		switch {
+		case a.Kind == flow.Open && opened != nil && sameStage(a, *opened):
+			open = &acts[i]
+		case a.Kind == flow.Stopped || a.Kind == flow.Blocked:
+			halt = &acts[i]
+		}
+	}
+	switch {
+	case open == nil && halt == nil && !slices.ContainsFunc(acts, func(a flow.Action) bool { return a.Kind != flow.Waiting }):
+		return anthropic.NewToolResultBlock(call.ID, "Refused: "+waitingText(r, acts), true)
+	case open != nil:
+		act := *open
+		ws, err := parseWaivers(call.Input, r.run.Skill.Nodes, r.stageName(act.Lane, act.Stage))
 		if err != nil {
 			return anthropic.NewToolResultBlock(call.ID, "Refused: "+err.Error(), true)
 		}
@@ -444,19 +426,25 @@ func (h *Host) finishStage(ctx context.Context, call agent.Call, cb agent.Callba
 			return anthropic.NewToolResultBlock(call.ID, "Refused: "+skills.Unmet(after)+outSays(&given, after)+
 				"\nOnly calls made since this stage opened count. "+unmetTail, true)
 		}
-		if err := r.flow.Finish(in.Out, waived(res, ws)); err != nil {
+		if err := r.flow.FinishIn(act.Lane, act.Epoch, in.Out, waived(res, ws)); err != nil {
 			return anthropic.NewToolResultBlock(call.ID, "Refused: "+err.Error(), true)
 		}
-	case flow.Stopped:
+		h.mu.Lock()
+		r.opened = nil
+		h.mu.Unlock()
+	case halt != nil:
+		act, name := *halt, r.stageName(halt.Lane, halt.Stage)
 		ws, err := parseWaivers(call.Input, nil, "")
 		switch {
 		case err != nil:
 			return anthropic.NewToolResultBlock(call.ID, "Refused: "+err.Error(), true)
 		case len(ws) == 0:
-			r.flow.Retry()
-		case len(ws) > 1 || ws[0].Step != act.Stage.Name:
+			if err := r.flow.RetryIn(act.Lane, act.Epoch); err != nil {
+				return anthropic.NewToolResultBlock(call.ID, "Refused: "+err.Error(), true)
+			}
+		case len(ws) > 1 || ws[0].Step != name:
 			return anthropic.NewToolResultBlock(call.ID, fmt.Sprintf("Refused: stage %s is stopped, and waive names it alone: "+
-				"[{\"step\": %q, \"reason\": ...}].", act.Stage.Name, act.Stage.Name), true)
+				"[{\"step\": %q, \"reason\": ...}].", name, name), true)
 		default:
 			var out map[string]any
 			if len(in.Out) > 0 && string(in.Out) != "null" {
@@ -464,12 +452,21 @@ func (h *Host) finishStage(ctx context.Context, call agent.Call, cb agent.Callba
 					return anthropic.NewToolResultBlock(call.ID, "Refused: out is not a JSON object: "+err.Error(), true)
 				}
 			}
-			if err := r.flow.Waive(ws[0].Reason, out); err != nil {
+			if err := r.flow.WaiveIn(act.Lane, act.Epoch, ws[0].Reason, out); err != nil {
 				return anthropic.NewToolResultBlock(call.ID, "Refused: "+err.Error(), true)
 			}
 		}
 	}
-	return anthropic.NewToolResultBlock(call.ID, h.advance(ctx, r, cb), false)
+	h.mu.Lock()
+	notes := r.landed
+	r.landed, r.leading = nil, false
+	h.mu.Unlock()
+	return anthropic.NewToolResultBlock(call.ID, strings.Join(append(notes, h.advance(ctx, r, cb)), "\n\n"), false)
+}
+
+// sameStage reports whether a and b are the same stage of the same lane at the same epoch.
+func sameStage(a, b flow.Action) bool {
+	return a.Lane == b.Lane && a.Epoch == b.Epoch && a.Stage == b.Stage
 }
 
 // outSays is the say of each unmet node that holds only for the out just given, since the refusal is about that out.
@@ -492,74 +489,105 @@ func (h *Host) advance(ctx context.Context, r *run, cb agent.Callbacks) string {
 		h.mu.Unlock()
 		return strings.Join(append(out, text), "\n\n")
 	}
+	brief := ""
 	for ctx.Err() == nil {
-		act := r.flow.Next()
-		switch act.Kind {
-		case flow.Done:
-			return end(Finished, "Every stage is done: the flow is complete and closed.")
-		case flow.Failed:
-			return end("failed: "+act.Reason, "The flow has failed: "+act.Reason+".")
-		case flow.Stopped:
-			return strings.Join(append(out, stoppedText(r, act)), "\n\n")
-		case flow.Open:
-			brief, err := h.openStage(r, act.Stage)
-			if err != nil {
-				return end("failed: "+err.Error(), "The flow has failed: stage "+act.Stage.Name+" could not open: "+err.Error()+".")
+		acts := r.flow.Actions()
+		h.noteEpochs(r, acts)
+		var waiting []flow.Action
+		var paused *flow.Action
+		halt, moved := "", false
+		for _, act := range acts {
+			if ctx.Err() != nil {
+				break
 			}
-			return strings.Join(append(out, brief), "\n\n")
-		case flow.Waiting:
-			return strings.Join(append(out, waitingText(act.Stage)), "\n\n")
-		case flow.Paused:
-			if h.askMore(ctx, r, act, cb) {
-				r.flow.Extend(act.Stage)
-				out = append(out, "[alux: "+act.Reason+"; the user granted one more round]")
-			} else {
-				r.flow.Fail(act.Reason + "; the user chose to fail the run")
-			}
-			h.changed()
-			continue
-		case flow.SpawnEach:
-			out = append(out, h.startEach(ctx, r, act, cb))
-			continue
-		case flow.Spawn:
-			st := act.Stage
-			if err := h.startSpawn(ctx, r, st, cb); err != nil {
-				back, ferr := r.flow.Ran(false)
-				h.changed()
-				verdict := "the flow has failed"
-				switch {
-				case ferr == nil && back != "":
-					verdict = "alux reopened " + back
-				case ferr == nil:
-					verdict = "the flow stopped at it"
+			switch act.Kind {
+			case flow.Done:
+				return end(Finished, "Every stage is done: the flow is complete and closed.")
+			case flow.Failed:
+				return end("failed: "+act.Reason, "The flow has failed: "+act.Reason+".")
+			case flow.Run:
+				out, moved = append(out, h.runAct(ctx, r, act, cb)), true
+			case flow.Spawn:
+				out, moved = append(out, h.startSpawn(ctx, r, act, cb)), true
+			case flow.Waiting:
+				waiting = append(waiting, act)
+			case flow.Stopped, flow.Blocked:
+				name := r.stageName(act.Lane, act.Stage)
+				h.traceOnce(r, act.Lane, name, "stop")
+				halt = stoppedText(r, act, name)
+			case flow.Paused:
+				paused = &act
+			case flow.Open:
+				h.noteDrainEnd(r, act)
+				if h.isOpen(r, act) {
+					continue
 				}
-				out = append(out, fmt.Sprintf("[alux could not start stage %s (%s running %s): %v; %s]", st.Name, st.Spawn.Agent, st.Spawn.Run, err, verdict))
-				continue
+				b, err := h.openStage(r, act)
+				if err != nil {
+					return end("failed: "+err.Error(), "The flow has failed: stage "+r.stageName(act.Lane, act.Stage)+" could not open: "+err.Error()+".")
+				}
+				brief = b
+			}
+		}
+		switch {
+		case ctx.Err() != nil:
+		case paused != nil:
+			if h.askMore(ctx, r, *paused, cb) {
+				if err := r.flow.ExtendIn(paused.Lane, paused.Epoch, paused.Stage); err == nil {
+					out = append(out, "[alux: "+paused.Reason+"; the user granted one more round]")
+				}
+			} else {
+				_ = r.flow.FailIn(paused.Lane, paused.Epoch, paused.Reason+"; the user chose to fail the run")
+				h.stopSpawns(r)
 			}
 			h.changed()
-			out = append(out, fmt.Sprintf("[alux started stage %s: %s is running %s in the background]", st.Name, st.Spawn.Agent, st.Spawn.Run))
-			return strings.Join(append(out, waitingText(st)), "\n\n")
+		case moved:
+		case brief != "":
+			return strings.Join(append(out, brief), "\n\n")
+		case halt != "":
+			return strings.Join(append(out, halt), "\n\n")
+		case len(waiting) > 0:
+			return strings.Join(append(out, waitingText(r, waiting)), "\n\n")
+		default:
+			return strings.Join(append(out, "The open stage is still open; call "+FinishStageTool+" once its steps are done."), "\n\n")
 		}
-		st := act.Stage
-		text, passed := h.runStage(ctx, r, st, cb)
-		if passed {
-			if err := r.flow.Took(text); err != nil {
-				passed, text = false, text+"\n\n[alux: "+err.Error()+"]"
-			}
-		}
-		back, err := r.flow.Ran(passed)
-		h.changed()
-		verdict := "passed"
-		switch {
-		case err != nil, !passed && back == "":
-			verdict = "failed"
-		case back != "":
-			verdict = fmt.Sprintf("failed (%d of at most %s), so alux reopened %s: fix the cause there, then call %s again",
-				r.flow.Fails(st), most(st.Max), back, FinishStageTool)
-		}
-		out = append(out, fmt.Sprintf("[alux ran stage %s (%s): %s]\n%s", st.Name, st.Run.Tool, verdict, text))
 	}
 	return strings.Join(append(out, "Interrupted before the flow's next stage; call "+FinishStageTool+" to carry on."), "\n\n")
+}
+
+// runAct makes the run stage act is for, its input read as act's lane reads it, and says how it went.
+func (h *Host) runAct(ctx context.Context, r *run, act flow.Action, cb agent.Callbacks) string {
+	st, name := act.Stage, r.stageName(act.Lane, act.Stage)
+	text, passed := h.runStage(ctx, r, r.laneBound(act.Lane), st, cb)
+	if passed {
+		if err := r.flow.TookIn(act.Lane, act.Epoch, text); errors.Is(err, flow.ErrStale) {
+			return h.ignored(r, act.Lane, name, "", "result")
+		} else if err != nil {
+			passed, text = false, text+"\n\n[alux: "+err.Error()+"]"
+		}
+	}
+	back, err := r.flow.RanIn(act.Lane, act.Epoch, passed)
+	if errors.Is(err, flow.ErrStale) {
+		return h.ignored(r, act.Lane, name, "", "result")
+	}
+	h.noteDrain(r, act.Lane, st, back)
+	h.changed()
+	verdict := "passed"
+	switch {
+	case err != nil, !passed && back == "":
+		verdict = "failed"
+	case back != "":
+		verdict = fmt.Sprintf("failed (%d of at most %s), so alux reopened %s: fix the cause there, then call %s again",
+			r.flow.FailsIn(act.Lane, st), most(st.Max), back, FinishStageTool)
+	}
+	return fmt.Sprintf("[alux ran stage %s (%s): %s]\n%s", name, st.Run.Tool, verdict, text)
+}
+
+// isOpen reports whether act is the checklist openStage last opened and finish_stage has not finished.
+func (h *Host) isOpen(r *run, act flow.Action) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return r.opened != nil && sameStage(act, *r.opened)
 }
 
 // moreRound is the answer that gives a paused repeat another round; any other answer fails the run.
@@ -589,10 +617,10 @@ func (h *Host) askMore(ctx context.Context, r *run, act flow.Action, cb agent.Ca
 const askTool = "ask_user"
 
 // stoppedText tells the model its three ways on from a failed stage that stopped the flow.
-func stoppedText(r *run, act flow.Action) string {
-	name := act.Stage.Name
+// name is the stage as the waiver names it.
+func stoppedText(r *run, act flow.Action, name string) string {
 	waive := fmt.Sprintf("call %s with waive: [{\"step\": %q, \"reason\": <why moving on without it is right>}]", FinishStageTool, name)
-	if fields := r.skill.Reads(name); len(fields) > 0 {
+	if fields := r.skill.Reads(act.Stage.Name); len(fields) > 0 {
 		waive += fmt.Sprintf(" and out giving %s, which later stages read", listed(fields))
 	}
 	return fmt.Sprintf("The flow stopped at stage **%s**: %s. Either fix the cause and call %s on its own to run the stage again; "+
@@ -600,9 +628,20 @@ func stoppedText(r *run, act flow.Action) string {
 		name, act.Reason, FinishStageTool, waive, FailTool)
 }
 
-func waitingText(st *skills.Stage) string {
-	return fmt.Sprintf("Stage **%s** waits for %s to finish %s. Do not run it or start it yourself: end your turn, and alux wakes you "+
-		"with the next stage once it lands.", st.Name, st.Spawn.Agent, st.Spawn.Run)
+// waitingText tells the model to end its turn while the Waiting actions among acts wait for their subagents.
+func waitingText(r *run, acts []flow.Action) string {
+	var each []string
+	for _, a := range acts {
+		if a.Kind == flow.Waiting {
+			each = append(each, fmt.Sprintf("Stage **%s** waits for %s to finish %s.", r.stageName(a.Lane, a.Stage), a.Stage.Spawn.Agent, a.Stage.Spawn.Run))
+		}
+	}
+	it, lands := "it", "it lands"
+	if len(each) > 1 {
+		it, lands = "them", "one lands"
+	}
+	return fmt.Sprintf("%s Do not run %s or start %s yourself: end your turn, and alux wakes you with the next stage once %s.",
+		strings.Join(each, " "), it, it, lands)
 }
 
 func most(n int) string {
@@ -612,10 +651,11 @@ func most(n int) string {
 	return fmt.Sprint(n)
 }
 
-// openStage binds a checklist stage and starts its evidence window afresh.
-func (h *Host) openStage(r *run, st *skills.Stage) (string, error) {
+// openStage binds the checklist stage act is for, as its lane reads its inputs, and starts its evidence window afresh.
+func (h *Host) openStage(r *run, act flow.Action) (string, error) {
+	st := act.Stage
 	c := r.checklists[st.Checklist]
-	given, err := r.bound.FillInputs(st.Inputs)
+	given, err := r.laneBound(act.Lane).FillInputs(st.Inputs)
 	if err != nil {
 		return "", err
 	}
@@ -630,10 +670,16 @@ func (h *Host) openStage(r *run, st *skills.Stage) (string, error) {
 	}
 	h.mu.Lock()
 	r.run, r.log, r.noticed = cr, nil, nil
+	r.opened = &act
 	h.mu.Unlock()
+	name := r.stageName(act.Lane, st)
+	h.trace(r, act.Lane, name, "", "open")
 	h.changed()
-	head := fmt.Sprintf("Stage **%s** of the flow **%s** is open: the checklist %s. Only calls made from now on count as its evidence.",
-		st.Name, r.skill.Name, c.Name)
+	head := fmt.Sprintf("Stage **%s** of the flow **%s** is open", name, r.skill.Name)
+	if act.Lane != "" {
+		head += " (" + h.laneNote(r, act) + ")"
+	}
+	head += fmt.Sprintf(": the checklist %s. Only calls made from now on count as its evidence.", c.Name)
 	tail := "When every required step of this stage is done, call " + FinishStageTool + " as the only tool call in its message"
 	if schema := flow.OutSchema(st); schema != nil {
 		b, _ := json.Marshal(schema)
@@ -649,9 +695,9 @@ func (h *Host) openStage(r *run, st *skills.Stage) (string, error) {
 	return skills.StageBrief(cr, r.tools, head, tail), nil
 }
 
-// runStage makes a run stage's one call under the approvals of whoever is advancing the flow.
-func (h *Host) runStage(ctx context.Context, r *run, st *skills.Stage, cb agent.Callbacks) (string, bool) {
-	input, whole, err := r.bound.FillStep(st.Run)
+// runStage makes a run stage's one call, its input filled from bound, under the approvals of whoever is advancing the flow.
+func (h *Host) runStage(ctx context.Context, r *run, bound *skills.Run, st *skills.Stage, cb agent.Callbacks) (string, bool) {
+	input, whole, err := bound.FillStep(st.Run)
 	h.mu.Lock()
 	h.stepN++
 	id := fmt.Sprintf("%s%d", stepPrefix, h.stepN)
@@ -697,7 +743,7 @@ func briefStages(b *strings.Builder, bound *skills.Run, list []skills.Stage, ind
 		case st.Spawn != nil:
 			what = "alux starts " + st.Spawn.Agent + " running " + st.Spawn.Run + " in the background and moves on when it lands; do not dispatch it yourself"
 		case st.Foreach != nil && st.Foreach.Parallel:
-			what = st.Container() + "; alux starts every item's spawn together and moves on once all have landed"
+			what = st.Container() + ", each item as its own lane; alux moves every lane on together, opens one lane's checklist at a time, and moves on once every lane has finished"
 		case st.Foreach != nil:
 			what = st.Container() + ", one at a time; alux moves between them"
 		case st.Repeat != nil:

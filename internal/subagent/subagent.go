@@ -540,13 +540,13 @@ func (m *Manager) dispatchWith(ctx context.Context, call agent.Call, name, label
 }
 
 // DispatchSkill starts a detached run of agent name with skill pinned and inputs bound; Landed hears call when it ends.
-// A non-empty change is the jj change its workspace edits in place.
-func (m *Manager) DispatchSkill(call agent.Call, name, skill string, inputs map[string]any, change, task string, cb agent.Callbacks) (runID int, err error) {
+// A non-empty change is the jj change its workspace edits in place; a non-empty base is the revset a new one starts from.
+func (m *Manager) DispatchSkill(call agent.Call, name, skill string, inputs map[string]any, change, base, task string, cb agent.Callbacks) (runID int, err error) {
 	if err := m.CheckSkillAgent(name, skill); err != nil {
 		return 0, err
 	}
 	detach := true
-	_, runID, err = m.dispatchDef(m.Roster.Context(), call, m.defs[name], skill, inputs, change, "", nil, skill, task, "", &detach, cb)
+	_, runID, err = m.dispatchDef(m.Roster.Context(), call, m.defs[name], skill, inputs, change, base, nil, skill, task, "", &detach, cb)
 	return runID, err
 }
 

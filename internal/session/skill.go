@@ -66,8 +66,8 @@ func (s *Session) WireDispatches() {
 	s.skill.Lands = s.Agents.Dispatches
 	s.Agents.Landed = s.skill.Land
 	s.skill.CheckDispatch = s.Agents.CheckSkillAgent
-	s.skill.Dispatch = func(_ context.Context, call agent.Call, name, skill string, inputs map[string]any, change, task string, cb agent.Callbacks) (int, error) {
-		return s.Agents.DispatchSkill(call, name, skill, inputs, change, task, cb)
+	s.skill.Dispatch = func(_ context.Context, call agent.Call, name, skill string, inputs map[string]any, change, base, task string, cb agent.Callbacks) (int, error) {
+		return s.Agents.DispatchSkill(call, name, skill, inputs, change, base, task, cb)
 	}
 	s.skill.Stop = s.Agents.Roster.Stop
 }

@@ -67,6 +67,8 @@ type Spawn struct {
 	Inputs map[string]any `json:"inputs"`
 	// Change is the jj change the subagent edits in place; "" starts a new one.
 	Change string `json:"change"`
+	// Base is the revset a new change starts from; "" is the dispatcher's default. It cannot be set with Change.
+	Base string `json:"base"`
 	// Report is where alux writes the run's final report when it lands complete, under the skill runs' state dir.
 	Report string `json:"report"`
 }
@@ -84,16 +86,9 @@ type Foreach struct {
 	After string `json:"after"`
 }
 
-// ParallelStages lets a parallel foreach hold stages other than one spawn; the host that drives lanes removes it.
-var ParallelStages bool
-
-// Lanes reports whether st is a parallel foreach whose items each run as a lane, rather than one spawn each.
+// Lanes reports whether st is a parallel foreach, whose items each run its stages as a lane.
 func (st *Stage) Lanes() bool {
-	if st.Foreach == nil || !st.Foreach.Parallel {
-		return false
-	}
-	one := st.Stages
-	return st.Foreach.After != "" || len(one) != 1 || one[0].Spawn == nil || one[0].When != nil || one[0].OnFail != "" || one[0].Commit
+	return st.Foreach != nil && st.Foreach.Parallel
 }
 
 // Repeat runs its stages until Until holds after a round, at most Max rounds before it asks the user.
@@ -314,9 +309,6 @@ func (s *Skill) checkStages(prefix string, list []Stage, sc scope, add func(stri
 				if sc.parallel {
 					add("%s.foreach.parallel: a parallel foreach cannot be inside another", at)
 				}
-				if st.Lanes() && !ParallelStages {
-					add("%s.foreach.parallel: a parallel foreach runs one spawn stage, with no when, on_fail, commit or after", at)
-				}
 				inner.parallel = true
 			}
 			s.checkStages(at+".stages", st.Stages, inner, add)
@@ -344,6 +336,10 @@ func (s *Skill) checkStages(prefix string, list []Stage, sc scope, add func(stri
 				s.checkRunInput(at+".spawn.inputs."+k, st.Spawn.Inputs[k], sc, add)
 			}
 			s.checkRunInput(at+".spawn.change", st.Spawn.Change, sc, add)
+			s.checkRunInput(at+".spawn.base", st.Spawn.Base, sc, add)
+			if st.Spawn.Base != "" && st.Spawn.Change != "" {
+				add("%s.spawn.base: a spawn that edits change in place has a base already", at)
+			}
 			if st.Spawn.Report != "" {
 				s.checkRunInput(at+".spawn.report", st.Spawn.Report, sc, add)
 				s.checkReport(at+".spawn.report", st.Spawn.Report, add)
@@ -589,29 +585,13 @@ func (r *Run) FillStep(st *Step) (json.RawMessage, bool, error) {
 	return in, r.wholeInput(st), err
 }
 
-// FillSpawn is a spawn stage's inputs and change with their refs filled; it fails while a ref's stage has no value.
-func (r *Run) FillSpawn(sp *Spawn) (map[string]any, string, error) {
-	if err := r.capturesReady(map[string]any{"change": sp.Change}); err != nil {
-		return nil, "", err
+// FillSpawn is a spawn stage's inputs, change and base with their refs filled; it fails while a ref's stage has no value.
+func (r *Run) FillSpawn(sp *Spawn) (inputs map[string]any, change, base string, err error) {
+	if err := r.capturesReady(map[string]any{"change": sp.Change, "base": sp.Base}); err != nil {
+		return nil, "", "", err
 	}
-	inputs, err := r.FillInputs(sp.Inputs)
-	return inputs, strings.TrimSpace(r.Expand(sp.Change)), err
-}
-
-// WithItem is r with ${<as>.<field>} reading item, for one item of a parallel foreach while the others run.
-func (r *Run) WithItem(as string, item map[string]any) *Run {
-	out, stage := *r, r.Stage
-	out.Stage = func(name, field string) (any, bool) {
-		if name == as {
-			v, ok := item[field]
-			return v, ok
-		}
-		if stage == nil {
-			return nil, false
-		}
-		return stage(name, field)
-	}
-	return &out
+	inputs, err = r.FillInputs(sp.Inputs)
+	return inputs, strings.TrimSpace(r.Expand(sp.Change)), strings.TrimSpace(r.Expand(sp.Base)), err
 }
 
 // FillInputs is a spawn's or checklist stage's inputs with their refs filled; it fails while a ref's stage has no value.

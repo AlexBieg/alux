@@ -3,7 +3,6 @@ package flow
 import (
 	"encoding/json"
 	"errors"
-	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -11,11 +10,6 @@ import (
 
 	"github.com/alexbieg/alux/internal/skills"
 )
-
-func TestMain(m *testing.M) {
-	skills.ParallelStages = true
-	os.Exit(m.Run())
-}
 
 const lanesFlow = `schema: 2
 skill: lanes
