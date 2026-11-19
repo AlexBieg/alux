@@ -622,12 +622,11 @@ func (m *Manager) dispatchSeeded(ctx context.Context, call agent.Call, def *Defi
 	}
 
 	var layer Layer
+	base = strings.TrimSpace(base)
 	layered := def.Layered && m.Layers != nil && def.At != nil
 	switch {
 	case change != "" && !layered:
 		return "", 0, fmt.Errorf("agent %s cannot edit change %s: it has no workspace of its own", def.Name, change)
-	case base != "" && base != BaseParent && base != BaseTrunk:
-		return "", 0, fmt.Errorf("agent %s cannot start from %q: base is %q or %q", def.Name, base, BaseParent, BaseTrunk)
 	case base != "" && !layered:
 		return "", 0, fmt.Errorf("agent %s cannot start from %s: it has no workspace of its own", def.Name, base)
 	case base != "" && change != "":
@@ -712,6 +711,10 @@ func (m *Manager) dispatchSeeded(ctx context.Context, call agent.Call, def *Defi
 	if onTrunk(layer) {
 		return fmt.Sprintf("Started in the background as run %d, in its own workspace from %s; its edits wait as their own change "+
 			"on trunk, to push rather than land with %s. Carry on — do not wait for it.", h.run.ID, trunkOf(layer), LandTool), h.run.ID, nil
+	}
+	if b := revsetBase(layer); b != "" {
+		return fmt.Sprintf("Started in the background as run %d, in its own workspace from %s; its edits wait as their own change "+
+			"until you call %s with base and bookmark. Carry on — do not wait for it.", h.run.ID, b, LandTool), h.run.ID, nil
 	}
 	if layer != nil {
 		return fmt.Sprintf("Started in the background as run %d, in its own workspace from @-; its edits wait as their own change "+

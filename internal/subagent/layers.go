@@ -14,7 +14,7 @@ type Layer interface {
 	Origin() string
 	// Unseen lists the files with edits in the user's working copy that the run's workspace does not have.
 	Unseen() []string
-	// Base is BaseParent or BaseTrunk, whichever the workspace was cut from.
+	// Base is what the workspace was cut from as dispatch gave it: BaseParent, BaseTrunk or a revset.
 	Base() string
 	// Close records the run's edits and removes the workspace, keeping them as a change; nil when it changed nothing.
 	Close(ctx context.Context) (Work, error)
@@ -46,6 +46,23 @@ const (
 func onTrunk(v any) bool {
 	b, ok := v.(interface{ Base() string })
 	return ok && b.Base() == BaseTrunk
+}
+
+// revsetBase is the revset a layer or its work was cut from, "" for one cut from BaseParent or BaseTrunk.
+func revsetBase(v any) string {
+	b, ok := v.(interface{ Base() string })
+	if !ok {
+		return ""
+	}
+	if base := b.Base(); base != BaseParent && base != BaseTrunk {
+		return base
+	}
+	return ""
+}
+
+// bookmarking is work that can land as its own change on a base under a bookmark, leaving the user's @ alone.
+type bookmarking interface {
+	LandOn(ctx context.Context, base, bookmark string) (string, error)
 }
 
 // trunked is a trunk-based layer, whose Trunk names the trunk revision and how fetching it went.
@@ -90,6 +107,9 @@ func layerNote(l Layer, extra string) string {
 	if onTrunk(l) {
 		from = "cut from " + trunkOf(l) + ", not from the user's working copy at " + l.Origin()
 		kept = "Your edits are kept as their own change on trunk when you finish, for the main agent to push."
+	}
+	if b := revsetBase(l); b != "" {
+		from = "cut from " + b + ", not from the user's working copy at " + l.Origin()
 	}
 	note := "You are working in a separate workspace at " + l.Dir() + ", " + from +
 		". A path under " + l.Origin() + " in your task means the same file under " + l.Dir() +
@@ -148,6 +168,10 @@ func (m *Manager) closeLayer(ctx context.Context, run int, l Layer) string {
 	if editedChange(work) != "" {
 		return fmt.Sprintf("Its edits (%s) are already in change %s. Check the result with %s run %d, or restore the change to how it was with drop: true.",
 			strings.Join(work.Files(), ", "), work.Change(), LandTool, run)
+	}
+	if b := revsetBase(work); b != "" {
+		return fmt.Sprintf("Its edits are kept as change %s (%s) on %s. Land them as their own change with %s run %d, base and bookmark, or drop them with drop: true.",
+			work.Change(), strings.Join(work.Files(), ", "), b, LandTool, run)
 	}
 	return fmt.Sprintf("Its edits are kept as change %s (%s), not yet in your working copy. Land them with %s run %d, or drop them with drop: true.",
 		work.Change(), strings.Join(work.Files(), ", "), LandTool, run)

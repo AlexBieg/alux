@@ -381,3 +381,10 @@ func TestABaseIsRefusedWithoutAWorkspaceOrWithAChangeToEdit(t *testing.T) {
 		t.Error("a refused dispatch opened a workspace or started the run")
 	}
 }
+
+func TestLandingWithABookmarkButNoBaseIsRefused(t *testing.T) {
+	m, _, _ := layeredCoder(t)
+	if text, failed := land(t, m, map[string]any{"run": 1, "bookmark": "lane-a"}); !failed || !strings.Contains(text, "go together") {
+		t.Errorf("%s gave %q (failed %v), want base and bookmark refused apart", LandTool, text, failed)
+	}
+}

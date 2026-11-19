@@ -543,3 +543,99 @@ func TestATrunkLayerIsRefusedWhenTheTrunkIsMissingOrTheRoot(t *testing.T) {
 		})
 	}
 }
+
+func openAt(t *testing.T, c *CoderLayers, base string) *coderLayer {
+	t.Helper()
+	l, err := c.Open(ctx, "task", "", base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return l.(*coderLayer)
+}
+
+func commitOf(t *testing.T, dir, rev string) string {
+	t.Helper()
+	return must(t, dir, "log", "-r", rev, "--no-graph", "-T", "commit_id")
+}
+
+func TestALayerOnARevsetBaseStartsOnThatCommitWithoutFreezing(t *testing.T) {
+	t.Parallel()
+	c, repo := userRepo(t)
+	c.Freeze = true
+	a, _ := twoChangeStack(t, repo)
+	must(t, repo, "bookmark", "create", "lane-base", "-r", "@--")
+	l := openAt(t, c, "lane-base")
+	defer l.discard(ctx)
+	if parent := changeAt(t, l.Dir(), "@-"); parent != a {
+		t.Errorf("the layer's parent is %q, want change A %q", parent, a)
+	}
+	if len(l.Unseen()) != 0 || l.Frozen() != "" || l.Base() != "lane-base" {
+		t.Errorf("unseen %v, frozen %q, base %q; want nothing unseen, nothing frozen and base lane-base", l.Unseen(), l.Frozen(), l.Base())
+	}
+}
+
+func TestALayerOnAnUnknownRevsetIsRefused(t *testing.T) {
+	t.Parallel()
+	c, repo := userRepo(t)
+	if l, err := c.Open(ctx, "task", "", "nosuchbookmark"); err == nil {
+		l.(*coderLayer).discard(ctx)
+		t.Fatal("opening on an unknown base succeeded, want a refusal")
+	}
+	for _, name := range workspaceNames(t, repo) {
+		if strings.HasPrefix(name, "alux-task-") {
+			t.Errorf("workspace %s was left behind", name)
+		}
+	}
+}
+
+func TestLandingOnABaseKeepsTheChangeAndLeavesAtAlone(t *testing.T) {
+	t.Parallel()
+	c, repo := userRepo(t)
+	must(t, repo, "bookmark", "create", "lane-base", "-r", "@-")
+	must(t, repo, "status")
+	at := commitOf(t, repo, "@")
+	l := openAt(t, c, "lane-base")
+	write(t, l.Dir(), "coder.txt", "coder\n")
+	w := closeKept(t, l).(*coderWork)
+	if _, err := w.LandOn(ctx, "lane-base", "lane-a"); err != nil {
+		t.Fatal(err)
+	}
+	if now := commitOf(t, repo, "@"); now != at {
+		t.Errorf("@ is commit %s, want it unchanged at %s", now, at)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "coder.txt")); !os.IsNotExist(err) {
+		t.Errorf("coder.txt is in the user's working copy (stat: %v)", err)
+	}
+	if got := changeAt(t, repo, "lane-a"); got != w.change {
+		t.Errorf("lane-a is on change %q, want the coder's change %q", got, w.change)
+	}
+	if parent, base := commitOf(t, repo, "lane-a-"), commitOf(t, repo, "lane-base"); parent != base {
+		t.Errorf("lane-a's parent is %s, want the base %s", parent, base)
+	}
+}
+
+func TestTwoLandingsOnOneBaseEachHoldOnlyTheirOwnFiles(t *testing.T) {
+	t.Parallel()
+	c, repo := userRepo(t)
+	must(t, repo, "bookmark", "create", "lane-base", "-r", "@-")
+	la, lb := openAt(t, c, "lane-base"), openAt(t, c, "lane-base")
+	write(t, la.Dir(), "a.txt", "a\n")
+	write(t, lb.Dir(), "b.txt", "b\n")
+	for _, land := range []struct {
+		l        *coderLayer
+		bookmark string
+	}{{la, "lane-a"}, {lb, "lane-b"}} {
+		if _, err := closeKept(t, land.l).(*coderWork).LandOn(ctx, "lane-base", land.bookmark); err != nil {
+			t.Fatal(err)
+		}
+	}
+	base := commitOf(t, repo, "lane-base")
+	for bookmark, want := range map[string]string{"lane-a": "a.txt", "lane-b": "b.txt"} {
+		if files := must(t, repo, "diff", "--name-only", "-r", bookmark); files != want {
+			t.Errorf("%s holds %q, want only %s", bookmark, files, want)
+		}
+		if parent := commitOf(t, repo, bookmark+"-"); parent != base {
+			t.Errorf("%s's parent is %s, want the base %s", bookmark, parent, base)
+		}
+	}
+}

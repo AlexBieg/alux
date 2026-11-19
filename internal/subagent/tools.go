@@ -168,10 +168,11 @@ func (m *Manager) Tools() []anthropic.ToolUnionParam {
 				},
 				"base": map[string]any{
 					"type": "string",
-					"enum": []string{BaseParent, BaseTrunk},
 					"description": "Where a coder or pair's workspace starts. \"@-\", the default, is the last commit of your working " +
 						"copy, and its change lands into @ with land_run. \"main\" is the repo's trunk, fetched first, for work " +
-						"that ships as its own PR: its change cannot be landed into @, only pushed or dropped. Other agents take no base.",
+						"that ships as its own PR: its change cannot be landed into @, only pushed or dropped. Any other jj revset " +
+						"must name exactly one commit other than the root; the coder is cut from it, and its change is landed as its " +
+						"own change with land_run base and bookmark. Other agents take no base.",
 				},
 				"seed": map[string]any{
 					"type": "array",

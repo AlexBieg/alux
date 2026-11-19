@@ -53,7 +53,7 @@ func (c *CoderLayers) lock() (func(), error) {
 
 // Open makes a workspace at @-, so neither the user's nor another instance's unfinished edits in @ reach the coder, and @ never moves.
 // With change set the workspace instead has that existing change checked out, and the coder's edits go into it;
-// with base subagent.BaseTrunk it is cut from the freshly fetched trunk instead of @-.
+// with base subagent.BaseTrunk it is cut from the freshly fetched trunk instead of @-, and with any other base from the one commit that revset names.
 func (c *CoderLayers) Open(ctx context.Context, label, change, base string) (subagent.Layer, error) {
 	name := fmt.Sprintf("alux-task-%d-%d", time.Now().Unix(), c.next.Add(1))
 	dir := filepath.Join(c.Root, name)
@@ -61,9 +61,15 @@ func (c *CoderLayers) Open(ctx context.Context, label, change, base string) (sub
 		return nil, err
 	}
 	l := &coderLayer{owner: c, name: name, dir: dir}
-	if change == "" && base == subagent.BaseTrunk {
-		l.trunk = c.Prepare.TrunkRev()
-		l.fetchTrunk(ctx)
+	if change == "" {
+		switch base {
+		case "", subagent.BaseParent:
+		case subagent.BaseTrunk:
+			l.trunk = c.Prepare.TrunkRev()
+			l.fetchTrunk(ctx)
+		default:
+			l.base = base
+		}
 	}
 	if err := l.add(ctx, change); err != nil {
 		return nil, err
@@ -92,6 +98,8 @@ type coderLayer struct {
 	frozen    string
 	// trunk is the revision a trunk-based layer was cut from, "" for one cut from @-; fetched says how fetching it went.
 	trunk, fetched string
+	// base is the revset a layer was cut from when it is neither @- nor trunk.
+	base string
 	// existing is set when the layer edits a change it did not create; before is that change's commit when the run began.
 	existing bool
 	before   string
@@ -145,6 +153,13 @@ func (l *coderLayer) add(ctx context.Context, change string) error {
 	}
 	if l.trunk != "" {
 		return l.addOnTrunk(ctx)
+	}
+	if l.base != "" {
+		commit, _, _, err := resolveCommit(ctx, l.owner.Repo, "base", l.base, "is it a bookmark, change id or revset in this repo?")
+		if err != nil {
+			return err
+		}
+		return l.addAt(ctx, commit)
 	}
 	if l.owner.Freeze {
 		at, err := jjStdout(ctx, l.owner.Repo, "log", "-r", "@", "--no-graph", "-T", `if(empty, "", change_id)`)
@@ -203,18 +218,23 @@ func fetchTrunkBranch(ctx context.Context, repo string, p *Prepare) string {
 
 // resolveTrunk is the one non-root commit trunk names in repo, with its short id and commit date; detail goes beside a resolve failure.
 func resolveTrunk(ctx context.Context, repo, trunk, detail string) (commit, short, date string, err error) {
-	out, err := jjStdout(ctx, repo, "log", "-r", trunk, "--no-graph",
+	return resolveCommit(ctx, repo, "trunk", trunk, detail)
+}
+
+// resolveCommit is the one non-root commit rev names in repo, with its short id and commit date; noun names rev in errors.
+func resolveCommit(ctx context.Context, repo, noun, rev, detail string) (commit, short, date string, err error) {
+	out, err := jjStdout(ctx, repo, "log", "-r", rev, "--no-graph",
 		"-T", `commit_id ++ " " ++ if(root, "root", "-") ++ " " ++ commit_id.short() ++ " " ++ committer.timestamp().format("%Y-%m-%d %H:%M") ++ "\n"`)
 	if err != nil {
-		return "", "", "", fmt.Errorf("trunk %s does not resolve in %s, so there is no trunk to start from (%s): %w", trunk, repo, detail, err)
+		return "", "", "", fmt.Errorf("%s %s does not resolve in %s, so there is no %s to start from (%s): %w", noun, rev, repo, noun, detail, err)
 	}
 	found := lines(out)
 	if len(found) != 1 {
-		return "", "", "", fmt.Errorf("trunk %s in %s names %d commits, so there is no one trunk commit to start from", trunk, repo, len(found))
+		return "", "", "", fmt.Errorf("%s %s in %s names %d commits, so there is no one %s commit to start from", noun, rev, repo, len(found), noun)
 	}
 	fields := strings.SplitN(found[0], " ", 4)
 	if len(fields) != 4 || fields[1] == "root" {
-		return "", "", "", fmt.Errorf("trunk %s in %s is the root commit, so there is no trunk to start from", trunk, repo)
+		return "", "", "", fmt.Errorf("%s %s in %s is the root commit, so there is no %s to start from", noun, rev, repo, noun)
 	}
 	return fields[0], fields[2], fields[3], nil
 }
@@ -254,7 +274,7 @@ func (l *coderLayer) Dir() string      { return l.dir }
 func (l *coderLayer) Origin() string   { return l.owner.Repo }
 func (l *coderLayer) Unseen() []string { return l.unseen }
 func (l *coderLayer) Frozen() string   { return short(l.frozen) }
-func (l *coderLayer) Base() string     { return baseOf(l.trunk) }
+func (l *coderLayer) Base() string     { return baseOf(l.trunk, l.base) }
 
 // Trunk names the trunk a trunk-based layer was cut from and how fetching it went.
 func (l *coderLayer) Trunk() string {
@@ -264,7 +284,10 @@ func (l *coderLayer) Trunk() string {
 	return "trunk " + l.trunk + " (" + l.fetched + ")"
 }
 
-func baseOf(trunk string) string {
+func baseOf(trunk, base string) string {
+	if base != "" {
+		return base
+	}
 	if trunk == "" {
 		return subagent.BaseParent
 	}
@@ -331,7 +354,7 @@ func (l *coderLayer) Close(ctx context.Context) (subagent.Work, error) {
 	if err := l.remove(ctx); err != nil {
 		return nil, err
 	}
-	return &coderWork{repo: l.owner, change: l.change, files: lines(files), existing: l.existing, before: l.before, trunk: l.trunk}, nil
+	return &coderWork{repo: l.owner, change: l.change, files: lines(files), existing: l.existing, before: l.before, trunk: l.trunk, base: l.base}, nil
 }
 
 // discard removes the workspace and abandons its change, for a layer no run ever used; a change it did not create stays.
@@ -372,11 +395,12 @@ type coderWork struct {
 	existing bool
 	before   string
 	trunk    string
+	base     string
 }
 
 func (w *coderWork) Change() string  { return short(w.change) }
 func (w *coderWork) Files() []string { return w.files }
-func (w *coderWork) Base() string    { return baseOf(w.trunk) }
+func (w *coderWork) Base() string    { return baseOf(w.trunk, w.base) }
 
 // Editing is the existing change the run edited in place, "" for one the run created.
 func (w *coderWork) Editing() string {
@@ -407,6 +431,39 @@ func (w *coderWork) Land(ctx context.Context) (string, error) {
 	}
 	if conflict == "conflict" {
 		text += " It conflicts with edits already in @: jj recorded the conflict, and the markers are in the files. Resolve them before anything else."
+	}
+	return text, nil
+}
+
+// LandOn rebases the change alone onto the one commit base names and sets bookmark on it, creating or moving it; @ is never touched.
+func (w *coderWork) LandOn(ctx context.Context, base, bookmark string) (string, error) {
+	unlock, err := w.repo.lock()
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
+	if w.existing {
+		return "", fmt.Errorf("change %s was edited in place, so it has descendants and is not moved onto %s", short(w.change), base)
+	}
+	commit, shortCommit, _, err := resolveCommit(ctx, w.repo.Repo, "base", base, "is it a bookmark, change id or revset in this repo?")
+	if err != nil {
+		return "", err
+	}
+	rev := "change_id(" + w.change + ")"
+	if _, err := jj(ctx, w.repo.Repo, "--ignore-working-copy", "rebase", "-r", rev, "-d", commit); err != nil {
+		return "", err
+	}
+	if _, err := jj(ctx, w.repo.Repo, "--ignore-working-copy", "bookmark", "set", bookmark, "-r", rev, "--allow-backwards"); err != nil {
+		return "", err
+	}
+	text := fmt.Sprintf("Landed change %s as bookmark %s on %s (commit %s): %s. Your working copy was not touched.",
+		short(w.change), bookmark, base, shortCommit, strings.Join(w.files, ", "))
+	conflict, err := jjStdout(ctx, w.repo.Repo, "--ignore-working-copy", "log", "-r", rev, "--no-graph", "-T", `if(conflict, "conflict")`)
+	if err != nil {
+		return text + " Checking it for a conflict failed (" + err.Error() + "); run jj log -r " + bookmark + ".", nil
+	}
+	if conflict == "conflict" {
+		text += " It conflicts with " + base + ": jj recorded the conflict in the change. Resolve it before pushing."
 	}
 	return text, nil
 }
