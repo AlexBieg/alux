@@ -30,6 +30,7 @@ stages:
   - spec: { checklist: dev-spec }
   - plan:
       checklist: dev-plan
+      min_version: 3
       out:
         base: string
         changes:
@@ -46,7 +47,7 @@ stages:
               base: string
               after: { type: array, items: { type: string } }
               repo: string
-  - base: { checklist: dev-base, inputs: { base: "${plan.base}" } }
+  - base: { checklist: dev-base, min_version: 2, inputs: { base: "${plan.base}" } }
   - each:
       foreach: { in: plan.changes, as: change, parallel: true, after: after }
       stages:
@@ -56,6 +57,7 @@ stages:
             max: 2
         - land:
             checklist: dev-land
+            min_version: 3
             commit: true
             inputs: { id: "${change.id}", name: "${change.name}", bookmark: "${change.bookmark}", base: "${change.base}" }
         - rounds:

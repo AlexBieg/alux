@@ -251,6 +251,26 @@ func TestAFailingRunStageReopensItsOnFailStageUntilItsMaxThenStops(t *testing.T)
 	}
 }
 
+const pinned = `schema: 2
+skill: pinned
+version: 1
+when: testing a checklist's minimum version
+requires:
+  tools: [str_replace_based_edit_tool]
+stages:
+  - plan: { checklist: plan-list, min_version: 2 }
+`
+
+func TestAFlowWhoseChecklistIsOlderThanItsStageNeedsDoesNotStart(t *testing.T) {
+	rig := coderFlow(t, map[string]string{"pinned": pinned, "plan-list": planList})
+	dir, _ := rig.h.dir()
+	_, err := rig.h.StartInputs("pinned", nil)
+	if err == nil || !strings.Contains(err.Error(), "checklist plan-list is version 1, and the stage needs 2 or later") ||
+		!strings.Contains(err.Error(), filepath.Join(dir, "plan-list.yaml")) {
+		t.Fatalf("starting with plan-list v1 under min_version 2 = %v; want it refused, naming the user's file", err)
+	}
+}
+
 func failingCheck(strict string) string {
 	return `schema: 2
 skill: failing

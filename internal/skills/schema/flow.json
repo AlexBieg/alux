@@ -150,7 +150,8 @@
         "on_fail": { "$ref": "#/$defs/name" },
         "max": { "type": "integer", "minimum": 1 },
         "strict": { "type": "boolean" },
-        "commit": { "type": "boolean" }
+        "commit": { "type": "boolean" },
+        "min_version": { "type": "integer", "minimum": 1 }
       }
     },
     "field": {

@@ -27,11 +27,13 @@ type Stage struct {
 	// Stages is what a foreach runs per item and a repeat runs per round.
 	Stages []Stage `json:"stages"`
 	// Inputs fills a checklist stage's inputs, with the same refs a run's input takes.
-	Inputs map[string]any      `json:"inputs"`
-	Out    map[string]OutField `json:"out"`
-	When   *StageCondition     `json:"when"`
-	OnFail string              `json:"on_fail"`
-	Max    int                 `json:"max"`
+	Inputs map[string]any `json:"inputs"`
+	// MinVersion is the oldest version of the checklist this stage runs with; an older one refuses the flow at start.
+	MinVersion int                 `json:"min_version"`
+	Out        map[string]OutField `json:"out"`
+	When       *StageCondition     `json:"when"`
+	OnFail     string              `json:"on_fail"`
+	Max        int                 `json:"max"`
 	// Strict fails the flow when this run or spawn stage fails, rather than stopping for a rerun or waiver.
 	Strict bool `json:"strict"`
 	// Commit marks a stage of a parallel foreach past which a lane keeps its place when an on_fail reopens a stage before the foreach.
@@ -299,6 +301,9 @@ func (s *Skill) checkStages(prefix string, list []Stage, sc scope, add func(stri
 		}
 		if st.Inputs != nil && st.Checklist == "" {
 			add("%s.inputs: only a checklist stage takes inputs; a spawn takes them under spawn", at)
+		}
+		if st.MinVersion != 0 && st.Checklist == "" {
+			add("%s.min_version: only a checklist stage has min_version", at)
 		}
 		switch {
 		case kinds != 1:

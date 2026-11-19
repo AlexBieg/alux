@@ -306,6 +306,10 @@ func (h *Host) loadChecklists(s *skills.Skill, bound *skills.Run, offered []stri
 			}
 			lists[st.Checklist] = c
 		}
+		if c.Version < st.MinVersion {
+			problems = append(problems, fmt.Errorf("stage %s: checklist %s is version %d, and the stage needs %d or later%s",
+				path, st.Checklist, c.Version, st.MinVersion, h.shadowing(st.Checklist)))
+		}
 		for _, in := range slices.Sorted(maps.Keys(st.Inputs)) {
 			if _, ok := c.Inputs[in]; !ok {
 				problems = append(problems, fmt.Errorf("stage %s: checklist %s has no input %s", path, st.Checklist, in))
@@ -320,6 +324,19 @@ func (h *Host) loadChecklists(s *skills.Skill, bound *skills.Run, offered []stri
 		}
 	})
 	return lists, errors.Join(problems...)
+}
+
+// shadowing names the user's file that hides the built-in of that name, as an aside to an error, or "" when there is none.
+func (h *Host) shadowing(name string) string {
+	dir, err := h.dir()
+	if err != nil {
+		return ""
+	}
+	path := filepath.Join(dir, name+".yaml")
+	if _, err := os.Stat(path); err != nil {
+		return ""
+	}
+	return fmt.Sprintf(": %s replaces the built-in, so update or delete it", path)
 }
 
 const stepPrefix = "alux_step_"
