@@ -712,8 +712,9 @@ The larger skills are flows built from sub-skills (`dev-*`, `pr-review-*`,
   BACKGROUND, SESSIONS (the other sessions) and MY PRS, whose rows open the
   PR in the browser.
   It collapses to a glyph rail when narrow; agents get hashed hats and
-  colours, and a pair is bracketed. A child is drawn under its parent's row;
-  a waiting one stays in NEEDS YOU, naming its parent.
+  colours, and a pair is bracketed. A child is drawn under its parent's row,
+  waiting or not: its prompts reach the user through the parent, so it never
+  joins NEEDS YOU.
 - **Expanded panel** overlay, hosting:
   - the subagent run view;
   - the skill graph view;

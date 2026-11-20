@@ -270,20 +270,19 @@ type sideItems struct {
 	land     []subagent.Run
 	procs    []procs.Info
 	skill    *session.SkillView
-	// own is this session, whose name titles the box; ownWorkers are its non-waiting children, drawn under its topic.
+	// own is this session, whose name titles the box; ownWorkers are its children, drawn under its topic.
 	own          *registry.Info
 	ownWorkers   []registry.Info
 	sessions     []registry.Info
 	needSessions []registry.Info
-	// nested is each child drawn under its parent's row; parentName is the parent of each waiting child.
-	nested     map[int]bool
-	parentName map[int]string
-	myPRs      []pickerRow
+	// nested is each child drawn under its parent's row.
+	nested map[int]bool
+	myPRs  []pickerRow
 }
 
-// nestWorkers moves each non-waiting child to just after its parent's row and names the parent of each waiting one.
+// nestWorkers moves each child to just after its parent's row.
 func (it *sideItems) nestWorkers() {
-	it.nested, it.parentName = map[int]bool{}, map[int]string{}
+	it.nested = map[int]bool{}
 	find := func(session string, not int, lists ...*[]registry.Info) (*[]registry.Info, int) {
 		for _, list := range lists {
 			if i := slices.IndexFunc(*list, func(s registry.Info) bool { return s.Session == session && s.PID != not }); i >= 0 {
@@ -292,15 +291,6 @@ func (it *sideItems) nestWorkers() {
 		}
 		return nil, -1
 	}
-	for _, w := range it.needSessions {
-		if w.ParentSession == "" {
-			continue
-		}
-		if list, i := find(w.ParentSession, w.PID, &it.needSessions, &it.sessions); list != nil {
-			it.parentName[w.PID] = cmp.Or((*list)[i].Topic, (*list)[i].Name)
-		}
-	}
-	// A child never moves into NEEDS YOU, whose length is the rail's count of what waits on the user.
 	for _, w := range slices.Clone(it.sessions) {
 		if w.ParentSession == "" || it.nested[w.PID] {
 			continue
@@ -325,7 +315,8 @@ func (m *Model) sideItems() sideItems {
 		own := m.Registry.OwnPID()
 		for _, s := range m.Registry.All(m.others, m.sessionState()) {
 			switch {
-			case s.PID != own && s.State == registry.Waiting:
+			// A child's prompts reach the user through its parent, so it never counts as waiting on them here.
+			case s.PID != own && s.State == registry.Waiting && s.ParentSession == "":
 				it.needSessions = append(it.needSessions, s)
 			default:
 				it.sessions = append(it.sessions, s)
@@ -716,7 +707,7 @@ func (m *Model) agentSideRow(run subagent.Run, width int) sideRow {
 
 // sessionSideRow is a pane's state dot and topic across the full width, its project and doing under it, this pane marked; a click switches to a
 // served session, or else opens the workspace view when there is a pool.
-func (m *Model) sessionSideRow(s registry.Info, parent string, width int) sideRow {
+func (m *Model) sessionSideRow(s registry.Info, width int) sideRow {
 	target := sideTarget{workspaces: m.Land != nil}
 	if s.PID != m.Registry.OwnPID() && m.CanAttach != nil && m.CanAttach(s.PID) {
 		target = sideTarget{pid: s.PID}
@@ -738,9 +729,6 @@ func (m *Model) sessionSideRow(s registry.Info, parent string, width int) sideRo
 	var under []string
 	if place != "" {
 		under = append(under, place)
-	}
-	if parent != "" {
-		under = append(under, "under "+parent)
 	}
 	if len(under) == 0 {
 		lines := wrappedGlyphRows(glyph, name, ink, word, width, sessionTitleRows)
@@ -784,12 +772,12 @@ func (m *Model) paneSideRows(it sideItems, list []registry.Info, width int) []si
 // paneSideRow is a session's or worker's row, a nested child drawn behind a bracket in a gutter;
 // more is whether a nested child follows, so the rail must reach past this row's lower lines.
 func (m *Model) paneSideRow(it sideItems, s registry.Info, more bool, width int) sideRow {
-	draw := func(parent string, width int) sideRow { return m.workerSideRow(s, parent, width) }
+	draw := func(width int) sideRow { return m.workerSideRow(s, width) }
 	if s.Worker == "" {
-		draw = func(parent string, width int) sideRow { return m.sessionSideRow(s, parent, width) }
+		draw = func(width int) sideRow { return m.sessionSideRow(s, width) }
 	}
 	if !it.nested[s.PID] {
-		row := draw(it.parentName[s.PID], width)
+		row := draw(width)
 		if more {
 			for j := 1; j < len(row.lines); j++ {
 				row.lines[j] = dimStyle.Render("│") + ansi.Cut(row.lines[j], 1, width)
@@ -801,7 +789,7 @@ func (m *Model) paneSideRow(it sideItems, s registry.Info, more bool, width int)
 	if more {
 		top, rest = "├", "│"
 	}
-	row := draw("", width-1)
+	row := draw(width - 1)
 	for j, line := range row.lines {
 		g := rest
 		if j == 0 {
@@ -815,8 +803,8 @@ func (m *Model) paneSideRow(it sideItems, s registry.Info, more bool, width int)
 	return row
 }
 
-// workerSideRow is a headless session's dot, worker key and worker state, its stage, workspace and waiting parent under it.
-func (m *Model) workerSideRow(s registry.Info, parent string, width int) sideRow {
+// workerSideRow is a headless session's dot, worker key and worker state, its stage and workspace under it.
+func (m *Model) workerSideRow(s registry.Info, width int) sideRow {
 	target := sideTarget{workspaces: m.Land != nil, stop: s.PID, stopName: "worker " + s.Worker}
 	if s.PID != m.Registry.OwnPID() && m.CanAttach != nil && m.CanAttach(s.PID) {
 		target.pid = s.PID
@@ -837,9 +825,6 @@ func (m *Model) workerSideRow(s registry.Info, parent string, width int) sideRow
 	}
 	if s.Workspace != "" {
 		under = append(under, s.Workspace+"@")
-	}
-	if parent != "" {
-		under = append(under, "under "+parent)
 	}
 	if len(under) == 0 {
 		return sideRow{lines: []string{head}, target: target}

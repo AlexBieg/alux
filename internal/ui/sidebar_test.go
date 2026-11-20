@@ -80,6 +80,23 @@ func TestAWorkerRowIsDrawnIndentedStraightAfterItsParentsRow(t *testing.T) {
 	}
 }
 
+func TestAWaitingWorkerStaysUnderItsParentAndOutOfNeedsYou(t *testing.T) {
+	m, _ := harness(t, 140, 30)
+	m.Registry = registry.New(t.TempDir(), "here", "/tmp/here")
+	m.setSidebar(true)
+	send(m, SessionsMsg{Sessions: []registry.Info{
+		{PID: 2, Name: "headless", Worker: "ABC-1", ParentSession: "p1", State: registry.Waiting},
+		{PID: 1, Name: "pane", Session: "p1", State: registry.Working},
+	}})
+	box := plainBox(m)
+	lines := strings.Split(box, "\n")
+	parent := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "pane") })
+	worker := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "ABC-1") })
+	if strings.Contains(box, "NEEDS YOU") || parent < 0 || worker != parent+1 {
+		t.Errorf("the waiting worker is not nested under its parent outside NEEDS YOU:\n%s", box)
+	}
+}
+
 func TestThisSessionNamesTheBoxWithItsTopicAndWorkersUnderneathAndOnlyTheWorkersAreStops(t *testing.T) {
 	m, _ := harness(t, 140, 30)
 	m.Registry = registry.New(t.TempDir(), "here", "/tmp/here")
