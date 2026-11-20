@@ -17,17 +17,16 @@ import (
 
 // TranscriptEvent is one thing a subagent run did, in the order it did it.
 type TranscriptEvent struct {
-	Time   time.Time         `json:"time"`
-	Kind   string            `json:"kind"`
-	ID     string            `json:"id,omitempty"`
-	Name   string            `json:"name,omitempty"`
-	Label  string            `json:"label,omitempty"`
-	Tool   agent.ToolKind    `json:"tool,omitempty"`
-	Input  json.RawMessage   `json:"input,omitempty"`
-	Output string            `json:"output,omitempty"`
-	Failed bool              `json:"failed,omitempty"`
-	Text   string            `json:"text,omitempty"`
-	Rules  []agent.FiredRule `json:"rules,omitempty"`
+	Time   time.Time       `json:"time"`
+	Kind   string          `json:"kind"`
+	ID     string          `json:"id,omitempty"`
+	Name   string          `json:"name,omitempty"`
+	Label  string          `json:"label,omitempty"`
+	Tool   agent.ToolKind  `json:"tool,omitempty"`
+	Input  json.RawMessage `json:"input,omitempty"`
+	Output string          `json:"output,omitempty"`
+	Failed bool            `json:"failed,omitempty"`
+	Text   string          `json:"text,omitempty"`
 }
 
 // TranscriptEvent kinds.
@@ -41,7 +40,6 @@ const (
 	TranscriptUser   = "user"
 	TranscriptReset  = "reset"
 	TranscriptSeed   = "seed"
-	TranscriptRules  = "rules"
 )
 
 const (
@@ -203,13 +201,7 @@ func (r *recorder) watch(cb *agent.Callbacks) {
 	if r == nil {
 		return
 	}
-	onText, onResult, onCall, onRules := cb.OnText, cb.OnToolResult, cb.OnCall, cb.OnRules
-	cb.OnRules = func(rules []agent.FiredRule) {
-		r.add(TranscriptEvent{Kind: TranscriptRules, Rules: rules})
-		if onRules != nil {
-			onRules(rules)
-		}
-	}
+	onText, onResult, onCall := cb.OnText, cb.OnToolResult, cb.OnCall
 	cb.OnText = func(delta string) {
 		r.mu.Lock()
 		r.text.WriteString(delta)

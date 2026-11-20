@@ -53,27 +53,6 @@ func TestARunsTranscriptHoldsItsTaskTextToolCallsAndReportInOrder(t *testing.T) 
 	}
 }
 
-func TestFiredRulesReachTheTranscriptByIDAndModeAndStillReachTheUI(t *testing.T) {
-	dir := t.TempDir()
-	tr := NewTranscript(dir, "sess1")
-	var shown []agent.FiredRule
-	cb := agent.Callbacks{OnRules: func(rules []agent.FiredRule) { shown = rules }}
-	tr.Watch(&cb)
-	cb.OnRules([]agent.FiredRule{{ID: "rec_1", Mode: "hold", Subject: "acme/app", Title: "the probe rule"}})
-
-	events, err := ReadTranscript(dir, "sess1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(events) != 1 || events[0].Kind != TranscriptRules || len(events[0].Rules) != 1 ||
-		events[0].Rules[0] != (agent.FiredRule{ID: "rec_1", Mode: "hold"}) {
-		t.Fatalf("events = %+v, want one rules event carrying rec_1 as a hold and no title", events)
-	}
-	if len(shown) != 1 || shown[0].Title != "the probe rule" {
-		t.Fatalf("UI callback got %+v", shown)
-	}
-}
-
 func TestANavigatorKeepsATranscriptOfItsOwn(t *testing.T) {
 	m, _ := manager(t, withViewingPlanner(paired()), finishing(
 		mockapi.Turn{Tools: []mockapi.ToolUse{viewUse("p1", "a.go")}},

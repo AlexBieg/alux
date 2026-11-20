@@ -176,6 +176,10 @@ type Callbacks struct {
 	OnToolResult func(id, label, output string, kind ToolKind)
 	// OnRules names the rules a turn's calls just fired.
 	OnRules func(rules []FiredRule)
+	// OnHold names a call that hold rules stopped before it ran, and the rules that stopped it.
+	OnHold func(call Call, rules []FiredRule)
+	// OnRequest fires once per model request that returned a message.
+	OnRequest func(r Request)
 	// OnCall fires once per tool call with its input and answer, refused or interrupted ones included.
 	OnCall func(call Call, result anthropic.ContentBlockParamUnion)
 	// OnScreen carries a shell command's verdict, by call id, before the command's box exists.
@@ -207,6 +211,20 @@ func (cb Callbacks) toolEnd(id, name string, res anthropic.ContentBlockParamUnio
 func (cb Callbacks) toolResult(id, label, output string, kind ToolKind) {
 	if cb.OnToolResult != nil {
 		cb.OnToolResult(id, label, output, kind)
+	}
+}
+
+// Request is one model request as it came back: the model that answered, its usage, and how long it took.
+type Request struct {
+	Model      string
+	Usage      Usage
+	StopReason string
+	Latency    time.Duration
+}
+
+func (cb Callbacks) request(r Request) {
+	if cb.OnRequest != nil {
+		cb.OnRequest(r)
 	}
 }
 
@@ -538,7 +556,9 @@ func (a *Agent) RunTurn(ctx context.Context, history []anthropic.MessageParam, c
 
 		// Every request passes here, and only a pause resend ends on an assistant message.
 		messages = settled(messages, true)
+		sent := time.Now()
 		msg, said, err := a.stream(ctx, messages, cb)
+		took := time.Since(sent)
 		if err != nil {
 			if ctx.Err() != nil || errors.Is(err, context.Canceled) {
 				// Whatever the model had said stays in history as plain text. The thinking and
@@ -553,7 +573,9 @@ func (a *Agent) RunTurn(ctx context.Context, history []anthropic.MessageParam, c
 			return result(messages, "error: "+err.Error(), replies, usage)
 		}
 
-		if reported := a.usageOf(msg); reported.Known() {
+		reported := a.usageOf(msg)
+		cb.request(a.requestOf(msg, reported, took))
+		if reported.Known() {
 			usage = reported
 			if cb.OnUsage != nil {
 				cb.OnUsage(usage)
@@ -798,7 +820,7 @@ func (a *Agent) runTool(ctx context.Context, call Call, cb Callbacks) (res anthr
 		return a.compose(ctx, call, cb)
 	}
 	// Ahead of the gate, so the person is never asked to approve a call the agent may withdraw.
-	if held := a.holdForRules(ctx, call); held != nil {
+	if held := a.holdForRules(ctx, call, cb); held != nil {
 		return *held
 	}
 	if tool, target := suggestedTool(ctx, call); tool != "" && cb.suggestions != nil {
@@ -1092,13 +1114,13 @@ func refusedResult(id, reason string) anthropic.ContentBlockParamUnion {
 // It is how a subagent that ran out of budget is made to say what it did not finish: stopping
 // mid-task is survivable, but only if the remainder is named precisely enough that another run
 // could be handed it. Empty on any error, since a failed report must not read as a finished one.
-func (a *Agent) Finalize(ctx context.Context, history []anthropic.MessageParam, instruction string) string {
-	said, _ := a.FinalizeWith(ctx, history, instruction, 1000)
+func (a *Agent) Finalize(ctx context.Context, history []anthropic.MessageParam, instruction string, cb Callbacks) string {
+	said, _ := a.FinalizeWith(ctx, history, instruction, 1000, cb)
 	return said
 }
 
 // FinalizeWith is Finalize with its output cap given and its error returned.
-func (a *Agent) FinalizeWith(ctx context.Context, history []anthropic.MessageParam, instruction string, limit int64) (string, error) {
+func (a *Agent) FinalizeWith(ctx context.Context, history []anthropic.MessageParam, instruction string, limit int64, cb Callbacks) (string, error) {
 	if a.Standing == nil {
 		return "", errNoRules
 	}
@@ -1123,6 +1145,7 @@ func (a *Agent) FinalizeWith(ctx context.Context, history []anthropic.MessagePar
 			option.WithHeaderAdd("anthropic-beta", contextManagementBeta),
 			option.WithJSONSet("context_management", a.contextEdits()))
 	}
+	sent := time.Now()
 	msg, err := c.Messages.New(ctx, anthropic.MessageNewParams{
 		Model:     anthropic.Model(model),
 		MaxTokens: limit,
@@ -1136,6 +1159,7 @@ func (a *Agent) FinalizeWith(ctx context.Context, history []anthropic.MessagePar
 	if err != nil {
 		return "", err
 	}
+	cb.request(a.requestOf(*msg, a.usageOf(*msg), time.Since(sent)))
 	var b strings.Builder
 	for _, block := range msg.Content {
 		if block.Type == "text" {
@@ -1163,6 +1187,15 @@ func (a *Agent) usageOf(msg anthropic.Message) Usage {
 		CacheRead:  msg.Usage.CacheReadInputTokens,
 		CacheWrite: msg.Usage.CacheCreationInputTokens,
 	}
+}
+
+// requestOf names the model the reply reports, or the one asked for when it reports none.
+func (a *Agent) requestOf(msg anthropic.Message, u Usage, took time.Duration) Request {
+	model := string(msg.Model)
+	if model == "" {
+		model = a.ModelID()
+	}
+	return Request{Model: model, Usage: u, StopReason: string(msg.StopReason), Latency: took}
 }
 
 // stream issues one request and feeds deltas to the callbacks. It returns the accumulated message

@@ -24,6 +24,7 @@ import (
 	"github.com/alexbieg/alux/internal/classify"
 	"github.com/alexbieg/alux/internal/commands"
 	"github.com/alexbieg/alux/internal/compact"
+	"github.com/alexbieg/alux/internal/events"
 	"github.com/alexbieg/alux/internal/guardian"
 	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/mine"
@@ -316,6 +317,9 @@ type Session struct {
 
 	// Transcript records every turn's prompt, text and tool calls; nil records nothing. Set before Start.
 	Transcript *subagent.Transcript
+	// Events records each turn's tool calls, model requests and rules for usage queries; nil records nothing. Set before Start.
+	Events *events.Log
+	turns  int
 
 	// Sequences logs each turn's tool calls as symbols for the workflow miner; nil logs nothing. Set before Start.
 	Sequences *mine.Recorder
@@ -1193,6 +1197,8 @@ func (s *Session) turn(prompt string) agent.Result {
 	}
 	abandon := make(chan struct{})
 	s.cancel, s.abandon = cancel, abandon
+	s.turns++
+	turn := s.turns
 	s.mu.Unlock()
 	defer cancel()
 
@@ -1208,6 +1214,7 @@ func (s *Session) turn(prompt string) agent.Result {
 	cb := s.callbacks(isLive, hold)
 	s.Transcript.User(prompt)
 	s.Transcript.Watch(&cb)
+	s.Events.Watch(&cb, events.Who{Agent: events.Main, Turn: turn})
 	defer s.Transcript.Flush()
 	endSequence := s.Sequences.Watch(prompt, s.agent.ModelID(), agent.PromptVersion(s.agent.Standing), &cb)
 

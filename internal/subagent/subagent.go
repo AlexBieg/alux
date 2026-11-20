@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/alexbieg/alux/internal/agent"
+	"github.com/alexbieg/alux/internal/events"
 	"github.com/alexbieg/alux/internal/guardian"
 	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/project"
@@ -410,6 +411,8 @@ type Manager struct {
 	PeerLog func(PeerExchange)
 	// Transcripts is the directory each run's transcript is written to, by dispatch id. Empty writes none.
 	Transcripts string
+	// Events records every run's tool calls, model requests and rules in the session's usage log. Nil records nothing.
+	Events *events.Log
 	// Session is copied into every record, naming the process that made it.
 	Session string
 
@@ -999,10 +1002,11 @@ func (m *Manager) loop(ctx, work context.Context, def *Definition, task, extra s
 		companion.watch(&cb)
 	}
 	t.transcript.watch(&cb)
+	m.Events.Watch(&cb, events.Who{Agent: def.Name, Run: h.run.Dispatch})
 	res := inner.RunTurn(work, first, cb)
 	var refused string
 	for res.StopReason == agent.StepLimit && h.detached() {
-		granted, account := m.extend(work, inner, res.History, h)
+		granted, account := m.extend(work, inner, res.History, h, cb)
 		if !granted {
 			refused = account
 			if work.Err() != nil {
@@ -1038,7 +1042,7 @@ func (m *Manager) loop(ctx, work context.Context, def *Definition, task, extra s
 		if refused != "" {
 			return withParting(head+" "+strings.ReplaceAll(refused, "\n", " "), def, parting), nil
 		}
-		if said := inner.Finalize(closing, res.History, stoppedEarly); said != "" {
+		if said := inner.Finalize(closing, res.History, stoppedEarly, cb); said != "" {
 			return withParting(head+" "+strings.ReplaceAll(said, "\n", " "), def, parting), nil
 		}
 		return withParting(head+" Its closing report did not arrive, so what it left unfinished is unknown.", def, parting), nil
@@ -1047,13 +1051,13 @@ func (m *Manager) loop(ctx, work context.Context, def *Definition, task, extra s
 		if refused != "" {
 			return withParting(stopped+" More turns were not granted. "+strings.ReplaceAll(refused, "\n", " "), def, parting), nil
 		}
-		if said := inner.Finalize(ctx, res.History, outOfBudget); said != "" {
+		if said := inner.Finalize(ctx, res.History, outOfBudget, cb); said != "" {
 			return withParting(stopped+" "+strings.ReplaceAll(said, "\n", " "), def, parting), nil
 		}
 		return withParting(stopped, def, parting), nil
 	case agent.ContextFull:
 		stopped := fmt.Sprintf("Stopped after %d steps without finishing because its context window was full.", h.steps())
-		if said := inner.Finalize(ctx, res.History, contextFull); said != "" {
+		if said := inner.Finalize(ctx, res.History, contextFull, cb); said != "" {
 			return withParting(stopped+" "+strings.ReplaceAll(said, "\n", " "), def, parting), nil
 		}
 		return withParting(stopped, def, parting), nil

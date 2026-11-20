@@ -228,8 +228,8 @@ func (m *Manager) askMain(h *handle) agent.Handler {
 const wantMore = `You have used all your turns and the task is unfinished. Do not call tools. Reply with one short paragraph for the agent that dispatched you, who will decide whether you get more: what you completed, then "Still unfinished:" and what remains, and roughly how many more turns you need.`
 
 // extend asks for another budget, returning the grant and the run's account, its report on a no.
-func (m *Manager) extend(ctx context.Context, inner *agent.Agent, history []anthropic.MessageParam, h *handle) (bool, string) {
-	account := inner.Finalize(ctx, history, wantMore)
+func (m *Manager) extend(ctx context.Context, inner *agent.Agent, history []anthropic.MessageParam, h *handle, cb agent.Callbacks) (bool, string) {
+	account := inner.Finalize(ctx, history, wantMore, cb)
 	h.activity("asking for more turns")
 	ch, err := m.Roster.post(h, KindExtension, account)
 	if err != nil {

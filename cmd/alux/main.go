@@ -23,6 +23,7 @@ import (
 	"github.com/alexbieg/alux/internal/awake"
 	"github.com/alexbieg/alux/internal/classify"
 	"github.com/alexbieg/alux/internal/commands"
+	"github.com/alexbieg/alux/internal/events"
 	"github.com/alexbieg/alux/internal/guardian"
 	"github.com/alexbieg/alux/internal/jobs"
 	"github.com/alexbieg/alux/internal/llm"
@@ -322,6 +323,9 @@ func run() error {
 	}
 	sessionID := subagent.NewID()
 	agents.Session = sessionID
+	usage := events.New(events.DefaultDir(), sessionID)
+	usage.Start()
+	agents.Events = usage
 	if path := subagent.DefaultDispatchLog(); path != "" {
 		agents.Log = subagent.FileLog(path)
 	}
@@ -454,6 +458,7 @@ func run() error {
 	s.Awake = keeper
 	s.ID = sessionID
 	s.Transcript = subagent.NewTranscript(subagent.DefaultSessionDir(), sessionID)
+	s.Events = usage
 	s.Sequences = mine.NewRecorder(mine.DefaultDir(), sessionID)
 	if !isWorker {
 		s.Mine = func() { _ = mine.Run(mine.DefaultDir()) }
@@ -577,7 +582,10 @@ func run() error {
 	}
 	workspace, transcript := project.Workspace(), s.Transcript.Path()
 	reg.Publish(registry.Patch{Session: &sessionID, Workspace: &workspace, Transcript: &transcript})
-	defer reg.Remove()
+	defer func() {
+		reg.Remove()
+		usage.End()
+	}()
 
 	var run *workerRun
 	var watchParent bool

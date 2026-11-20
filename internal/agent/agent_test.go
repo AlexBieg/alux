@@ -400,7 +400,7 @@ func TestAPlainAgentNeverAsksTheServerToClearToolResults(t *testing.T) {
 		t.Errorf("edits = %v, want exactly %v — no tool result may be cleared", types, want)
 	}
 
-	a.Finalize(context.Background(), user("go"), "report")
+	a.Finalize(context.Background(), user("go"), "report", Callbacks{})
 	if cm, sent := server.LastRequest()["context_management"]; sent {
 		t.Errorf("a plain agent's Finalize sent context_management %v", cm)
 	}
@@ -480,7 +480,7 @@ func TestFinalizeOnAnOptedInAgentSendsTheSameEdits(t *testing.T) {
 	a.ClearToolResults = true
 	a.ExcludeTools = []string{"ask_main"}
 
-	if said := a.Finalize(context.Background(), user("go"), "report"); said != "Still unfinished: the rest" {
+	if said := a.Finalize(context.Background(), user("go"), "report", Callbacks{}); said != "Still unfinished: the rest" {
 		t.Fatalf("Finalize said %q", said)
 	}
 	if beta := server.LastHeaderValues("anthropic-beta"); !slices.Contains(beta, contextManagementBeta) {

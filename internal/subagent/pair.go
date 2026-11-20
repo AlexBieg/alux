@@ -306,7 +306,7 @@ const settleTokens = 12000
 
 // settle asks an agent out of turns for its answer and keeps the exchange so the conversation can go on.
 func settle(ctx context.Context, a *agent.Agent, history []anthropic.MessageParam, instruction string) (string, []anthropic.MessageParam, error) {
-	said, err := a.FinalizeWith(ctx, history, instruction, settleTokens)
+	said, err := a.FinalizeWith(ctx, history, instruction, settleTokens, agent.Callbacks{})
 	if err != nil {
 		return "", history, err
 	}
@@ -724,7 +724,7 @@ func (p *peer) close(ctx context.Context, stop string) string {
 	p.h.consulting(true)
 	p.steps = 0
 	p.rec.add(TranscriptEvent{Kind: TranscriptUser, Text: instruction})
-	said, err := p.agent.FinalizeWith(ctx, p.history, instruction, 1000)
+	said, err := p.agent.FinalizeWith(ctx, p.history, instruction, 1000, agent.Callbacks{})
 	p.rec.finish(said, err)
 	p.logExchange(ExchangeClosing, instruction, said, agent.Result{}, err)
 	p.h.finish(summary + said)

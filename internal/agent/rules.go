@@ -516,13 +516,20 @@ func (r *RuleInjector) fires(call records.Call) ([]records.Rule, records.Call) {
 // holdForRules answers a call that a hold rule stops: it does not run, and the rule follows the turn's results if
 // it has not been shown. A rule without a condition then lets the same call run; one with a condition lets only an
 // identical retry run.
-func (a *Agent) holdForRules(ctx context.Context, call Call) *anthropic.ContentBlockParamUnion {
+func (a *Agent) holdForRules(ctx context.Context, call Call, cb Callbacks) *anthropic.ContentBlockParamUnion {
 	if a.Standing == nil {
 		return nil
 	}
 	rules := a.Standing.held(a.ruleCall(ctx, call), call.Input, tools.Dir(ctx))
 	if len(rules) == 0 {
 		return nil
+	}
+	if cb.OnHold != nil {
+		stopped := make([]FiredRule, len(rules))
+		for i, h := range rules {
+			stopped[i] = FiredRule{ID: h.rule.ID, Mode: h.rule.Mode, Subject: h.rule.Subject, Title: h.rule.Title}
+		}
+		cb.OnHold(call, stopped)
 	}
 	var names, lines []string
 	for _, h := range rules {

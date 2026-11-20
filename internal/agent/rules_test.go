@@ -223,7 +223,7 @@ func TestAnAgentWithNoRuleInjectorSendsNothing(t *testing.T) {
 	if !strings.Contains(res.StopReason, errNoRules.Error()) {
 		t.Fatalf("stop reason = %q, want the missing-rules refusal", res.StopReason)
 	}
-	if _, err := a.FinalizeWith(t.Context(), user("hello"), "report", 100); err != errNoRules {
+	if _, err := a.FinalizeWith(t.Context(), user("hello"), "report", 100, Callbacks{}); err != errNoRules {
 		t.Fatalf("FinalizeWith error = %v, want the missing-rules refusal", err)
 	}
 	if n := server.RequestCount(); n != 0 {

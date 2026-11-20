@@ -615,7 +615,7 @@ func TestRealAPIFinalizesWithClearingAndNoThinkingConfig(t *testing.T) {
 	}
 
 	report := a.Finalize(context.Background(), run.History,
-		"Your budget is spent. Report what you did and what is still unfinished.")
+		"Your budget is spent. Report what you did and what is still unfinished.", Callbacks{})
 	if report == "" {
 		t.Fatalf("Finalize returned no report; the API said: %v", rejected)
 	}
