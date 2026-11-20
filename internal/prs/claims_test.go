@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/alexbieg/alux/internal/agent"
 )
 
 func claimsPoller(cache *Cache, session string) *Poller {
@@ -23,6 +25,40 @@ func TestCreateClaimsTheNewPR(t *testing.T) {
 	claims, err := cache.readClaims()
 	if c := claims["o/r#9"]; err != nil || c.Session != "s1" || !c.ClaimedAt.Equal(now) {
 		t.Fatalf("claims = %v, %v; want o/r#9 owned by s1", claims, err)
+	}
+}
+
+func TestClaimToolClaimsThePRInTheConfiguredRepo(t *testing.T) {
+	cache := &Cache{dir: t.TempDir()}
+	if res := claimsPoller(cache, "s1").runClaim(context.Background(), call(`{"number":9}`), agent.Callbacks{}); isError(res) {
+		t.Fatal("pr_claim failed")
+	}
+	if claims, _ := cache.readClaims(); claims["o/r#9"].Session != "s1" {
+		t.Errorf("claims = %v; want o/r#9 owned by s1", claims)
+	}
+}
+
+func TestClaimToolAsksBeforeTakingAnotherSessionsPR(t *testing.T) {
+	cache := &Cache{dir: t.TempDir()}
+	if _, err := claimsPoller(cache, "s1").ClaimCommand("O/R#9"); err != nil {
+		t.Fatal(err)
+	}
+	asked := 0
+	answer := func(yes bool) agent.Callbacks {
+		return agent.Callbacks{Require: func(context.Context, string, string, string) bool { asked++; return yes }}
+	}
+	b := claimsPoller(cache, "s2")
+	if res := b.runClaim(context.Background(), call(`{"number":9}`), answer(false)); !isError(res) {
+		t.Fatal("a declined claim reported success")
+	}
+	if claims, _ := cache.readClaims(); claims["o/r#9"].Session != "s1" {
+		t.Fatalf("a declined claim moved the PR: %v", claims)
+	}
+	if res := b.runClaim(context.Background(), call(`{"number":9}`), answer(true)); isError(res) || asked != 2 {
+		t.Fatalf("approved claim failed or asked %d times, want 2", asked)
+	}
+	if claims, _ := cache.readClaims(); claims["o/r#9"].Session != "s2" {
+		t.Errorf("an approved claim left the PR with %v", claims)
 	}
 }
 

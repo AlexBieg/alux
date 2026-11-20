@@ -123,6 +123,7 @@ Some tools are offered only when their feature is configured.
 | `calendar_list_writable`, `calendar_list_events`, `calendar_create_event`, `calendar_delete_event` | macOS calendars | agent, calendar |
 | `pr_queue`, `pr_detail`, `pr_diff` | Read pull requests | prs |
 | `pr_create`, `pr_edit`, `pr_push` | Author pull requests | prs |
+| `pr_claim` | Own a PR when the user asks; asks first if another session owns it | prs |
 | `pr_pending_review`, `pr_pending_review_discard`, `pr_thread_reply`, `pr_review_bot_run` | Review actions | prs |
 | `review_load`, `submit_findings`, `pr_findings` | Local review storage and persona findings | prs |
 | `mcp__<server>__<tool>` | Every connected MCP server's tools | mcpclient |
@@ -528,10 +529,12 @@ The larger skills are flows built from sub-skills (`dev-*`, `pr-review-*`,
   the app to test from the changed paths.
 - **Stacks**: finds PRs above and below by head and base; merged PRs are
   detected for the sweep.
-- **Ownership**: `pr_create` and `/claim` make a session a PR's owner
-  (`claims.json` beside the cache); a new review from someone else, or more
-  unresolved threads, on an owned PR wakes that session to act on it.
-  Workers included. A claim is dropped once its session exits.
+- **Ownership**: `pr_create`, `/claim` and `pr_claim` (the agent's, when
+  asked) make a session a PR's owner (`claims.json` beside the cache); a new
+  review from someone else, more unresolved threads, or a moved base on an
+  owned PR wakes that session to act on it. Workers included. A claim is
+  dropped once its session exits. The sidebar's MY PRS marks a claimed PR ▣,
+  dim when another session holds it.
 
 ## Code review
 

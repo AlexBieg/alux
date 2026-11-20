@@ -1,6 +1,7 @@
 package prs
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,9 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/alexbieg/alux/internal/agent"
+	"github.com/anthropics/anthropic-sdk-go"
 )
 
 // claim is the session that owns a PR, keyed in claims.json by "owner/name#number".
@@ -126,6 +130,56 @@ func (p *Poller) ref(arg string) (string, error) {
 }
 
 var errNoClaims = errors.New("PR claims need the shared PR cache, which this session does not have")
+
+const claimTool = "pr_claim"
+
+func claimParam() anthropic.ToolUnionParam {
+	return anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{
+		Name: claimTool,
+		Description: anthropic.String("Claim a pull request for this session when the user asks, as /claim does: new reviews, " +
+			"more unresolved threads or a moved base on it then wake this session. Local only: nothing is posted to GitHub. " +
+			"An unclaimed PR is claimed unasked; one another session owns stops for the user's approval, since it takes the PR from that session."),
+		InputSchema: anthropic.ToolInputSchemaParam{
+			Properties: map[string]any{
+				"number": map[string]any{"type": "integer", "description": "The PR number."},
+				"repo":   map[string]any{"type": "string", "description": "owner/name. Optional when only one repo is configured."},
+			},
+			Required:    []string{"number"},
+			ExtraFields: map[string]any{"additionalProperties": false},
+		},
+	}}
+}
+
+func (p *Poller) runClaim(ctx context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+	var in prTarget
+	if err := decodeStrict(call.Input, &in); err != nil {
+		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+	}
+	label := fmt.Sprintf("PR #%d claim", in.Number)
+	arg := in.Repo + "#" + strconv.Itoa(in.Number)
+	if holder, err := p.holder(arg); err == nil && holder != "" && holder != p.Session {
+		reason := "it takes the PR from session " + holder + ", whose wakes on it stop"
+		if res, ok := ask(ctx, cb, call, asks, label, "claim "+arg+" from session "+holder, reason); !ok {
+			return res
+		}
+	}
+	started(call, cb, label)
+	out, err := p.ClaimCommand(arg)
+	return finished(call, cb, label, out, err)
+}
+
+// holder is the session that holds the PR arg names, "" when none does.
+func (p *Poller) holder(arg string) (string, error) {
+	if p.cache == nil {
+		return "", errNoClaims
+	}
+	key, err := p.ref(arg)
+	if err != nil {
+		return "", err
+	}
+	claims, err := p.cache.readClaims()
+	return claims[key].Session, err
+}
 
 // ClaimCommand is /claim: this session takes the PR, from whichever session held it.
 func (p *Poller) ClaimCommand(arg string) (string, error) {
