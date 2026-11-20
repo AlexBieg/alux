@@ -29,6 +29,8 @@ type RepoState struct {
 	Err       error
 	// Claims maps each claimed PR's number to whether this session is the one holding it.
 	Claims map[int]bool
+	// Holders maps each claimed PR's number to the id of the session holding it.
+	Holders map[int]string
 }
 
 type Poller struct {
@@ -58,8 +60,8 @@ type Poller struct {
 
 	mu     sync.Mutex
 	states map[string]entry
-	// held is the claims as last read, by claims key: whether this session holds each.
-	held map[string]bool
+	// held is the claims as last read: the session holding each claims key.
+	held map[string]string
 	ci   ciState
 	busy sync.Mutex
 }
@@ -184,8 +186,8 @@ func (p *Poller) Snapshot() []RepoState {
 		if !ok {
 			continue
 		}
-		s := RepoState{Repo: repo.Slug(), Viewer: e.Viewer, Queue: e.Queue, Stack: e.Stack, Partial: e.Partial, FetchedAt: e.FetchedAt,
-			Claims: p.claimsIn(repo.Slug())}
+		s := RepoState{Repo: repo.Slug(), Viewer: e.Viewer, Queue: e.Queue, Stack: e.Stack, Partial: e.Partial, FetchedAt: e.FetchedAt}
+		s.Claims, s.Holders = p.claimsIn(repo.Slug())
 		if e.Err != "" {
 			s.Err = errors.New(e.Err)
 		}

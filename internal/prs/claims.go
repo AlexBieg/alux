@@ -350,9 +350,9 @@ func (p *Poller) claimsMoved() bool {
 	if err != nil {
 		return false
 	}
-	held := make(map[string]bool, len(claims))
+	held := make(map[string]string, len(claims))
 	for key, c := range claims {
-		held[key] = c.Session == p.Session
+		held[key] = c.Session
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -363,21 +363,22 @@ func (p *Poller) claimsMoved() bool {
 	return true
 }
 
-// claimsIn is RepoState.Claims for slug, from held; p.mu must be held.
-func (p *Poller) claimsIn(slug string) map[int]bool {
-	var out map[int]bool
-	for key, mine := range p.held {
+// claimsIn is RepoState.Claims and RepoState.Holders for slug, from held; p.mu must be held.
+func (p *Poller) claimsIn(slug string) (map[int]bool, map[int]string) {
+	var mine map[int]bool
+	var holders map[int]string
+	for key, session := range p.held {
 		repo, num, _ := strings.Cut(key, "#")
 		n, err := strconv.Atoi(num)
 		if err != nil || !strings.EqualFold(repo, slug) {
 			continue
 		}
-		if out == nil {
-			out = map[int]bool{}
+		if mine == nil {
+			mine, holders = map[int]bool{}, map[int]string{}
 		}
-		out[n] = mine
+		mine[n], holders[n] = session == p.Session, session
 	}
-	return out
+	return mine, holders
 }
 
 // noteClaims sends this session's own claim change to OnUpdate at once. A Sync already running

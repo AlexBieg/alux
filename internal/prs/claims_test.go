@@ -169,10 +169,13 @@ func TestOwnClaimUpdatesAtOnceAndOthersShowAsNotMine(t *testing.T) {
 		t.Fatal("another session's claim went unnoticed")
 	}
 	a.mu.Lock()
-	got := a.claimsIn("o/r")
+	got, holders := a.claimsIn("o/r")
 	a.mu.Unlock()
 	if len(got) != 2 || !got[9] || got[8] {
 		t.Errorf("claims = %v; want 9 as this session's and 8 as another's", got)
+	}
+	if holders[9] != "s1" || holders[8] != "s2" {
+		t.Errorf("holders = %v; want 9 held by s1 and 8 by s2", holders)
 	}
 }
 

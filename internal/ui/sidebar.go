@@ -245,6 +245,8 @@ type sideTarget struct {
 	// stop is the session x stops from this row, named stopName in the prompt.
 	stop     int
 	stopName string
+	// session is the id of the session a session or worker row stands for, whose claimed PRs the cursor tints.
+	session string
 }
 
 type sideRow struct {
@@ -396,10 +398,26 @@ func (m *Model) sidebar() (string, []sideTarget) {
 	if m.sideFocused() {
 		edge = lipgloss.NewStyle().Foreground(userColor)
 		stops := sideStops(targets)
+		tint := func(r int, bg color.Color) {
+			row := ansi.Truncate(rows[r], width, "")
+			rows[r] = highlightRange(row+strings.Repeat(" ", max(0, width-ansi.StringWidth(row))), 0, width, bg)
+		}
 		if i := m.focusedStop(stops); i >= 0 {
 			for r := stops[i].first; r <= stops[i].last; r++ {
-				row := ansi.Truncate(rows[r], width, "")
-				rows[r] = highlightRange(row+strings.Repeat(" ", max(0, width-ansi.StringWidth(row))), 0, width, selectionColor)
+				tint(r, selectionColor)
+			}
+			if session := stops[i].target.session; session != "" {
+				held := map[string]bool{}
+				for _, p := range it.myPRs {
+					if p.holder == session {
+						held[p.item.URL] = true
+					}
+				}
+				for r, t := range targets {
+					if t.url != "" && held[t.url] {
+						tint(r, heldColor)
+					}
+				}
 			}
 		}
 	}
@@ -725,6 +743,7 @@ func (m *Model) sessionSideRow(s registry.Info, width int) sideRow {
 	if s.PID != m.Registry.OwnPID() {
 		target.stop, target.stopName = s.PID, s.Name
 	}
+	target.session = s.Session
 	glyph := lipgloss.NewStyle().Foreground(m.sessionTone(s)).Render(dot)
 	name, ink := s.Name, plainStyle
 	if s.PID == m.Registry.OwnPID() {
@@ -815,7 +834,7 @@ func (m *Model) paneSideRow(it sideItems, s registry.Info, more bool, width int)
 
 // workerSideRow is a headless session's dot, worker key and worker state, its stage and workspace under it.
 func (m *Model) workerSideRow(s registry.Info, width int) sideRow {
-	target := sideTarget{workspaces: m.Land != nil, stop: s.PID, stopName: "worker " + s.Worker}
+	target := sideTarget{workspaces: m.Land != nil, stop: s.PID, stopName: "worker " + s.Worker, session: s.Session}
 	if s.PID != m.Registry.OwnPID() && m.CanAttach != nil && m.CanAttach(s.PID) {
 		target.pid = s.PID
 	}

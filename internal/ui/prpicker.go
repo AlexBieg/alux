@@ -47,6 +47,7 @@ type pickerRow struct {
 	base string
 	// claimed is set when a session holds the PR, mine when that session is this one.
 	claimed, mine bool
+	holder        string
 }
 
 type prPicker struct {
@@ -125,6 +126,7 @@ func pickerRows(states []prs.RepoState) []pickerRow {
 		for i := from; i < len(rows); i++ {
 			if r := &rows[i]; r.item.Number != 0 {
 				r.mine, r.claimed = s.Claims[r.item.Number]
+				r.holder = s.Holders[r.item.Number]
 			}
 		}
 	}

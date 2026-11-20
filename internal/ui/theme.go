@@ -58,6 +58,8 @@ var (
 	// rather than a tinted blue for the same reason: every ink in the transcript has to survive
 	// it, and a neutral is the only thing none of them clash with.
 	selectionColor = lipgloss.Color("#3a3f4b")
+	// Under the PRs the session at the sidebar cursor holds: fainter than the cursor, so the cursor still reads as the one place it is.
+	heldColor = lipgloss.Color("#2a2e36")
 )
 
 var (
