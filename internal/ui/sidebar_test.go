@@ -633,14 +633,17 @@ func TestMyStacksAndLonePRsHangInLanesOffOneNodeForTheirBranch(t *testing.T) {
 		it.Head, it.Base = head, base
 		return it
 	}
-	mine := []prs.Item{on(5, "five", "e", "c"), on(4, "four", "d", "b"), on(6, "six", "f", "main"), on(3, "three", "c", "a"), on(2, "two", "b", "a")}
+	mine := []prs.Item{on(6, "six", "f", "main"), on(5, "five", "e", "c"), on(4, "four", "d", "b"), on(7, "seven", "g", "main"), on(3, "three", "c", "a"), on(2, "two", "b", "a")}
 	one := on(1, "one", "a", "main").PR
 	send(m, PRsMsg{States: []prs.RepoState{{Repo: "acme/web", Queue: prs.Queue{Mine: mine}, Stack: []prs.PR{one}}}})
 	box := plainBox(m)
 	if n := strings.Count(box, "◆ main"); n != 1 {
 		t.Fatalf("main is drawn %d times, want one node for every PR to branch off:\n%s", n, box)
 	}
-	want := []string{"● four", "● two", "│ ● five", "│ ● three", "├─╯", "· one", "│ ● six", "├─╯", "◆ main"}
+	if strings.Count(box, "├─╯") != 1 {
+		t.Errorf("only the fork should cost a join row, not each lone PR:\n%s", box)
+	}
+	want := []string{"● four", "● two", "│ ● five", "│ ● three", "├─╯", "· one", "├ ● six", "├ ● seven", "◆ main"}
 	at := strings.Index(box, "MY PRS")
 	for _, w := range want {
 		i := strings.Index(box[at:], w)

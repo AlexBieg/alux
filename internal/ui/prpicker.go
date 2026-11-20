@@ -208,12 +208,24 @@ func stackRows(section string, items, pool []prs.Item, shared bool) []pickerRow 
 			rows = append(rows, pickerRow{section: section, item: *g.lone})
 			continue
 		}
-		drawn := under(g.roots)
+		var stacks, trunk []prs.Item
+		for _, r := range g.roots {
+			if shared && len(children[r.Head]) == 0 {
+				trunk = append(trunk, r)
+			} else {
+				stacks = append(stacks, r)
+			}
+		}
+		drawn := under(stacks)
 		if len(drawn) == 1 && !shared {
 			rows = append(rows, drawn[0])
 			continue
 		}
 		rows = append(rows, drawn...)
+		// Lone PRs sit on the trunk below every stack, so no ├ is read as branching off a stack's top.
+		for _, r := range trunk {
+			rows = append(rows, pickerRow{section: section, item: r, ghost: !listed[r.Number], tree: "├ "})
+		}
 		rows = append(rows, pickerRow{section: section, ghost: true, base: g.base})
 	}
 	return rows
