@@ -282,7 +282,7 @@ func (p *Poller) DraftTools() []anthropic.ToolUnionParam {
 			},
 		}})
 	}
-	return append(append(tools, p.authorTools()...), claimParam())
+	return append(append(tools, p.authorTools()...), claimParam(), releaseParam())
 }
 
 func (p *Poller) DraftHandlers() map[string]agent.Handler {
@@ -295,6 +295,7 @@ func (p *Poller) DraftHandlers() map[string]agent.Handler {
 		editTool:           p.runEdit,
 		pushTool:           p.runPush,
 		claimTool:          p.runClaim,
+		releaseTool:        p.runRelease,
 	}
 	if p.conf.ReviewBot() {
 		handlers[reviewBotTool] = p.runReviewBot

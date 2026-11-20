@@ -547,6 +547,26 @@ func TestNewRestartsTheWorkspaceAndSaysWhenThatFails(t *testing.T) {
 	}
 }
 
+func TestNewReleasesThisSessionsPRClaimsAndAForkKeepsThem(t *testing.T) {
+	s, _ := newTestSession(t)
+	releases := 0
+	s.ReleaseClaims = func() ([]string, error) {
+		releases++
+		return []string{"o/r#9"}, nil
+	}
+
+	s.reset(true)
+	if releases != 0 {
+		t.Fatal("a fork released the PR claims")
+	}
+	s.Submit("/new")
+	snap := waitUntil(t, "the release line", func(sn Snapshot) bool { return len(sn.Items) > 0 }, s)
+
+	if releases != 1 || !strings.Contains(transcript(snap), "released PR claims: o/r#9") {
+		t.Errorf("/new released %d times; transcript:\n%s", releases, transcript(snap))
+	}
+}
+
 func TestHandoffStartsAFreshConversationWithTheNoteAsTheDraft(t *testing.T) {
 	s, server := newTestSession(t,
 		mockapi.Turn{Text: "earlier reply"},

@@ -124,6 +124,7 @@ Some tools are offered only when their feature is configured.
 | `pr_queue`, `pr_detail`, `pr_diff` | Read pull requests | prs |
 | `pr_create`, `pr_edit`, `pr_push` | Author pull requests | prs |
 | `pr_claim` | Own a PR when the user asks; asks first if another session owns it | prs |
+| `pr_release` | Give up a PR this session owns; refuses one another session owns | prs |
 | `pr_pending_review`, `pr_pending_review_discard`, `pr_thread_reply`, `pr_review_bot_run` | Review actions | prs |
 | `review_load`, `submit_findings`, `pr_findings` | Local review storage and persona findings | prs |
 | `mcp__<server>__<tool>` | Every connected MCP server's tools | mcpclient |
@@ -532,8 +533,9 @@ The larger skills are flows built from sub-skills (`dev-*`, `pr-review-*`,
 - **Ownership**: `pr_create`, `/claim` and `pr_claim` (the agent's, when
   asked) make a session a PR's owner (`claims.json` beside the cache); a new
   review from someone else, more unresolved threads, or a moved base on an
-  owned PR wakes that session to act on it. Workers included. A claim is
-  dropped once its session exits. The sidebar's MY PRS marks a claimed PR ▣,
+  owned PR wakes that session to act on it. Workers included. `/release` and
+  `pr_release` give one up; `/new` releases them all, a fork keeps them. A
+  claim is dropped once its session exits. The sidebar's MY PRS marks a claimed PR ▣,
   dim when another session holds it.
 
 ## Code review

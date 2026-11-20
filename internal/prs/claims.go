@@ -133,12 +133,24 @@ var errNoClaims = errors.New("PR claims need the shared PR cache, which this ses
 
 const claimTool = "pr_claim"
 
+const releaseTool = "pr_release"
+
 func claimParam() anthropic.ToolUnionParam {
+	return claimToolParam(claimTool, "Claim a pull request for this session when the user asks, as /claim does: new reviews, "+
+		"more unresolved threads or a moved base on it then wake this session. Local only: nothing is posted to GitHub. "+
+		"An unclaimed PR is claimed unasked; one another session owns stops for the user's approval, since it takes the PR from that session.")
+}
+
+func releaseParam() anthropic.ToolUnionParam {
+	return claimToolParam(releaseTool, "Release a pull request this session owns, as /release does, when the user asks or the "+
+		"session is done with it: reviews and base moves on it stop waking this session. Local only: nothing is posted to GitHub. "+
+		"A PR another session owns is refused.")
+}
+
+func claimToolParam(name, description string) anthropic.ToolUnionParam {
 	return anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{
-		Name: claimTool,
-		Description: anthropic.String("Claim a pull request for this session when the user asks, as /claim does: new reviews, " +
-			"more unresolved threads or a moved base on it then wake this session. Local only: nothing is posted to GitHub. " +
-			"An unclaimed PR is claimed unasked; one another session owns stops for the user's approval, since it takes the PR from that session."),
+		Name:        name,
+		Description: anthropic.String(description),
 		InputSchema: anthropic.ToolInputSchemaParam{
 			Properties: map[string]any{
 				"number": map[string]any{"type": "integer", "description": "The PR number."},
@@ -165,6 +177,17 @@ func (p *Poller) runClaim(ctx context.Context, call agent.Call, cb agent.Callbac
 	}
 	started(call, cb, label)
 	out, err := p.ClaimCommand(arg)
+	return finished(call, cb, label, out, err)
+}
+
+func (p *Poller) runRelease(_ context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+	var in prTarget
+	if err := decodeStrict(call.Input, &in); err != nil {
+		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+	}
+	label := fmt.Sprintf("PR #%d release", in.Number)
+	started(call, cb, label)
+	out, err := p.ReleaseCommand(in.Repo + "#" + strconv.Itoa(in.Number))
 	return finished(call, cb, label, out, err)
 }
 
@@ -223,6 +246,26 @@ func (p *Poller) ReleaseCommand(arg string) (string, error) {
 		return "", fmt.Errorf("%s is owned by session %s; /claim it first", key, holder)
 	}
 	return "released " + key, nil
+}
+
+// ReleaseAll gives up every PR this session owns, returning their keys sorted.
+func (p *Poller) ReleaseAll() ([]string, error) {
+	if p.cache == nil {
+		return nil, nil
+	}
+	var released []string
+	err := p.cache.editClaims(func(claims map[string]claim) bool {
+		for key, c := range claims {
+			if c.Session == p.Session {
+				released = append(released, key)
+				delete(claims, key)
+			}
+		}
+		return len(released) > 0
+	})
+	p.noteClaims()
+	slices.Sort(released)
+	return released, err
 }
 
 // DropClaims removes the claims of sessions that are neither this one nor in live. Session ids are

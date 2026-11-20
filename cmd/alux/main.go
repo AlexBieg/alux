@@ -480,6 +480,7 @@ func run() error {
 	if poller != nil {
 		s.PRs = poller.Command
 		s.Claim, s.Release = poller.ClaimCommand, poller.ReleaseCommand
+		s.ReleaseClaims = poller.ReleaseAll
 	}
 	if slot != nil {
 		s.Restart = func() error { return pool.Restart(context.Background(), slot) }

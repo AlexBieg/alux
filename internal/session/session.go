@@ -311,6 +311,8 @@ type Session struct {
 
 	// Restart runs what quitting and relaunching would do to the workspace, on every NewSession; nil does nothing. Set before Start.
 	Restart func() error
+	// ReleaseClaims gives up this session's PR claims on every NewSession, returning what it released; nil does nothing.
+	ReleaseClaims func() ([]string, error)
 
 	// ID names this process in the logs. Set before Start.
 	ID string
@@ -1094,6 +1096,14 @@ func (s *Session) reset(fork bool) {
 	if s.Restart != nil && !fork {
 		if err := s.Restart(); err != nil {
 			s.push(KindError, "the workspace was not restarted for the new session: "+err.Error(), "", "")
+		}
+	}
+	if s.ReleaseClaims != nil && !fork {
+		switch released, err := s.ReleaseClaims(); {
+		case err != nil:
+			s.push(KindError, "this session's PR claims were not released: "+err.Error(), "", "")
+		case len(released) > 0:
+			s.push(KindInfo, "released PR claims: "+strings.Join(released, ", ")+"; /claim one to watch it again", "", "")
 		}
 	}
 }

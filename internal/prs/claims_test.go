@@ -2,6 +2,7 @@ package prs
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -62,6 +63,22 @@ func TestClaimToolAsksBeforeTakingAnotherSessionsPR(t *testing.T) {
 	}
 }
 
+func TestReleaseToolGivesUpOnlyThisSessionsPR(t *testing.T) {
+	cache := &Cache{dir: t.TempDir()}
+	if _, err := claimsPoller(cache, "s1").ClaimCommand("O/R#9"); err != nil {
+		t.Fatal(err)
+	}
+	if res := claimsPoller(cache, "s2").runRelease(context.Background(), call(`{"number":9}`), agent.Callbacks{}); !isError(res) {
+		t.Fatal("pr_release gave up a PR another session owns")
+	}
+	if res := claimsPoller(cache, "s1").runRelease(context.Background(), call(`{"number":9}`), agent.Callbacks{}); isError(res) {
+		t.Fatal("pr_release failed for the owning session")
+	}
+	if claims, _ := cache.readClaims(); len(claims) != 0 {
+		t.Errorf("claims after pr_release = %v", claims)
+	}
+}
+
 func TestDropClaimsRemovesOnlyExitedSessions(t *testing.T) {
 	cache := &Cache{dir: t.TempDir()}
 	for session, pr := range map[string]string{"me": "O/R#1", "live": "O/R#2", "gone": "O/R#3"} {
@@ -75,6 +92,22 @@ func TestDropClaimsRemovesOnlyExitedSessions(t *testing.T) {
 	claims, _ := cache.readClaims()
 	if _, ok := claims["o/r#3"]; ok || len(claims) != 2 {
 		t.Errorf("claims after the sweep = %v; want only the exited session's dropped", claims)
+	}
+}
+
+func TestReleaseAllDropsOnlyThisSessionsClaims(t *testing.T) {
+	cache := &Cache{dir: t.TempDir()}
+	for pr, session := range map[string]string{"O/R#1": "me", "O/R#2": "me", "O/R#3": "other"} {
+		if _, err := claimsPoller(cache, session).ClaimCommand(pr); err != nil {
+			t.Fatal(err)
+		}
+	}
+	released, err := claimsPoller(cache, "me").ReleaseAll()
+	if err != nil || !slices.Equal(released, []string{"o/r#1", "o/r#2"}) {
+		t.Fatalf("released %v, %v; want o/r#1 and o/r#2", released, err)
+	}
+	if claims, _ := cache.readClaims(); len(claims) != 1 || claims["o/r#3"].Session != "other" {
+		t.Errorf("claims after ReleaseAll = %v; want only the other session's", claims)
 	}
 }
 
