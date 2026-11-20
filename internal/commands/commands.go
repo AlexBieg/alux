@@ -51,6 +51,8 @@ type Context struct {
 
 	// PRs is /prs with its argument; nil when PR tracking is not configured. It may call GitHub, so it blocks.
 	PRs func(arg string) (string, error)
+	// Claim and Release are /claim and /release with their argument; nil when PR tracking is not configured.
+	Claim, Release func(arg string) (string, error)
 
 	// Workers lists this repo's headless workers. Nil when the session cannot see any.
 	Workers func() []workers.Worker
@@ -320,6 +322,16 @@ var table = []Command{
 		},
 	},
 	{
+		Name:        "claim",
+		Description: "make this session the owner of a PR, so new reviews on it wake the session; /claim owner/name#123, #123 or a PR URL, taking it from any session that holds it",
+		Run:         func(ctx Context, args string) { ownership(ctx, "claim", ctx.Claim, args) },
+	},
+	{
+		Name:        "release",
+		Description: "stop this session owning a PR; /release owner/name#123, #123 or a PR URL",
+		Run:         func(ctx Context, args string) { ownership(ctx, "release", ctx.Release, args) },
+	},
+	{
 		Name:        "workers",
 		Description: "show this repo's headless workers; /workers KEY shows where one's transcript, log and channel are; /workers send KEY text sends a live one a line as a user message; /workers stop KEY stops a live one with no pane attached; /workers adopt KEY|PID makes this session the parent of a live worker or session whose parent has ended",
 		Run: func(ctx Context, args string) {
@@ -516,6 +528,21 @@ func showTable(ctx Context, t report.Table) {
 		ctx.ShowBlock(t.Plain())
 	default:
 		ctx.Show(t.Plain())
+	}
+}
+
+func ownership(ctx Context, verb string, run func(string) (string, error), args string) {
+	switch {
+	case run == nil:
+		ctx.Show(`PR tracking is off; add a "prs" block to ~/.config/alux/settings.json`)
+	case strings.TrimSpace(args) == "":
+		ctx.Show("/" + verb + " owner/name#123, #123 or a PR URL")
+	default:
+		out, err := run(args)
+		if err != nil {
+			out = verb + ": " + err.Error()
+		}
+		ctx.Show(out)
 	}
 }
 

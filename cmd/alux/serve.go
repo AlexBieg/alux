@@ -501,7 +501,7 @@ func attachOnce(pid int) (int, error) {
 	if p := client.PRs(); p != nil {
 		model.PRs = p
 	} else {
-		commands.Unconfigured["prs"] = true
+		commands.Unconfigured["prs"], commands.Unconfigured["claim"], commands.Unconfigured["release"] = true, true, true
 	}
 	program = tea.NewProgram(model)
 	close(ready)

@@ -237,6 +237,8 @@ type Session struct {
 	workerFinals []string
 	// parentNotes ride on the next request and are never handed to resume, so a note cannot start a turn. Held under mu.
 	parentNotes []string
+	// prNotes are review activity on this session's PRs not yet sent. Held under mu.
+	prNotes []string
 	// workerQuestions are rendered question blocks not yet sent; shownQuestions holds every prompt id offered. Held under mu.
 	workerQuestions []workerQuestion
 	shownQuestions  map[string]bool
@@ -289,6 +291,8 @@ type Session struct {
 
 	// PRs answers /prs, nil when PR tracking is unconfigured. Set before Start.
 	PRs func(ctx context.Context, arg string) (string, error)
+	// Claim and Release answer /claim and /release, nil when PR tracking is unconfigured. Set before Start.
+	Claim, Release func(arg string) (string, error)
 
 	// Land answers /land, nil when the session is not in a pool workspace. Set before Start.
 	Land func(arg string) (string, error)
@@ -841,7 +845,7 @@ func (s *Session) DropQueued() int {
 func (s *Session) PendingBlock() string {
 	parts := []string{}
 	s.collectWorkers()
-	for _, block := range []string{s.takeSteering(), s.landed(), s.checkIns(), s.takeWorkerFinals(), s.takeWorkerReports(), s.takeWorkerQuestions(), s.takeParentNotes()} {
+	for _, block := range []string{s.takeSteering(), s.landed(), s.checkIns(), s.takeWorkerFinals(), s.takeWorkerReports(), s.takeWorkerQuestions(), s.takeParentNotes(), s.takePRNotes()} {
 		if block != "" {
 			parts = append(parts, block)
 		}
@@ -1161,6 +1165,7 @@ func (s *Session) handle(text string) {
 func (s *Session) resume() {
 	s.collectWorkers()
 	block, notes, finals, reports, questions := s.landed(), s.checkIns(), s.takeWorkerFinals(), s.takeWorkerReports(), s.takeWorkerQuestions()
+	prNotes := s.takePRNotes()
 	switch {
 	case block != "":
 		s.push(KindInfo, "↻ a background run landed — picking it up", "", "")
@@ -1172,15 +1177,17 @@ func (s *Session) resume() {
 		s.push(KindInfo, "↻ a worker asked a question — picking it up", "", "")
 	case notes != "":
 		s.push(KindInfo, "↻ a subagent check-in — picking it up", "", "")
+	case prNotes != "":
+		s.push(KindInfo, "↻ review activity on your PR — picking it up", "", "")
 	case s.skill.Leading():
 		s.push(KindInfo, "↻ a flow stage landed — picking it up", "", "")
 		block = "A stage of the open skill flow has landed."
 	default:
 		return
 	}
-	relaying := questions != "" && block == "" && finals == "" && reports == "" && notes == ""
+	relaying := questions != "" && block == "" && finals == "" && reports == "" && notes == "" && prNotes == ""
 	s.update(func(snap *Snapshot) { snap.Woken, snap.Relaying = true, relaying })
-	s.turn(strings.TrimSpace(block + "\n\n" + finals + "\n\n" + reports + "\n\n" + questions + "\n\n" + notes))
+	s.turn(strings.TrimSpace(block + "\n\n" + finals + "\n\n" + reports + "\n\n" + questions + "\n\n" + notes + "\n\n" + prNotes))
 }
 
 // turn runs one exchange against the model, from a prompt already composed. The caller decides
@@ -1370,7 +1377,7 @@ func (s *Session) killHeld() {
 // unchanged in the transcript; only what is sent to the model carries the prefix.
 func (s *Session) withOutcomes(text string) string {
 	s.collectWorkers()
-	block := strings.TrimSpace(s.landed() + "\n\n" + s.checkIns() + "\n\n" + s.takeWorkerFinals() + "\n\n" + s.takeWorkerReports() + "\n\n" + s.takeWorkerQuestions() + "\n\n" + s.takeParentNotes())
+	block := strings.TrimSpace(s.landed() + "\n\n" + s.checkIns() + "\n\n" + s.takeWorkerFinals() + "\n\n" + s.takeWorkerReports() + "\n\n" + s.takeWorkerQuestions() + "\n\n" + s.takeParentNotes() + "\n\n" + s.takePRNotes())
 	if block == "" {
 		return text
 	}
@@ -1419,6 +1426,22 @@ func (s *Session) NoteParent(text string) {
 	s.parentNotes = append(s.parentNotes, scrub.Text(text))
 	s.mu.Unlock()
 	s.push(KindInfo, text, "", "")
+}
+
+// NotePRs queues review activity on this session's PRs for the next request; Wake starts a turn for it.
+func (s *Session) NotePRs(text string) {
+	s.mu.Lock()
+	s.prNotes = append(s.prNotes, scrub.Text(text))
+	s.mu.Unlock()
+	s.push(KindInfo, text, "", "")
+}
+
+func (s *Session) takePRNotes() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	notes := s.prNotes
+	s.prNotes = nil
+	return strings.Join(notes, "\n\n")
 }
 
 func (s *Session) takeParentNotes() string {
@@ -1648,6 +1671,7 @@ func (s *Session) runCommand(name, args string) {
 			return s.PRs(context.Background(), arg)
 		}
 	}
+	ctx.Claim, ctx.Release = s.Claim, s.Release
 	if s.Land != nil {
 		ctx.Land = func(arg string) (string, error) {
 			s.update(func(snap *Snapshot) { snap.Busy, snap.Quiet = true, true })

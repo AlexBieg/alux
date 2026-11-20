@@ -1,0 +1,206 @@
+package prs
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+)
+
+// claim is the session that owns a PR, keyed in claims.json by "owner/name#number".
+type claim struct {
+	Session   string    `json:"session"`
+	ClaimedAt time.Time `json:"claimed_at"`
+}
+
+func (c *Cache) claimsPath() string { return filepath.Join(c.dir, "claims.json") }
+
+func (c *Cache) readClaims() (map[string]claim, error) {
+	data, err := os.ReadFile(c.claimsPath())
+	if errors.Is(err, os.ErrNotExist) {
+		return map[string]claim{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]claim{}
+	if err := json.Unmarshal(data, &out); err != nil {
+		return nil, fmt.Errorf("prs: %s: %w", c.claimsPath(), err)
+	}
+	return out, nil
+}
+
+// editClaims runs edit on the claims under a lock, writing them back when edit reports a change.
+func (c *Cache) editClaims(edit func(map[string]claim) bool) error {
+	if err := os.MkdirAll(c.dir, 0o700); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(c.claimsPath()+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		return err
+	}
+	defer syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+	claims, err := c.readClaims()
+	if err != nil {
+		return err
+	}
+	if !edit(claims) {
+		return nil
+	}
+	data, err := json.MarshalIndent(claims, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(c.dir, ".claims-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), c.claimsPath())
+}
+
+// claim gives key to session and returns the session that held it before, "" when none did.
+func (c *Cache) claim(key, session string, now time.Time) (prev string, err error) {
+	err = c.editClaims(func(m map[string]claim) bool {
+		prev = m[key].Session
+		m[key] = claim{Session: session, ClaimedAt: now}
+		return true
+	})
+	return prev, err
+}
+
+// release drops key if session holds it, returning who holds it otherwise.
+func (c *Cache) release(key, session string) (holder string, err error) {
+	err = c.editClaims(func(m map[string]claim) bool {
+		holder = m[key].Session
+		if holder != session {
+			return false
+		}
+		delete(m, key)
+		return true
+	})
+	return holder, err
+}
+
+func claimKey(slug string, number int) string { return slug + "#" + strconv.Itoa(number) }
+
+var pullURL = regexp.MustCompile(`^https://github\.com/([^/]+/[^/]+)/pull/(\d+)`)
+
+// ref reads "owner/name#N", "#N", "N" or a PR URL into a claims key with the configured repo's casing.
+func (p *Poller) ref(arg string) (string, error) {
+	arg = strings.TrimSpace(arg)
+	repo, num := "", strings.TrimPrefix(arg, "#")
+	if m := pullURL.FindStringSubmatch(arg); m != nil {
+		repo, num = m[1], m[2]
+	} else if r, n, ok := strings.Cut(arg, "#"); ok {
+		repo, num = r, n
+	}
+	n, err := strconv.Atoi(num)
+	if err != nil {
+		return "", fmt.Errorf("%q is not a PR; give owner/name#123, #123 or a PR URL", arg)
+	}
+	owner, name, err := p.resolve(repo, n)
+	if err != nil {
+		return "", err
+	}
+	return claimKey(owner+"/"+name, n), nil
+}
+
+var errNoClaims = errors.New("PR claims need the shared PR cache, which this session does not have")
+
+// ClaimCommand is /claim: this session takes the PR, from whichever session held it.
+func (p *Poller) ClaimCommand(arg string) (string, error) {
+	if p.cache == nil {
+		return "", errNoClaims
+	}
+	key, err := p.ref(arg)
+	if err != nil {
+		return "", err
+	}
+	prev, err := p.cache.claim(key, p.Session, p.now())
+	switch {
+	case err != nil:
+		return "", err
+	case prev == p.Session:
+		return "this session already owns " + key, nil
+	case prev != "":
+		return fmt.Sprintf("claimed %s, moved from session %s; new reviews on it wake this session", key, prev), nil
+	}
+	return "claimed " + key + "; new reviews on it wake this session", nil
+}
+
+// ReleaseCommand is /release: this session gives up a PR it owns.
+func (p *Poller) ReleaseCommand(arg string) (string, error) {
+	if p.cache == nil {
+		return "", errNoClaims
+	}
+	key, err := p.ref(arg)
+	if err != nil {
+		return "", err
+	}
+	holder, err := p.cache.release(key, p.Session)
+	switch {
+	case err != nil:
+		return "", err
+	case holder == "":
+		return "no session owns " + key, nil
+	case holder != p.Session:
+		return "", fmt.Errorf("%s is owned by session %s; /claim it first", key, holder)
+	}
+	return "released " + key, nil
+}
+
+// DropClaims removes the claims of sessions that are neither this one nor in live. Session ids are
+// never reused, so an exited session's claim can never wake anyone again.
+func (p *Poller) DropClaims(live map[string]bool) error {
+	if p.cache == nil {
+		return nil
+	}
+	dead := func(c claim) bool { return c.Session != p.Session && !live[c.Session] }
+	claims, err := p.cache.readClaims()
+	if err != nil || !slices.ContainsFunc(slices.Collect(maps.Values(claims)), dead) {
+		return err
+	}
+	return p.cache.editClaims(func(claims map[string]claim) bool {
+		n := len(claims)
+		maps.DeleteFunc(claims, func(_ string, c claim) bool { return dead(c) })
+		return len(claims) != n
+	})
+}
+
+// Owned maps the claims key of every PR this session owns to when it was claimed.
+func (p *Poller) Owned() (map[string]time.Time, error) {
+	if p.cache == nil {
+		return nil, nil
+	}
+	claims, err := p.cache.readClaims()
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]time.Time{}
+	for key, c := range claims {
+		if c.Session == p.Session {
+			out[key] = c.ClaimedAt
+		}
+	}
+	return out, nil
+}

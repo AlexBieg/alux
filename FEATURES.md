@@ -528,6 +528,10 @@ The larger skills are flows built from sub-skills (`dev-*`, `pr-review-*`,
   the app to test from the changed paths.
 - **Stacks**: finds PRs above and below by head and base; merged PRs are
   detected for the sweep.
+- **Ownership**: `pr_create` and `/claim` make a session a PR's owner
+  (`claims.json` beside the cache); a new review from someone else, or more
+  unresolved threads, on an owned PR wakes that session to act on it.
+  Workers included. A claim is dropped once its session exits.
 
 ## Code review
 
@@ -860,6 +864,8 @@ and bottom.
 | `/context` (`/ctx`) | Where the prompt's tokens go |
 | `/vault [rebuild\|aliases]` | Vault index status, rebuild, or generate aliases |
 | `/prs [N\|refresh]` | PR queue, one PR, or fetch now |
+| `/claim <PR>` | Own a PR, taking it from another session, so its reviews wake this one |
+| `/release <PR>` | Stop owning a PR |
 | `/workers [KEY\|send KEY text\|adopt KEY\|PID]` | Worker table, one worker, message a worker, or adopt an orphan |
 | `/land [change]` | Workspaces pane, or land a change |
 | `/resume <change>` | Continue from an ended session's change |

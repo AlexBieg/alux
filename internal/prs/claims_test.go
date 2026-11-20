@@ -1,0 +1,67 @@
+package prs
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+)
+
+func claimsPoller(cache *Cache, session string) *Poller {
+	p := authorPoller(&fakeGitHub{}, &fakeGh{out: "https://github.com/o/r/pull/9\n"}, "h264")
+	p.cache, p.Session, p.now = cache, session, func() time.Time { return now }
+	return p
+}
+
+func TestCreateClaimsTheNewPR(t *testing.T) {
+	cache := &Cache{dir: t.TempDir()}
+	var shown string
+	res := claimsPoller(cache, "s1").runCreate(context.Background(), call(`{"head":"h","title":"t","body":"b"}`), approving(true, &shown))
+	if isError(res) {
+		t.Fatal("pr_create failed")
+	}
+	claims, err := cache.readClaims()
+	if c := claims["o/r#9"]; err != nil || c.Session != "s1" || !c.ClaimedAt.Equal(now) {
+		t.Fatalf("claims = %v, %v; want o/r#9 owned by s1", claims, err)
+	}
+}
+
+func TestDropClaimsRemovesOnlyExitedSessions(t *testing.T) {
+	cache := &Cache{dir: t.TempDir()}
+	for session, pr := range map[string]string{"me": "O/R#1", "live": "O/R#2", "gone": "O/R#3"} {
+		if _, err := claimsPoller(cache, session).ClaimCommand(pr); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := claimsPoller(cache, "me").DropClaims(map[string]bool{"live": true}); err != nil {
+		t.Fatal(err)
+	}
+	claims, _ := cache.readClaims()
+	if _, ok := claims["o/r#3"]; ok || len(claims) != 2 {
+		t.Errorf("claims after the sweep = %v; want only the exited session's dropped", claims)
+	}
+}
+
+func TestClaimMovesAndReleaseRemoves(t *testing.T) {
+	cache := &Cache{dir: t.TempDir()}
+	a, b := claimsPoller(cache, "s1"), claimsPoller(cache, "s2")
+	if _, err := a.ClaimCommand("O/R#9"); err != nil {
+		t.Fatal(err)
+	}
+	out, err := b.ClaimCommand("https://github.com/o/r/pull/9")
+	if err != nil || !strings.Contains(out, "moved from session s1") {
+		t.Fatalf("/claim from a second session = %q, %v", out, err)
+	}
+	if owned, _ := a.Owned(); len(owned) != 0 {
+		t.Error("the first session still owns the PR")
+	}
+	if _, err := a.ReleaseCommand("#9"); err == nil {
+		t.Error("a session released a PR another session owns")
+	}
+	if _, err := b.ReleaseCommand("9"); err != nil {
+		t.Fatal(err)
+	}
+	if claims, _ := cache.readClaims(); len(claims) != 0 {
+		t.Errorf("claims after release = %v", claims)
+	}
+}

@@ -323,6 +323,9 @@ func run() error {
 	}
 	sessionID := subagent.NewID()
 	agents.Session = sessionID
+	if poller != nil {
+		poller.Session = sessionID
+	}
 	usage := events.New(events.DefaultDir(), sessionID)
 	usage.Start()
 	agents.Events = usage
@@ -476,6 +479,7 @@ func run() error {
 	}
 	if poller != nil {
 		s.PRs = poller.Command
+		s.Claim, s.Release = poller.ClaimCommand, poller.ReleaseCommand
 	}
 	if slot != nil {
 		s.Restart = func() error { return pool.Restart(context.Background(), slot) }
@@ -575,7 +579,7 @@ func run() error {
 		commands.Unconfigured["vault"] = true
 	}
 	if poller == nil {
-		commands.Unconfigured["prs"] = true
+		commands.Unconfigured["prs"], commands.Unconfigured["claim"], commands.Unconfigured["release"] = true, true, true
 	}
 	if lander == nil {
 		commands.Unconfigured["land"], commands.Unconfigured["resume"] = true, true
@@ -738,9 +742,10 @@ func run() error {
 			sendNotice(notice)
 		}
 	}()
-	if poller != nil && !isWorker {
+	if poller != nil {
 		ctx, stop := context.WithCancel(context.Background())
 		defer stop()
+		poller.OnUpdate = wakeOnReviews(poller, s, poller.OnUpdate)
 		poller.Start(ctx)
 	}
 
@@ -831,6 +836,24 @@ func teardown(shells *procs.Registry, roster *subagent.Roster, keeper *awake.Kee
 	agent.CloseBrowsers()
 	keeper.Close()
 	mcp.Close()
+}
+
+// wakeOnReviews runs next, then wakes s on new review activity on a PR it owns; the poller's Sync lock serialises calls.
+func wakeOnReviews(poller *prs.Poller, s *session.Session, next func()) func() {
+	var seen map[string]prs.PR
+	return func() {
+		next()
+		_ = poller.DropClaims(registry.RunningSessions())
+		owned, err := poller.Owned()
+		if err != nil {
+			return
+		}
+		var notice string
+		if notice, seen = prs.Activity(seen, poller.Snapshot(), owned); notice != "" {
+			s.NotePRs(notice)
+			s.Wake()
+		}
+	}
 }
 
 func missingTools(names ...string) []string {

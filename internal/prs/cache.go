@@ -12,7 +12,7 @@ import (
 )
 
 // cacheVersion changes whenever what is cached changes shape or meaning, so an older binary's file is refetched.
-const cacheVersion = 4
+const cacheVersion = 5
 
 // Cache shares each repo's latest poll between every alux on the machine.
 type Cache struct {
@@ -28,6 +28,7 @@ type entry struct {
 	Version     int       `json:"version"`
 	Fingerprint string    `json:"fingerprint"`
 	FetchedAt   time.Time `json:"fetched_at"`
+	Viewer      string    `json:"viewer,omitempty"`
 	Queue       Queue     `json:"queue"`
 	Stack       []PR      `json:"stack,omitempty"`
 	Partial     []string  `json:"partial,omitempty"`

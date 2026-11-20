@@ -19,8 +19,9 @@ const fetchTimeout = time.Minute
 
 // RepoState keeps the previous queue when a poll fails, setting Err rather than going empty.
 type RepoState struct {
-	Repo  string
-	Queue Queue
+	Repo   string
+	Viewer string
+	Queue  Queue
 	// Stack is the open PRs stacked with a queued one that the queue does not hold.
 	Stack     []PR
 	Partial   []string
@@ -40,6 +41,8 @@ type Poller struct {
 	diffDir  string
 	now      func() time.Time
 	OnUpdate func()
+	// Session is the id pr_create and /claim record as a PR's owner.
+	Session string
 	// OnTitle hears each PR title a detail or diff fetch reads.
 	OnTitle func(number int, title string)
 	// OnReview hears each review review_load stores.
@@ -141,7 +144,7 @@ func (p *Poller) poll(ctx context.Context, repo Repo, prev entry) entry {
 	if err != nil {
 		stack = prev.Stack
 	}
-	return entry{FetchedAt: p.now(), Queue: q, Stack: stack, Partial: fetched.Partial}
+	return entry{FetchedAt: p.now(), Viewer: fetched.Viewer, Queue: q, Stack: stack, Partial: fetched.Partial}
 }
 
 func (p *Poller) current(repo Repo) entry {
@@ -168,7 +171,7 @@ func (p *Poller) Snapshot() []RepoState {
 		if !ok {
 			continue
 		}
-		s := RepoState{Repo: repo.Slug(), Queue: e.Queue, Stack: e.Stack, Partial: e.Partial, FetchedAt: e.FetchedAt}
+		s := RepoState{Repo: repo.Slug(), Viewer: e.Viewer, Queue: e.Queue, Stack: e.Stack, Partial: e.Partial, FetchedAt: e.FetchedAt}
 		if e.Err != "" {
 			s.Err = errors.New(e.Err)
 		}

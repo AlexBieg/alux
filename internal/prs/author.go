@@ -372,7 +372,20 @@ func (p *Poller) runCreate(ctx context.Context, call agent.Call, cb agent.Callba
 	} else if r, _ := p.repoConfig(slug); r.ReviewBot != nil {
 		next = " Run the review bot on it with pr_review_bot_run."
 	}
-	return finished(call, cb, label, "Opened draft PR "+url+"."+next, nil)
+	return finished(call, cb, label, "Opened draft PR "+url+"."+p.claimCreated(slug, url)+next, nil)
+}
+
+// claimCreated claims the PR at url for this session, returning a sentence for the tool result.
+func (p *Poller) claimCreated(slug, url string) string {
+	_, num, ok := strings.Cut(url, "/pull/")
+	n, err := strconv.Atoi(strings.TrimRight(num, "/"))
+	if !ok || err != nil || p.cache == nil {
+		return " It is not claimed for this session; /claim it to hear of new reviews."
+	}
+	if _, err := p.cache.claim(claimKey(slug, n), p.Session, p.now()); err != nil {
+		return " Claiming it for this session failed (" + err.Error() + "); /claim it to hear of new reviews."
+	}
+	return " This session owns it, so new reviews on it wake you."
 }
 
 // addsAny reports whether labels holds any of the configured names, ignoring case and unset names.
