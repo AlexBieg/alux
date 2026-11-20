@@ -204,6 +204,32 @@ func TestRestartLeavesTheSlotAsARelaunchWouldWhileStillHoldingIt(t *testing.T) {
 	}
 }
 
+func TestRestartRecordsWorkInASlotAnotherWorkspaceLeftStale(t *testing.T) {
+	t.Parallel()
+	p, _ := poolRepo(t)
+	s, err := p.Claim(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Release(ctx, s)
+	write(t, s.Dir, "b.txt", "session\n")
+	must(t, s.Dir, "describe", "-m", "session work")
+	work := changeAt(t, s.Dir, "@")
+	write(t, p.Origin, "d.txt", "squashed in\n")
+	must(t, p.Origin, "squash", "--into", "change_id("+work+")", "-m", "session work", "d.txt")
+
+	if err := p.Restart(ctx, s); err != nil {
+		t.Fatalf("restarting a stale slot: %v", err)
+	}
+	unlanded, err := p.Unlanded(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(unlanded) != 1 || !strings.HasPrefix(work, unlanded[0].Change) {
+		t.Errorf("unlanded work after restart is %+v, want the stale session's change %s", unlanded, work)
+	}
+}
+
 func TestSparePreparesOneFreeSlotAndNoMore(t *testing.T) {
 	t.Parallel()
 	p, _ := poolRepo(t)

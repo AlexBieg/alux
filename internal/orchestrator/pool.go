@@ -121,6 +121,9 @@ func (p *Pool) begin(ctx context.Context, s *Slot) error {
 
 // end records the session's described work for /land and drops a change it left empty, carrying on past a failed step.
 func (p *Pool) end(ctx context.Context, s *Slot) error {
+	if _, err := snapshot(ctx, s.Dir); err != nil {
+		return fmt.Errorf("%s: recording its edits failed: %w", s.Name, err)
+	}
 	var errs []error
 	if err := p.record(ctx, s); err != nil {
 		errs = append(errs, fmt.Errorf("%s: recording its work for /land failed: %w", s.Name, err))
