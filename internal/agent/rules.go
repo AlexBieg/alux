@@ -548,8 +548,13 @@ func (a *Agent) holdForRules(ctx context.Context, call Call) *anthropic.ContentB
 	return block(anthropic.NewToolResultBlock(call.ID, strings.Join(lines, "\n"), true))
 }
 
-// FiredRule is a rule as the user is shown it: its subject and title, never its id.
-type FiredRule struct{ Subject, Title string }
+// FiredRule is a rule a turn fired; the user is shown its subject and title, and only the session log keeps its id.
+type FiredRule struct {
+	ID      string `json:"id"`
+	Mode    string `json:"mode"`
+	Subject string `json:"-"`
+	Title   string `json:"-"`
+}
 
 // ruleLabel is how a rule is named to the user: its subject and title, never its id.
 func ruleLabel(rule records.Rule) string {
@@ -674,7 +679,7 @@ func (a *Agent) ruleNote(ctx context.Context, calls []Call, cb Callbacks) string
 		if cb.OnRules != nil {
 			shown := make([]FiredRule, len(fired))
 			for i, rule := range fired {
-				shown[i] = FiredRule{Subject: rule.Subject, Title: rule.Title}
+				shown[i] = FiredRule{ID: rule.ID, Mode: rule.Mode, Subject: rule.Subject, Title: rule.Title}
 			}
 			cb.OnRules(shown)
 		}

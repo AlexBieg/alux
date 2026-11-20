@@ -462,7 +462,7 @@ func TestTheUserSeesFiredAndReadRulesBySubjectAndTitleWithoutIDs(t *testing.T) {
 	if res := a.RunTurn(t.Context(), user("go"), cb); strings.HasPrefix(res.StopReason, "error") {
 		t.Fatal(res.StopReason)
 	}
-	if len(lines) != 1 || len(lines[0]) != 1 || lines[0][0] != (FiredRule{Subject: "acme/app", Title: "the probe rule"}) {
+	if len(lines) != 1 || len(lines[0]) != 1 || lines[0][0].Subject != "acme/app" || lines[0][0].Title != "the probe rule" {
 		t.Fatalf("fired rules = %+v, want one naming the probe rule by subject and title", lines)
 	}
 	if len(boxes) != 1 || boxes[0] != "read rule · acme/app: the planning rule" {
