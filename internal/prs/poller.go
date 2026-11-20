@@ -51,6 +51,8 @@ type Poller struct {
 	OnReview func(r reviewstore.Review)
 	// OnPush hears the change id pr_push pushed, and returns a line to add to its result.
 	OnPush func(change string) string
+	// Live lists the running sessions; each Sync drops the claims of the rest. nil drops none.
+	Live func() map[string]bool
 	// home is where review_load stores reviews; "" means the user's home directory.
 	home string
 
@@ -94,6 +96,9 @@ func (p *Poller) Sync(ctx context.Context, force bool) {
 		if p.adopt(repo, p.syncRepo(ctx, repo, force, asked)) {
 			changed = true
 		}
+	}
+	if p.Live != nil {
+		_ = p.DropClaims(p.Live())
 	}
 	if p.claimsMoved() {
 		changed = true

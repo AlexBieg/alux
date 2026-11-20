@@ -95,6 +95,23 @@ func TestDropClaimsRemovesOnlyExitedSessions(t *testing.T) {
 	}
 }
 
+func TestSyncNeverShowsAnExitedSessionsClaim(t *testing.T) {
+	cache := &Cache{dir: t.TempDir()}
+	if err := cache.editClaims(func(m map[string]claim) bool {
+		m[claimKey(testRepo.Slug(), 3)] = claim{Session: "gone"}
+		return true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	p := session(&github{}, cache, &clock{t: now}, testRepo)
+	p.Session, p.Live = "me", func() map[string]bool { return map[string]bool{} }
+	p.Sync(context.Background(), false)
+	states := p.Snapshot()
+	if len(states) != 1 || len(states[0].Claims) != 0 {
+		t.Errorf("states after the first sync = %+v; want one repo with the exited session's claim gone", states)
+	}
+}
+
 func TestReleaseAllDropsOnlyThisSessionsClaims(t *testing.T) {
 	cache := &Cache{dir: t.TempDir()}
 	for pr, session := range map[string]string{"O/R#1": "me", "O/R#2": "me", "O/R#3": "other"} {

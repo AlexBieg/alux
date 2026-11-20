@@ -746,6 +746,7 @@ func run() error {
 	if poller != nil {
 		ctx, stop := context.WithCancel(context.Background())
 		defer stop()
+		poller.Live = registry.RunningSessions
 		poller.OnUpdate = wakeOnReviews(poller, s, poller.OnUpdate)
 		poller.Start(ctx)
 	}
@@ -845,7 +846,6 @@ func wakeOnReviews(poller *prs.Poller, s *session.Session, next func()) func() {
 	var seen map[string]prs.PR
 	return func() {
 		next()
-		_ = poller.DropClaims(registry.RunningSessions())
 		owned, err := poller.Owned()
 		if err != nil {
 			return
