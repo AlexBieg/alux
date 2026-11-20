@@ -227,8 +227,11 @@ func TestPickerDrawsAStackWithUnlistedMembersAsRowsTheCursorSkips(t *testing.T) 
 		}
 		return i
 	}
-	if !(at("first") < at("#13") && at("#13") < at("#12") && at("#12") < at("#11") && at("#11") < at("◆  main")) {
-		t.Errorf("the stack is not drawn top first beneath #1, down to its branch:\n%s", out)
+	if !(at("first") < at("┬ ·  #13") && at("#13") < at("├    #12") && at("#12") < at("└ ·  #11")) {
+		t.Errorf("the stack is not drawn top first beneath #1 with one connector down its members:\n%s", out)
+	}
+	if strings.Contains(out, "◆") {
+		t.Errorf("a stack someone else owns grew a base branch node, which only my PRs share:\n%s", out)
 	}
 	press(m, "down")
 	if got := m.picker.rows[m.picker.cursor].item.Number; got != 12 {

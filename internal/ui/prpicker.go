@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -208,25 +209,61 @@ func stackRows(section string, items, pool []prs.Item, shared bool) []pickerRow 
 			rows = append(rows, pickerRow{section: section, item: *g.lone})
 			continue
 		}
+		if !shared {
+			rows = append(rows, compactStack(section, g.roots[0], children, listed, placed)...)
+			continue
+		}
 		var stacks, trunk []prs.Item
 		for _, r := range g.roots {
-			if shared && len(children[r.Head]) == 0 {
+			if len(children[r.Head]) == 0 {
 				trunk = append(trunk, r)
 			} else {
 				stacks = append(stacks, r)
 			}
 		}
-		drawn := under(stacks)
-		if len(drawn) == 1 && !shared {
-			rows = append(rows, drawn[0])
-			continue
-		}
-		rows = append(rows, drawn...)
+		rows = append(rows, under(stacks)...)
 		// Lone PRs sit on the trunk below every stack, so no ├ is read as branching off a stack's top.
 		for _, r := range trunk {
 			rows = append(rows, pickerRow{section: section, item: r, ghost: !listed[r.Number], tree: "├ "})
 		}
 		rows = append(rows, pickerRow{section: section, ghost: true, base: g.base})
+	}
+	if !shared && slices.ContainsFunc(rows, func(r pickerRow) bool { return r.tree != "" }) {
+		for i := range rows {
+			rows[i].tree = cmp.Or(rows[i].tree, "  ")
+		}
+	}
+	return rows
+}
+
+// compactStack draws one stack top first with a ┬ ├ └ connector, or its root alone when nothing sits on it.
+func compactStack(section string, root prs.Item, children map[string][]prs.Item, listed, placed map[int]bool) []pickerRow {
+	var members []prs.Item
+	var walk func(prs.Item)
+	walk = func(p prs.Item) {
+		if placed[p.Number] {
+			return
+		}
+		placed[p.Number] = true
+		members = append(members, p)
+		for _, c := range children[p.Head] {
+			walk(c)
+		}
+	}
+	walk(root)
+	if len(members) == 1 {
+		return []pickerRow{{section: section, item: root, ghost: !listed[root.Number]}}
+	}
+	var rows []pickerRow
+	for i := len(members) - 1; i >= 0; i-- {
+		tree := "├ "
+		switch i {
+		case len(members) - 1:
+			tree = "┬ "
+		case 0:
+			tree = "└ "
+		}
+		rows = append(rows, pickerRow{section: section, item: members[i], ghost: !listed[members[i].Number], tree: tree})
 	}
 	return rows
 }
@@ -621,9 +658,9 @@ func (m *Model) renderPicker(width int) string {
 			authorWidth = max(authorWidth, min(maxAuthorWidth, lipgloss.Width(r.item.Author)))
 		}
 	}
-	graph := 1
+	graph := map[string]int{}
 	for _, r := range p.rows {
-		graph = max(graph, lipgloss.Width(r.tree)+min(1, r.item.Number))
+		graph[r.section] = max(cmp.Or(graph[r.section], 1), lipgloss.Width(r.tree)+min(1, r.item.Number))
 	}
 	now := m.now()
 	for i := from; i < to; i++ {
@@ -632,7 +669,7 @@ func (m *Model) renderPicker(width int) string {
 			section = r.section
 			b.WriteString("\n" + dimStyle.Render(section))
 		}
-		b.WriteString("\n" + m.pickerRow(r, i == p.cursor, p.loading == r.item.Number, graph, authorWidth, width, now))
+		b.WriteString("\n" + m.pickerRow(r, i == p.cursor, p.loading == r.item.Number, graph[r.section], authorWidth, width, now))
 	}
 	if to < len(p.rows) || from > 0 {
 		b.WriteString("\n" + dimStyle.Render(fmt.Sprintf("%d–%d of %d", from+1, to, len(p.rows))))
