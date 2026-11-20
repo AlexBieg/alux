@@ -380,12 +380,12 @@ func (p *Poller) claimCreated(slug, url string) string {
 	_, num, ok := strings.Cut(url, "/pull/")
 	n, err := strconv.Atoi(strings.TrimRight(num, "/"))
 	if !ok || err != nil || p.cache == nil {
-		return " It is not claimed for this session; /claim it to hear of new reviews."
+		return " It is not claimed for this session, so its reviews will not wake you."
 	}
 	if _, err := p.cache.claim(claimKey(slug, n), p.Session, p.now()); err != nil {
-		return " Claiming it for this session failed (" + err.Error() + "); /claim it to hear of new reviews."
+		return " Claiming it for this session failed (" + err.Error() + "); pr_claim it to hear of new reviews and base moves."
 	}
-	return " This session owns it, so new reviews on it wake you."
+	return " This session owns it, so new reviews and base moves on it wake you."
 }
 
 // addsAny reports whether labels holds any of the configured names, ignoring case and unset names.

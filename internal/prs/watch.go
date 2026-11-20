@@ -50,8 +50,9 @@ func Activity(seen map[string]PR, states []RepoState, owned map[string]time.Time
 	if len(lines) == 0 {
 		return "", next
 	}
-	return "Review activity on PRs this session owns:\n- " + strings.Join(lines, "\n- ") +
-		"\nRead the threads with pr_detail threads:true and act on them within your normal approvals.", next
+	return "Activity on PRs this session owns:\n- " + strings.Join(lines, "\n- ") +
+		"\nRead new reviews and threads with pr_detail threads:true; for a moved base, rebase the change onto it and push with pr_push. " +
+		"Act within your normal approvals.", next
 }
 
 // changed describes the reviews on pr that prev lacks and are not the viewer's, any rise in unresolved threads, and a moved base.
