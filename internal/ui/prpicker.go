@@ -116,14 +116,15 @@ func pickerRows(states []prs.RepoState) []pickerRow {
 		for _, p := range s.Stack {
 			pool = append(pool, prs.Item{PR: p})
 		}
-		rows = append(rows, stackRows("review", s.Queue.Review, pool)...)
-		rows = append(rows, stackRows("mine", s.Queue.Mine, pool)...)
+		rows = append(rows, stackRows("review", s.Queue.Review, pool, false)...)
+		rows = append(rows, stackRows("mine", s.Queue.Mine, pool, true)...)
 	}
 	return rows
 }
 
 // stackRows lists a section in its order, drawing each stack whole, top first, where its first listed member falls.
-func stackRows(section string, items, pool []prs.Item) []pickerRow {
+// With shared, every stack and lone PR on one base branch hangs off a single node for that branch.
+func stackRows(section string, items, pool []prs.Item, shared bool) []pickerRow {
 	byHead := map[string]prs.Item{}
 	children := map[string][]prs.Item{}
 	for _, it := range pool {
@@ -140,9 +141,41 @@ func stackRows(section string, items, pool []prs.Item) []pickerRow {
 		listed[it.Number] = true
 	}
 	placed := map[int]bool{}
-	var rows []pickerRow
+	var lanes func(prs.Item) []pickerRow
+	// under lays kids out top first: the first's line runs straight down, each later one's sits a lane right and joins in below it.
+	under := func(kids []prs.Item) []pickerRow {
+		var out []pickerRow
+		for _, c := range kids {
+			if placed[c.Number] {
+				continue
+			}
+			sub := lanes(c)
+			if len(out) > 0 {
+				for j := range sub {
+					sub[j].tree = "│ " + sub[j].tree
+				}
+				sub = append(sub, pickerRow{section: section, ghost: true, tree: "├─╯"})
+			}
+			out = append(out, sub...)
+		}
+		return out
+	}
+	lanes = func(p prs.Item) []pickerRow {
+		placed[p.Number] = true
+		return append(under(children[p.Head]), pickerRow{section: section, item: p, ghost: !listed[p.Number]})
+	}
+
+	type group struct {
+		base  string
+		roots []prs.Item
+		lone  *prs.Item
+	}
+	var groups []*group
+	onBase := map[string]*group{}
+	rooted := map[int]bool{}
 	for _, it := range items {
-		if placed[it.Number] {
+		if it.Head == "" || it.Base == "" {
+			groups = append(groups, &group{lone: &it})
 			continue
 		}
 		root := it
@@ -154,34 +187,34 @@ func stackRows(section string, items, pool []prs.Item) []pickerRow {
 			seen[parent.Number] = true
 			root = parent
 		}
-		var lanes func(prs.Item) []pickerRow
-		lanes = func(p prs.Item) []pickerRow {
-			placed[p.Number] = true
-			var out []pickerRow
-			for _, c := range children[p.Head] {
-				if placed[c.Number] {
-					continue
-				}
-				sub := lanes(c)
-				if len(out) > 0 {
-					for j := range sub {
-						sub[j].tree = "│ " + sub[j].tree
-					}
-					sub = append(sub, pickerRow{section: section, ghost: true, tree: "├─╯"})
-				}
-				out = append(out, sub...)
-			}
-			return append(out, pickerRow{section: section, item: p, ghost: !listed[p.Number]})
-		}
-		stack := lanes(root)
-		if len(stack) == 1 {
-			rows = append(rows, pickerRow{section: section, item: it})
+		if rooted[root.Number] {
 			continue
 		}
-		rows = append(rows, stack...)
-		if root.Base != "" {
-			rows = append(rows, pickerRow{section: section, ghost: true, base: root.Base})
+		rooted[root.Number] = true
+		if g := onBase[root.Base]; g != nil {
+			g.roots = append(g.roots, root)
+			continue
 		}
+		g := &group{base: root.Base, roots: []prs.Item{root}}
+		groups = append(groups, g)
+		if shared {
+			onBase[root.Base] = g
+		}
+	}
+
+	var rows []pickerRow
+	for _, g := range groups {
+		if g.lone != nil {
+			rows = append(rows, pickerRow{section: section, item: *g.lone})
+			continue
+		}
+		drawn := under(g.roots)
+		if len(drawn) == 1 && !shared {
+			rows = append(rows, drawn[0])
+			continue
+		}
+		rows = append(rows, drawn...)
+		rows = append(rows, pickerRow{section: section, ghost: true, base: g.base})
 	}
 	return rows
 }

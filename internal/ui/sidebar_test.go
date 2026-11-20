@@ -625,7 +625,7 @@ func TestARunWaitingToLandShowsItsFilesBesideTheBox(t *testing.T) {
 	}
 }
 
-func TestAForkedStackIsDrawnInLanesDownToTheBaseINeverOpenedAndItsBranch(t *testing.T) {
+func TestMyStacksAndLonePRsHangInLanesOffOneNodeForTheirBranch(t *testing.T) {
 	m, _ := harness(t, 140, 30)
 	m.sidebarOpen = true
 	on := func(n int, title, head, base string) prs.Item {
@@ -633,11 +633,14 @@ func TestAForkedStackIsDrawnInLanesDownToTheBaseINeverOpenedAndItsBranch(t *test
 		it.Head, it.Base = head, base
 		return it
 	}
-	mine := []prs.Item{on(5, "five", "e", "c"), on(4, "four", "d", "b"), on(3, "three", "c", "a"), on(2, "two", "b", "a")}
+	mine := []prs.Item{on(5, "five", "e", "c"), on(4, "four", "d", "b"), on(6, "six", "f", "main"), on(3, "three", "c", "a"), on(2, "two", "b", "a")}
 	one := on(1, "one", "a", "main").PR
 	send(m, PRsMsg{States: []prs.RepoState{{Repo: "acme/web", Queue: prs.Queue{Mine: mine}, Stack: []prs.PR{one}}}})
 	box := plainBox(m)
-	want := []string{"● four", "● two", "│ ● five", "│ ● three", "├─╯", "· one", "◆ main"}
+	if n := strings.Count(box, "◆ main"); n != 1 {
+		t.Fatalf("main is drawn %d times, want one node for every PR to branch off:\n%s", n, box)
+	}
+	want := []string{"● four", "● two", "│ ● five", "│ ● three", "├─╯", "· one", "│ ● six", "├─╯", "◆ main"}
 	at := strings.Index(box, "MY PRS")
 	for _, w := range want {
 		i := strings.Index(box[at:], w)
