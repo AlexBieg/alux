@@ -294,25 +294,7 @@ func readRequiredChecks(ctx context.Context, gql GraphQL, repo Repo, batches [][
 
 // requiredChecks is FAILURE when a required check fails, PENDING when one is still running, and SUCCESS otherwise.
 func requiredChecks(ctx context.Context, gql GraphQL, owner, name string, number int) (string, error) {
-	fields := requiredCheckFields(number)
-	body, err := gql(ctx, fmt.Sprintf("query {\n  repository(owner: %q, name: %q) { pullRequest(number: %d) {\n    %s\n  } }\n}",
-		owner, name, number, headCommitSelection(fields)))
-	if err != nil {
-		return "", err
-	}
-	data, err := dataOf(body)
-	if err != nil {
-		return "", fmt.Errorf("prs: #%d required checks: %w", number, err)
-	}
-	var repo *struct {
-		PullRequest *struct {
-			Commits headCommit `json:"commits"`
-		} `json:"pullRequest"`
-	}
-	if err := json.Unmarshal(data["repository"], &repo); err != nil || repo == nil || repo.PullRequest == nil {
-		return "", fmt.Errorf("prs: no pull request #%d in %s/%s", number, owner, name)
-	}
-	_, checks, err := repo.PullRequest.Commits.checks(ctx, gql, owner, name, fields)
+	_, checks, err := prChecks(ctx, gql, owner, name, number, requiredCheckFields(number))
 	if err != nil {
 		return "", err
 	}
@@ -329,6 +311,33 @@ func requiredChecks(ctx context.Context, gql GraphQL, owner, name string, number
 		}
 	}
 	return state, nil
+}
+
+// prChecks is one PR's head commit and every check on it, with fields selected on each check.
+func prChecks(ctx context.Context, gql GraphQL, owner, name string, number int, fields string) (head string, checks []checkContext, err error) {
+	body, err := gql(ctx, fmt.Sprintf("query {\n  repository(owner: %q, name: %q) { pullRequest(number: %d) {\n    %s\n  } }\n}",
+		owner, name, number, headCommitSelection(fields)))
+	if err != nil {
+		return "", nil, err
+	}
+	data, err := dataOf(body)
+	if err != nil {
+		return "", nil, fmt.Errorf("prs: #%d checks: %w", number, err)
+	}
+	var repo *struct {
+		PullRequest *struct {
+			Commits headCommit `json:"commits"`
+		} `json:"pullRequest"`
+	}
+	if err := json.Unmarshal(data["repository"], &repo); err != nil || repo == nil || repo.PullRequest == nil {
+		return "", nil, fmt.Errorf("prs: no pull request #%d in %s/%s", number, owner, name)
+	}
+	h := repo.PullRequest.Commits
+	if n := len(h.Nodes); n > 0 {
+		head = h.Nodes[n-1].Commit.Oid
+	}
+	_, checks, err = h.checks(ctx, gql, owner, name, fields)
+	return head, checks, err
 }
 
 // morePages reads the reviews and review threads past the first page.

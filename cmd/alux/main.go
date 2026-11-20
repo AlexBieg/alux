@@ -840,10 +840,11 @@ func teardown(shells *procs.Registry, roster *subagent.Roster, keeper *awake.Kee
 	mcp.Close()
 }
 
-// wakeOnReviews runs next, then wakes s on new review activity on a PR it owns, or on one merging or
-// closing; the poller's Sync lock serialises calls.
+// wakeOnReviews runs next, then wakes s on new review activity on a PR it owns, its checks settling red,
+// or its merging or closing; the poller's Sync lock serialises calls.
 func wakeOnReviews(poller *prs.Poller, s *session.Session, next func()) func() {
 	var seen map[string]prs.PR
+	var rounds map[string]prs.CIRound
 	return func() {
 		next()
 		owned, err := poller.Owned()
@@ -852,11 +853,13 @@ func wakeOnReviews(poller *prs.Poller, s *session.Session, next func()) func() {
 		}
 		prev := seen
 		notice, snap := prs.Activity(prev, poller.Snapshot(), owned)
+		var red string
+		red, rounds = poller.CI(rounds, snap)
 		ended, keep := poller.Ended(prs.Gone(prev, snap, owned))
 		maps.Copy(snap, keep)
 		seen = snap
 		woke := false
-		for _, n := range []string{notice, ended} {
+		for _, n := range []string{notice, red, ended} {
 			if n != "" {
 				s.NotePRs(n)
 				woke = true

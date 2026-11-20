@@ -137,13 +137,13 @@ const releaseTool = "pr_release"
 
 func claimParam() anthropic.ToolUnionParam {
 	return claimToolParam(claimTool, "Claim a pull request for this session when the user asks, as /claim does: new reviews, "+
-		"more unresolved threads or a moved base on it then wake this session. Local only: nothing is posted to GitHub. "+
+		"more unresolved threads, a moved base or its checks settling red then wake this session. Local only: nothing is posted to GitHub. "+
 		"An unclaimed PR is claimed unasked; one another session owns stops for the user's approval, since it takes the PR from that session.")
 }
 
 func releaseParam() anthropic.ToolUnionParam {
 	return claimToolParam(releaseTool, "Release a pull request this session owns, as /release does, when the user asks or the "+
-		"session is done with it: reviews and base moves on it stop waking this session. Local only: nothing is posted to GitHub. "+
+		"session is done with it: reviews, base moves and red checks on it stop waking this session. Local only: nothing is posted to GitHub. "+
 		"A PR another session owns is refused.")
 }
 

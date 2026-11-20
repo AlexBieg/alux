@@ -75,6 +75,25 @@ type checkContext struct {
 	Context    string `json:"context"`
 	State      string `json:"state"`
 	IsRequired bool   `json:"isRequired"`
+	DatabaseID int64  `json:"databaseId"`
+	StartedAt  string `json:"startedAt"`
+	CreatedAt  string `json:"createdAt"`
+}
+
+// label is the check's name as GitHub shows it.
+func (c checkContext) label() string {
+	if c.Type == "StatusContext" {
+		return c.Context
+	}
+	return c.Name
+}
+
+// run names this run of the check; a re-run gets a new one whether or not GitHub reuses the id.
+func (c checkContext) run() string {
+	if c.Type == "StatusContext" {
+		return c.Context + "@" + c.CreatedAt
+	}
+	return fmt.Sprintf("%d@%s", c.DatabaseID, c.StartedAt)
 }
 
 // requiredCheckFields adds whether branch protection requires each check, which GitHub answers only per PR.
@@ -82,6 +101,13 @@ func requiredCheckFields(number int) string {
 	return fmt.Sprintf(`__typename
       ... on CheckRun { name status conclusion isRequired(pullRequestNumber: %[1]d) }
       ... on StatusContext { context state isRequired(pullRequestNumber: %[1]d) }`, number)
+}
+
+// ciCheckFields adds what tells one run of a check from a re-run of it.
+func ciCheckFields(number int) string {
+	return fmt.Sprintf(`__typename
+      ... on CheckRun { name status conclusion databaseId startedAt isRequired(pullRequestNumber: %[1]d) }
+      ... on StatusContext { context state createdAt isRequired(pullRequestNumber: %[1]d) }`, number)
 }
 
 func headCommitSelection(fields string) string {

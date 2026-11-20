@@ -537,6 +537,11 @@ The larger skills are flows built from sub-skills (`dev-*`, `pr-review-*`,
   `pr_release` give one up; `/new` releases them all, a fork keeps them. A
   claim is dropped once its session exits. The sidebar's MY PRS marks a claimed PR ▣,
   dim when another session holds it.
+- **CI wakes**: an owned PR whose checks settle red wakes its session once per
+  round (head commit plus the failing runs, so a push or re-run starts a new
+  one), listing every failure so they are fixed in one push or re-run. Checks
+  settle when none is pending, no required one is, or nothing has changed for
+  10 minutes, so a check that never finishes cannot hold the wake back.
 
 ## Code review
 
