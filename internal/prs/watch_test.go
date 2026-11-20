@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-func TestActivityWakesOnlyOnOthersNewReviewsAndRisingThreads(t *testing.T) {
+func TestActivityWakesOnOthersNewReviewsRisingThreadsAndAMovedBase(t *testing.T) {
 	at := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
 	bot := Review{Author: "cursor[bot]", Bot: true, State: "COMMENTED", SubmittedAt: at}
 	human := Review{Author: "jdoe", State: "CHANGES_REQUESTED", SubmittedAt: at.Add(time.Minute)}
@@ -14,6 +14,7 @@ func TestActivityWakesOnlyOnOthersNewReviewsAndRisingThreads(t *testing.T) {
 	pr := func(unresolved int, reviews ...Review) PR {
 		return PR{Repo: "acme/app", Number: 123, Title: "Add step", Unresolved: unresolved, Reviews: reviews}
 	}
+	onBase := func(p PR, base string) PR { p.Base = base; return p }
 	owned := map[string]time.Time{"acme/app#123": at.Add(30 * time.Second)}
 	cases := []struct {
 		name   string
@@ -27,6 +28,8 @@ func TestActivityWakesOnlyOnOthersNewReviewsAndRisingThreads(t *testing.T) {
 		{"unresolved threads going down does not", new(pr(3)), pr(1), ""},
 		{"on first sighting a review from before the claim does not wake", nil, pr(4, bot), ""},
 		{"on first sighting a review from after the claim wakes", nil, pr(4, bot, human), "1 new review: jdoe CHANGES_REQUESTED"},
+		{"a moved base wakes", new(onBase(pr(0), "api")), onBase(pr(0), "main"), "base api -> main, so it may need a rebase"},
+		{"on first sighting the base does not wake", nil, onBase(pr(0), "api"), ""},
 		{"two new reviews make one line", new(pr(1)), pr(3, bot, human),
 			"2 new reviews: cursor[bot] COMMENTED, jdoe CHANGES_REQUESTED; unresolved threads 1 -> 3"},
 	}

@@ -26,7 +26,7 @@ func Activity(seen map[string]PR, states []RepoState, owned map[string]time.Time
 			next[key] = pr
 			prev, ok := seen[key]
 			if !ok {
-				prev = PR{Unresolved: pr.Unresolved}
+				prev = PR{Unresolved: pr.Unresolved, Base: pr.Base}
 				for _, r := range pr.Reviews {
 					if !r.SubmittedAt.After(claimed) {
 						prev.Reviews = append(prev.Reviews, r)
@@ -54,7 +54,7 @@ func Activity(seen map[string]PR, states []RepoState, owned map[string]time.Time
 		"\nRead the threads with pr_detail threads:true and act on them within your normal approvals.", next
 }
 
-// changed describes the reviews on pr that prev lacks and are not the viewer's, and any rise in unresolved threads.
+// changed describes the reviews on pr that prev lacks and are not the viewer's, any rise in unresolved threads, and a moved base.
 func changed(prev, pr PR, viewer string) string {
 	id := func(r Review) string {
 		return r.Author + " " + r.State + " " + r.SubmittedAt.UTC().Format(time.RFC3339Nano)
@@ -80,6 +80,9 @@ func changed(prev, pr PR, viewer string) string {
 	}
 	if pr.Unresolved > prev.Unresolved {
 		parts = append(parts, fmt.Sprintf("unresolved threads %d -> %d", prev.Unresolved, pr.Unresolved))
+	}
+	if prev.Base != pr.Base {
+		parts = append(parts, fmt.Sprintf("base %s -> %s, so it may need a rebase", prev.Base, pr.Base))
 	}
 	return strings.Join(parts, "; ")
 }
