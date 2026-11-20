@@ -1526,6 +1526,9 @@ func TestLongTextWrapsOnEverySurface(t *testing.T) {
 		{"review PR popup", func(m *Model, _ *session.Session) {
 			m.picker = &prPicker{rows: []pickerRow{{section: "review", item: pr(42, words(12, "ENDPEEK"))}}}
 		}, []string{"acme/web#42", "ENDPEEK"}},
+		{"my PR popup in picker", func(m *Model, _ *session.Session) {
+			m.picker = &prPicker{rows: []pickerRow{{section: "mine", item: pr(43, words(12, "ENDMINE"))}}}
+		}, []string{"acme/web#43", "ENDMINE"}},
 		{"skill section", func(m *Model, _ *session.Session) {
 			m.snap.Skill = &session.SkillView{Name: "STARTSKILL-" + strings.Repeat("lorem-", 10),
 				Nodes: []skills.NodeResult{{Name: "only", State: skills.Pending}}}
