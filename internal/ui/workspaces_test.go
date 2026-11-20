@@ -97,19 +97,18 @@ func workspaceModel(t *testing.T) (*Model, *fakeLand) {
 	return m, src
 }
 
-func openWorkspacesByClick(t *testing.T, m *Model) {
+func openLandView(t *testing.T, m *Model) {
 	t.Helper()
-	row := rowOf(t, m, dot+" alux")
-	clickAt(m, screenXOf(t, m, row, "alux"), row)
+	typeLine(m, "/land")
 	if m.wsPane == nil {
-		t.Fatalf("clicking the session row did not open the workspace view:\n%s", screen(m))
+		t.Fatalf("/land did not open the workspace view:\n%s", screen(m))
 	}
 	runCmd(m, m.loadWorkspaces())
 }
 
-func TestASessionRowOpensTheWorkspaceCards(t *testing.T) {
+func TestLandOpensTheWorkspaceCards(t *testing.T) {
 	m, _ := workspaceModel(t)
-	openWorkspacesByClick(t, m)
+	openLandView(t, m)
 	out := screen(m)
 	for _, want := range []string{"default", "your working copy", "pool-1", "● alux (this) · idle", "pool-2", "free",
 		"livework", "being worked right now", "⇣ land", "1 to land"} {
@@ -135,7 +134,7 @@ func said(m *Model, parts ...string) bool {
 
 func TestEnterLandsAnEndedSessionsChangeButNotLiveWork(t *testing.T) {
 	m, _ := workspaceModel(t)
-	openWorkspacesByClick(t, m)
+	openLandView(t, m)
 	if pick, _ := m.wsPane.selected(); pick.change.Change != "leftover" {
 		t.Fatalf("the cursor starts on %q, want the first change that can land", pick.change.Change)
 	}
@@ -161,7 +160,7 @@ func TestEnterLandsAnEndedSessionsChangeButNotLiveWork(t *testing.T) {
 
 func TestTheGraphSelectsCardChangesShowsEachOnesChipsAndLandsIt(t *testing.T) {
 	m, _ := workspaceModel(t)
-	openWorkspacesByClick(t, m)
+	openLandView(t, m)
 	press(m, "t")
 	out := screen(m)
 	if !strings.Contains(out, "❯ │ ○  leftover") || !strings.Contains(out, "trunkfork merged upstream") {
@@ -204,7 +203,7 @@ func TestGoingBackUpAfterScrollingShowsTheTopCardAgainInBothViews(t *testing.T) 
 			src.view.Workspaces[2].Changes = append(src.view.Workspaces[2].Changes, c)
 			src.view.Graph = append(src.view.Graph, orchestrator.GraphRow{Text: "○  " + c.Change + " stacked work", Commit: c.Commit, Indent: len("○  ")})
 		}
-		openWorkspacesByClick(t, m)
+		openLandView(t, m)
 		if graph {
 			press(m, "t")
 		}
@@ -253,7 +252,7 @@ func TestEachSlotKeepsItsOwnGraphColourAndTintingKeepsTheText(t *testing.T) {
 func TestEnterOnADivergentChangeSaysSoInsteadOfLanding(t *testing.T) {
 	m, src := workspaceModel(t)
 	src.view.Workspaces[2].Changes[1].Divergent = true
-	openWorkspacesByClick(t, m)
+	openLandView(t, m)
 	if out := screen(m); !strings.Contains(out, "divergent") || strings.Contains(out, "⇣ land") {
 		t.Fatalf("the divergent row should be tagged divergent with no land tag:\n%s", out)
 	}
@@ -540,7 +539,7 @@ func TestLandWithAChangeSkipsTheWorkspaceCards(t *testing.T) {
 
 func TestTSwitchesToTheGraph(t *testing.T) {
 	m, _ := workspaceModel(t)
-	openWorkspacesByClick(t, m)
+	openLandView(t, m)
 	press(m, "t")
 	if !strings.Contains(screen(m), "├─╯") {
 		t.Errorf("t did not show jj's graph:\n%s", screen(m))
@@ -550,7 +549,7 @@ func TestTSwitchesToTheGraph(t *testing.T) {
 func TestDShowsTheChangesStatAndDiffInThePaneWithLongFilesFolded(t *testing.T) {
 	m, src := workspaceModel(t)
 	src.diffs = map[string]string{"livework": gitDiff("short.go", 3) + gitDiff("long.go", wsFoldLines+1)}
-	openWorkspacesByClick(t, m)
+	openLandView(t, m)
 	press(m, "up")
 	press(m, "up")
 	runCmd(m, press(m, "d"))
@@ -598,7 +597,7 @@ func TestEachRowShowsItsCountsAndWhatLandsWithTheSelectedOneIsMarked(t *testing.
 		{Change: "top", Description: "second of a stack", Age: "1h", Counts: vcs.Counts{Modified: 2, LinesAdded: 85, LinesRemoved: 249}},
 		{Change: "bottom", Description: "first of a stack", Age: "2h", Counts: vcs.Counts{Added: 1, LinesAdded: 12}},
 	}
-	openWorkspacesByClick(t, m)
+	openLandView(t, m)
 	if pick, _ := m.wsPane.selected(); pick.change.Change != "top" {
 		t.Fatalf("the cursor starts on %q, want top", pick.change.Change)
 	}

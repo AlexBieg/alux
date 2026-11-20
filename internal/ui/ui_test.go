@@ -1269,6 +1269,10 @@ func TestLongTextWrapsOnEverySurface(t *testing.T) {
 			m.others = []registry.Info{{PID: 1, Name: "other", State: registry.Working, Topic: words(4, "ENDTOPIC")}}
 			settle(m)
 		}, []string{"ENDTOPIC"}},
+		{"running box own topic", func(m *Model, _ *session.Session) {
+			m.Registry = registry.New(t.TempDir(), "here", "/tmp/here")
+			m.snap.Topic = words(4, "ENDOWNTOPIC")
+		}, []string{"ENDOWNTOPIC"}},
 		{"running box", func(m *Model, s *session.Session) {
 			s.Roster = subagent.NewRoster(nil)
 			s.Roster.AddForTest(subagent.Run{Agent: "coder", Name: "STARTLAND " + words(8, ""), State: subagent.Done,
@@ -1540,7 +1544,7 @@ func TestLongTextWrapsOnEverySurface(t *testing.T) {
 		}, []string{"Authenticate", "ENDNODE"}},
 	}
 	// The running box's cases run with it open, at widths that allow it.
-	inBox := map[string]bool{"notice": true, "agent row": true, "focused agent row": true, "running box": true, "skill section": true, "session row topic": true, "my PR row": true, "PR detail box": true, "session popup": true, "agent popup": true, "command popup": true, "land popup": true, "skill popup": true, "skill lanes in order": true}
+	inBox := map[string]bool{"notice": true, "agent row": true, "focused agent row": true, "running box": true, "skill section": true, "session row topic": true, "running box own topic": true, "my PR row": true, "PR detail box": true, "session popup": true, "agent popup": true, "command popup": true, "land popup": true, "skill popup": true, "skill lanes in order": true}
 	for _, c := range cases {
 		widths := []int{40, 80}
 		if inBox[c.name] {
@@ -2644,7 +2648,7 @@ func TestAHeldWakeTurnNotifiesOnceTheBatchHoldRunsOut(t *testing.T) {
 }
 
 // Other panes move from the top-left dots into the box: a waiting one under NEEDS YOU, the rest
-// under SESSIONS with this pane marked, and nothing left in the top bar's corner.
+// under SESSIONS, this pane naming the box, and nothing left in the top bar's corner.
 func TestOtherSessionsAreListedInTheBox(t *testing.T) {
 	m, _ := harness(t, 140, 30)
 	m.Registry = registry.New(t.TempDir(), "here", "/tmp/here")
@@ -2668,8 +2672,11 @@ func TestOtherSessionsAreListedInTheBox(t *testing.T) {
 	if a := strings.Index(box, "aaa"); a < need || a > sessions {
 		t.Errorf("the waiting pane is not under NEEDS YOU:\n%s", box)
 	}
-	if !strings.Contains(box[sessions:], "here") || strings.Contains(box, "(this)") || !strings.Contains(box[sessions:], "zzz") || !strings.Contains(box[sessions:], "done") {
-		t.Errorf("SESSIONS lacks this pane or the finished one:\n%s", box)
+	if !strings.HasPrefix(box, panelLead+"pool-1 ") || strings.Contains(box[sessions:], "here") {
+		t.Errorf("this pane's workspace does not title the box, or the pane is still listed under SESSIONS:\n%s", box)
+	}
+	if strings.Contains(box, "(this)") || !strings.Contains(box[sessions:], "zzz") || !strings.Contains(box[sessions:], "done") {
+		t.Errorf("SESSIONS lacks the finished pane:\n%s", box)
 	}
 	if strings.Contains(box[sessions:], "@") {
 		t.Errorf("SESSIONS still shows a pane's workspace:\n%s", box)
@@ -2707,7 +2714,7 @@ func TestOnlySessionsWithATUIAttachedCarryTheBar(t *testing.T) {
 	settle(m)
 	box := plainBox(m)
 	lines := strings.Split(box, "\n")
-	for name, barred := range map[string]bool{"pane": true, "here": true, "ABC-43": true, "ABC-42": false, "orphan": false} {
+	for name, barred := range map[string]bool{"pane": true, "ABC-43": true, "ABC-42": false, "orphan": false} {
 		i := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, name) })
 		if i < 0 || strings.Contains(lines[i], attachedBar) != barred {
 			t.Errorf("%s's row should carry the bar: %v\n%s", name, barred, box)

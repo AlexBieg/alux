@@ -80,6 +80,38 @@ func TestAWorkerRowIsDrawnIndentedStraightAfterItsParentsRow(t *testing.T) {
 	}
 }
 
+func TestThisSessionNamesTheBoxWithItsTopicAndWorkersUnderneathAndOnlyTheWorkersAreStops(t *testing.T) {
+	m, _ := harness(t, 140, 30)
+	m.Registry = registry.New(t.TempDir(), "here", "/tmp/here")
+	me, ws := "me", "pool-3"
+	m.Registry.Publish(registry.Patch{Session: &me, Workspace: &ws})
+	m.setSidebar(true)
+	send(m, SessionsMsg{Sessions: []registry.Info{
+		{PID: 2, Name: "headless", Worker: "ABC-1", ParentSession: "me", State: registry.Working},
+		{PID: 3, Name: "pane", Session: "p1", State: registry.Working},
+	}})
+	m.snap.Topic = "fix the sidebar wrap on narrow panes"
+	box, targets := m.sidebar()
+	lines := strings.Split(ansi.Strip(box), "\n")
+	at := func(s string) int {
+		return slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, s) })
+	}
+	if !strings.HasPrefix(lines[0], panelLead+"pool-3 ") {
+		t.Errorf("the box is not titled with this session's workspace:\n%s", ansi.Strip(box))
+	}
+	if top, worker, sessions := at("fix the sidebar"), at("ABC-1"), at("SESSIONS"); top != 1 || worker < top || worker > sessions || at("here") >= 0 {
+		t.Errorf("the topic, then this session's worker, do not come before SESSIONS:\n%s", ansi.Strip(box))
+	}
+	for i := 1; i < at("ABC-1"); i++ {
+		if targets[i-1] != (sideTarget{}) {
+			t.Errorf("topic row %q goes somewhere: %+v", lines[i], targets[i-1])
+		}
+	}
+	if stops := sideStops(targets); len(stops) == 0 || !strings.Contains(lines[stops[0].first+1], "ABC-1") {
+		t.Errorf("the cursor's first stop is not this session's worker:\n%s", ansi.Strip(box))
+	}
+}
+
 func TestAPlainChildRowIsDrawnStraightAfterItsParentsRow(t *testing.T) {
 	m, _ := harness(t, 140, 30)
 	m.Registry = registry.New(t.TempDir(), "here", "/tmp/here")

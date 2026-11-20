@@ -253,7 +253,9 @@ type sideRow struct {
 }
 
 type sideGroup struct {
+	// head is the group's heading; this session's group has none and opens with lead, its topic, which is never cut.
 	head string
+	lead []string
 	rows []sideRow
 	// fixed is a group that is never cut.
 	fixed bool
@@ -266,7 +268,9 @@ type sideItems struct {
 	land     []subagent.Run
 	procs    []procs.Info
 	skill    *session.SkillView
-	// sessions is every alux session not waiting on a prompt, this one included, while any other is running or this one has a pool to show.
+	// own is this session, whose name titles the box; ownWorkers are its non-waiting children, drawn under its topic.
+	own          *registry.Info
+	ownWorkers   []registry.Info
 	sessions     []registry.Info
 	needSessions []registry.Info
 	// nested is each child drawn under its parent's row; parentName is the parent of each waiting child.
@@ -315,7 +319,7 @@ func (it *sideItems) nestWorkers() {
 
 func (m *Model) sideItems() sideItems {
 	var it sideItems
-	if m.Registry != nil && (len(m.others) > 0 || m.Land != nil) {
+	if m.Registry != nil {
 		own := m.Registry.OwnPID()
 		for _, s := range m.Registry.All(m.others, m.sessionState()) {
 			switch {
@@ -326,6 +330,17 @@ func (m *Model) sideItems() sideItems {
 			}
 		}
 		it.nestWorkers()
+		if i := slices.IndexFunc(it.sessions, func(s registry.Info) bool { return s.PID == own }); i >= 0 {
+			self := it.sessions[i]
+			it.own = &self
+			mine := map[string]bool{self.Session: true}
+			j := i + 1
+			for ; j < len(it.sessions) && it.nested[it.sessions[j].PID] && mine[it.sessions[j].ParentSession]; j++ {
+				mine[it.sessions[j].Session] = true
+			}
+			it.ownWorkers = slices.Clone(it.sessions[i+1 : j])
+			it.sessions = slices.Delete(it.sessions, i, j)
+		}
 	}
 	needs := false
 	for _, run := range m.tileRuns() {
@@ -388,7 +403,15 @@ func (m *Model) sidebar() (string, []sideTarget) {
 			}
 		}
 	}
-	return strings.Join(framed(sideTitle, rows, sidebarWide, 1, edge), "\n"), targets
+	return strings.Join(framed(m.sideTitle(it), rows, sidebarWide, 1, edge), "\n"), targets
+}
+
+// sideTitle is the open box's top edge: this session's workspace, else its name, else what the box shows.
+func (m *Model) sideTitle(it sideItems) string {
+	if it.own == nil {
+		return sideTitle
+	}
+	return cmp.Or(it.own.Workspace, it.own.Name, sideTitle)
 }
 
 func clip[T any](rows []T, n int) []T {
@@ -417,7 +440,7 @@ func (m *Model) railRows(it sideItems) []string {
 	if v := it.skill; v != nil {
 		rows = append(rows, lipgloss.NewStyle().Foreground(skillColor(v)).Render(skillGlyph)+strconv.Itoa(min(skillDone(v), sideCountMax)))
 	}
-	if others := m.otherSessions(it.sessions); len(others) > 0 {
+	if others := append(slices.Clone(it.ownWorkers), it.sessions...); len(others) > 0 {
 		add(sessionGlyph, m.sessionTone(mostUrgentSession(others)), len(others))
 	}
 	if len(rows) == 0 {
@@ -493,6 +516,19 @@ func (m *Model) openRows(it sideItems, width, room int) ([]string, []sideTarget)
 		}
 	}
 	var need, agents, land, commands, skill, sessions, myPRs []sideRow
+	var topic []string
+	if m.snap.Topic != "" {
+		topic = wrapPlain(m.snap.Topic, width)
+		if len(topic) > sessionTitleRows {
+			topic = append(topic[:sessionTitleRows-1:sessionTitleRows-1], ellipsize(strings.Join(topic[sessionTitleRows-1:], " "), width))
+		}
+		for i, line := range topic {
+			topic[i] = thisSessionStyle.Render(line)
+		}
+	}
+	if workers := m.paneSideRows(it, it.ownWorkers, width); len(topic) > 0 || len(workers) > 0 {
+		groups = append(groups, sideGroup{lead: topic, rows: workers})
+	}
 	need = m.paneSideRows(it, it.needSessions, width)
 	sessions = m.paneSideRows(it, it.sessions, width)
 	need = append(need, m.agentSideRows(it.needRuns, width)...)
@@ -544,8 +580,12 @@ func (m *Model) openRows(it sideItems, width, room int) ([]string, []sideTarget)
 	}
 
 	height := func() int {
-		n := 2*len(groups) - 1
+		n := len(groups) - 1
 		for _, g := range groups {
+			n += len(g.lead)
+			if g.head != "" {
+				n++
+			}
 			for _, r := range g.rows {
 				n += len(r.lines)
 			}
@@ -584,7 +624,12 @@ func (m *Model) openRows(it sideItems, width, room int) ([]string, []sideTarget)
 		if gi > 0 {
 			rows, targets = append(rows, ""), append(targets, sideTarget{})
 		}
-		rows, targets = append(rows, dimStyle.Render(g.head)), append(targets, sideTarget{})
+		if g.head != "" {
+			rows, targets = append(rows, dimStyle.Render(g.head)), append(targets, sideTarget{})
+		}
+		for _, line := range g.lead {
+			rows, targets = append(rows, line), append(targets, sideTarget{})
+		}
 		for _, r := range g.rows {
 			for _, line := range r.lines {
 				rows, targets = append(rows, line), append(targets, r.target)
@@ -931,7 +976,7 @@ func (m *Model) sidebarAt(x, y int) (sideHit, sideTarget) {
 	}
 	if y == top {
 		from := left + ansi.StringWidth(panelLead)
-		if x >= from && x < from+ansi.StringWidth(panelHeadTitle(sideTitle, sidebarWide)) {
+		if x >= from && x < from+ansi.StringWidth(panelHeadTitle(m.sideTitle(m.sideItems()), sidebarWide)) {
 			return sideOnTitle, sideTarget{}
 		}
 		return sideMiss, sideTarget{}
