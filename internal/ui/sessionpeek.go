@@ -2,6 +2,7 @@ package ui
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -38,7 +39,7 @@ func (m *Model) focusedSession() (registry.Info, int, bool) {
 		return registry.Info{}, 0, false
 	}
 	it := m.sideItems()
-	for _, s := range append(it.needSessions, it.sessions...) {
+	for _, s := range slices.Concat(it.ownWorkers, it.needSessions, it.sessions) {
 		if s.PID == t.stop {
 			return s, at, true
 		}

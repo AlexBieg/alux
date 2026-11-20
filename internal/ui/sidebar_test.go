@@ -129,6 +129,36 @@ func TestThisSessionNamesTheBoxWithItsTopicAndWorkersUnderneathAndOnlyTheWorkers
 	}
 }
 
+func TestAWorkerAttachedToNamesItsParentUnderItsTopic(t *testing.T) {
+	m, _ := harness(t, 140, 30)
+	m.Registry = registry.New(t.TempDir(), "here", "/tmp/here")
+	worker, parent := "ABC-1", "p1"
+	m.Registry.Publish(registry.Patch{Worker: &worker, ParentSession: &parent})
+	m.setSidebar(true)
+	send(m, SessionsMsg{Sessions: []registry.Info{{PID: 3, Name: "pane", Topic: "plan the release", Session: "p1", State: registry.Working}}})
+	m.snap.Topic = "cut the branch"
+	lines := strings.Split(plainBox(m), "\n")
+	top := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "cut the branch") })
+	if top < 0 || !strings.Contains(lines[top+1], "under plan the release") {
+		t.Errorf("the attached worker's topic is not followed by its parent:\n%s", strings.Join(lines, "\n"))
+	}
+}
+
+func TestTheCursorOnThisSessionsWorkerOpensItsPopup(t *testing.T) {
+	m, _ := harness(t, 140, 30)
+	m.Registry = registry.New(t.TempDir(), "here", "/tmp/here")
+	me := "me"
+	m.Registry.Publish(registry.Patch{Session: &me})
+	send(m, SessionsMsg{Sessions: []registry.Info{{PID: 2, Name: "headless", Worker: "ABC-1", ParentSession: "me", State: registry.Working}}})
+	cmdE(m)
+	if s, _, ok := m.focusedSession(); !ok || s.PID != 2 {
+		t.Fatalf("the cursor on this session's worker finds no session for the popup: %+v %v", s, ok)
+	}
+	if view := ansi.Strip(m.overlayPeek(strings.Repeat("\n", 29))); !strings.Contains(view, "headless") {
+		t.Errorf("no popup for this session's worker:\n%s", view)
+	}
+}
+
 func TestAPlainChildRowIsDrawnStraightAfterItsParentsRow(t *testing.T) {
 	m, _ := harness(t, 140, 30)
 	m.Registry = registry.New(t.TempDir(), "here", "/tmp/here")

@@ -272,6 +272,7 @@ type sideItems struct {
 	skill    *session.SkillView
 	// own is this session, whose name titles the box; ownWorkers are its children, drawn under its topic.
 	own          *registry.Info
+	ownParent    string
 	ownWorkers   []registry.Info
 	sessions     []registry.Info
 	needSessions []registry.Info
@@ -333,6 +334,12 @@ func (m *Model) sideItems() sideItems {
 			}
 			it.ownWorkers = slices.Clone(it.sessions[i+1 : j])
 			it.sessions = slices.Delete(it.sessions, i, j)
+			if self.ParentSession != "" {
+				others := append(slices.Clone(it.needSessions), it.sessions...)
+				if k := slices.IndexFunc(others, func(s registry.Info) bool { return s.Session == self.ParentSession }); k >= 0 {
+					it.ownParent = cmp.Or(others[k].Topic, others[k].Name)
+				}
+			}
 		}
 	}
 	needs := false
@@ -518,6 +525,9 @@ func (m *Model) openRows(it sideItems, width, room int) ([]string, []sideTarget)
 		for i, line := range topic {
 			topic[i] = thisSessionStyle.Render(line)
 		}
+	}
+	if it.ownParent != "" {
+		topic = append(topic, dimStyle.Render(ellipsize("under "+it.ownParent, width)))
 	}
 	if workers := m.paneSideRows(it, it.ownWorkers, width); len(topic) > 0 || len(workers) > 0 {
 		groups = append(groups, sideGroup{lead: topic, rows: workers})
