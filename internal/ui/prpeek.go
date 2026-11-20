@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"strings"
 
 	"charm.land/lipgloss/v2"
 	"github.com/alexbieg/alux/internal/prs"
@@ -61,11 +62,40 @@ func (m *Model) prPeek(it prs.Item, width int) []string {
 		where += " · " + tileAge(it.Age(m.now()))
 	}
 	rows = append(rows, styledWrap(where, dimStyle, width)...)
+	if it.ChangedFiles > 0 {
+		rows = append(rows, wrapChips([]chip{
+			{fmt.Sprintf("+%d", it.Additions), lipgloss.NewStyle().Foreground(readyColor)},
+			{fmt.Sprintf("−%d", it.Deletions), errorStyle},
+			{plural(it.ChangedFiles, "file"), dimStyle},
+		}, width)...)
+	}
 	if it.Status != "" {
 		glyph, style := itemIcon(it)
 		rows = append(rows, styledWrap(glyph+" "+string(it.Status), style, width)...)
 	}
-	return append(rows, wrapChips(prChips(&it.PR, ""), width)...)
+	rows = append(rows, wrapChips(prChips(&it.PR, ""), width)...)
+	return append(rows, m.reviewRows(it.Reviews, width)...)
+}
+
+// reviewRows is each reviewer's latest verdict and how long ago it came, under a blank row.
+func (m *Model) reviewRows(reviews []prs.Review, width int) []string {
+	latest := prs.LatestReviews(reviews)
+	if len(latest) == 0 {
+		return nil
+	}
+	rows := []string{""}
+	for _, r := range latest {
+		glyph, style := " ", dimStyle
+		switch r.State {
+		case "APPROVED":
+			glyph, style = "✓", lipgloss.NewStyle().Foreground(readyColor)
+		case "CHANGES_REQUESTED":
+			glyph, style = "✗", errorStyle
+		}
+		verdict := strings.ToLower(strings.ReplaceAll(r.State, "_", " "))
+		rows = append(rows, hang(style.Render(glyph+" "), 2, r.Author+" "+verdict+" · "+tileAge(m.now().Sub(r.SubmittedAt)), plainStyle, width)...)
+	}
+	return rows
 }
 
 // overlayPeek draws the detail box for the PR under the picker's cursor, else for the item under the

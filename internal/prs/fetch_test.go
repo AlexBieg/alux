@@ -33,6 +33,7 @@ const response = `{"data": {
     "number": 9, "title": "mine", "body": "", "url": "u", "isDraft": true, "createdAt": "2026-10-02T10:00:00Z",
     "reviewDecision": null, "mergeable": "CONFLICTING", "author": {"login": "me"}, "labels": {"nodes": []},
     "headRefName": "abc-1-ui", "headRefOid": "abc123", "baseRefName": "abc-1-api",
+    "additions": 120, "deletions": 8, "changedFiles": 3,
     "reviewThreads": {"nodes": [{"isResolved": false}, {"isResolved": true}, {"isResolved": false}]},
     "commits": {"nodes": [{"commit": {"committedDate": "2026-10-03T10:00:00Z", "statusCheckRollup": {"state": "FAILURE"}}}]},
     "reviews": {"nodes": []}
@@ -79,6 +80,9 @@ func TestFetchDecodesGitHubAnswer(t *testing.T) {
 	}
 	if mine := f.Mine[0][0]; mine.Head != "abc-1-ui" || mine.Base != "abc-1-api" || mine.HeadSHA != "abc123" || mine.Unresolved != 2 {
 		t.Errorf("mine's branches and threads decoded as head %q base %q sha %q unresolved %d", mine.Head, mine.Base, mine.HeadSHA, mine.Unresolved)
+	}
+	if mine := f.Mine[0][0]; mine.Additions != 120 || mine.Deletions != 8 || mine.ChangedFiles != 3 {
+		t.Errorf("mine's size decoded as +%d −%d in %d files", mine.Additions, mine.Deletions, mine.ChangedFiles)
 	}
 }
 

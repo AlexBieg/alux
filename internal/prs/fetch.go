@@ -38,7 +38,7 @@ const (
 	reviewFields = "author { login __typename } state submittedAt"
 	prFields     = `... on PullRequest {
   number title body url isDraft createdAt reviewDecision mergeable
-  headRefName headRefOid baseRefName
+  headRefName headRefOid baseRefName additions deletions changedFiles
   author { login }
   reviewThreads(first: 100) { ` + pageFields + ` nodes { isResolved } }
   labels(first: 30) { nodes { name } }
@@ -131,6 +131,9 @@ type rawPR struct {
 	HeadRefName    string    `json:"headRefName"`
 	HeadRefOid     string    `json:"headRefOid"`
 	BaseRefName    string    `json:"baseRefName"`
+	Additions      int       `json:"additions"`
+	Deletions      int       `json:"deletions"`
+	ChangedFiles   int       `json:"changedFiles"`
 	Author         *login    `json:"author"`
 	ReviewThreads  connection[struct {
 		IsResolved bool `json:"isResolved"`
@@ -348,6 +351,7 @@ func (r rawPR) pr(repo string) PR {
 		Repo: repo, Number: r.Number, Title: r.Title, Body: r.Body, URL: r.URL, Author: r.Author.name(),
 		Draft: r.IsDraft, CreatedAt: r.CreatedAt, ReviewDecision: r.ReviewDecision,
 		Mergeable: r.Mergeable, Head: r.HeadRefName, HeadSHA: r.HeadRefOid, Base: r.BaseRefName,
+		Additions: r.Additions, Deletions: r.Deletions, ChangedFiles: r.ChangedFiles,
 	}
 	for _, t := range r.ReviewThreads.Nodes {
 		if !t.IsResolved {

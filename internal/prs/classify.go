@@ -30,6 +30,8 @@ type PR struct {
 	Reviews    []Review
 	// Requested is the users asked to review by name; team requests are not in it.
 	Requested []string `json:",omitempty"`
+
+	Additions, Deletions, ChangedFiles int `json:",omitempty"`
 }
 
 type Review struct {

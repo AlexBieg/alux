@@ -1524,8 +1524,11 @@ func TestLongTextWrapsOnEverySurface(t *testing.T) {
 			m.onMergeCheck(mergeCheckMsg{item: it, check: prs.MergeCheck{Label: "merge-queue", Pending: []string{"a", "b"}}})
 		}, []string{"#42 is yours", "cancels"}},
 		{"review PR popup", func(m *Model, _ *session.Session) {
-			m.picker = &prPicker{rows: []pickerRow{{section: "review", item: pr(42, words(12, "ENDPEEK"))}}}
-		}, []string{"acme/web#42", "ENDPEEK"}},
+			it := pr(42, words(12, "ENDPEEK"))
+			it.Additions, it.Deletions, it.ChangedFiles = 120, 8, 3
+			it.Reviews = []prs.Review{{Author: "ENDREVIEWER" + strings.Repeat("x", 60), State: "CHANGES_REQUESTED", SubmittedAt: m.now()}}
+			m.picker = &prPicker{rows: []pickerRow{{section: "review", item: it}}}
+		}, []string{"acme/web#42", "ENDPEEK", "+120", "3 files", "ENDREVIEWER", "changes requested"}},
 		{"my PR popup in picker", func(m *Model, _ *session.Session) {
 			m.picker = &prPicker{rows: []pickerRow{{section: "mine", item: pr(43, words(12, "ENDMINE"))}}}
 		}, []string{"acme/web#43", "ENDMINE"}},

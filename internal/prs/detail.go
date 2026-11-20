@@ -201,8 +201,8 @@ func excerpt(s string, n int) string {
 	return s
 }
 
-// latestReviews is each reviewer's most recent submitted verdict; comments count only when nothing stronger came before.
-func latestReviews(reviews []Review) []Review {
+// LatestReviews is each reviewer's most recent submitted verdict; comments count only when nothing stronger came before.
+func LatestReviews(reviews []Review) []Review {
 	latest := map[string]Review{}
 	var order []string
 	for _, r := range reviews {
@@ -252,7 +252,7 @@ func RenderDetail(d Detail, now time.Time) string {
 	}
 
 	b.WriteString("\n#### Reviews\n\n")
-	reviews := latestReviews(d.Reviews)
+	reviews := LatestReviews(d.Reviews)
 	if len(reviews) == 0 {
 		b.WriteString("None.\n")
 	}
