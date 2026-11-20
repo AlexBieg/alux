@@ -23,6 +23,8 @@ import (
 type claim struct {
 	Session   string    `json:"session"`
 	ClaimedAt time.Time `json:"claimed_at"`
+	// From is the worker that handed this claim over, until the new holder has been told.
+	From string `json:"from,omitempty"`
 }
 
 func (c *Cache) claimsPath() string { return filepath.Join(c.dir, "claims.json") }
@@ -269,6 +271,56 @@ func (p *Poller) ReleaseAll() ([]string, error) {
 	p.noteClaims()
 	slices.Sort(released)
 	return released, err
+}
+
+// HandOff moves every PR this session owns to session to, marked as from worker, returning their keys sorted.
+func (p *Poller) HandOff(to, worker string) ([]string, error) {
+	if p.cache == nil {
+		return nil, nil
+	}
+	var moved []string
+	err := p.cache.editClaims(func(claims map[string]claim) bool {
+		for key, c := range claims {
+			if c.Session == p.Session {
+				moved = append(moved, key)
+				claims[key] = claim{Session: to, ClaimedAt: p.now(), From: worker}
+			}
+		}
+		return len(moved) > 0
+	})
+	p.noteClaims()
+	slices.Sort(moved)
+	return moved, err
+}
+
+// TakeHanded clears the From mark on the claims workers handed this session, returning a line per worker.
+func (p *Poller) TakeHanded() ([]string, error) {
+	if p.cache == nil {
+		return nil, nil
+	}
+	claims, err := p.cache.readClaims()
+	if err != nil || !slices.ContainsFunc(slices.Collect(maps.Values(claims)), func(c claim) bool { return c.Session == p.Session && c.From != "" }) {
+		return nil, err
+	}
+	byWorker := map[string][]string{}
+	err = p.cache.editClaims(func(claims map[string]claim) bool {
+		for key, c := range claims {
+			if c.Session == p.Session && c.From != "" {
+				byWorker[c.From] = append(byWorker[c.From], key)
+				c.From = ""
+				claims[key] = c
+			}
+		}
+		return len(byWorker) > 0
+	})
+	var lines []string
+	for _, w := range slices.Sorted(maps.Keys(byWorker)) {
+		keys := byWorker[w]
+		slices.Sort(keys)
+		lines = append(lines, fmt.Sprintf("worker %s stopped and handed this session its PR claims: %s; /release any not worth watching",
+			w, strings.Join(keys, ", ")))
+	}
+	return lines, err
 }
 
 // DropClaims removes the claims of sessions that are neither this one nor in live. Session ids are

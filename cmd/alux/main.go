@@ -820,6 +820,9 @@ func run() error {
 		// A terminal may keep a quit program's last status on the pane until it is cleared.
 		fmt.Fprint(os.Stdout, programstatus.Clear)
 	}
+	if poller != nil {
+		handOffClaims(poller, reg)
+	}
 	teardown(shells, roster, keeper, mcp)
 	return err
 }
@@ -841,6 +844,19 @@ func teardown(shells *procs.Registry, roster *subagent.Roster, keeper *awake.Kee
 	mcp.Close()
 }
 
+// handOffClaims gives an exiting worker's PR claims to its parent while the parent runs; otherwise the claims die with the worker.
+func handOffClaims(poller *prs.Poller, reg *registry.Registry) {
+	own := reg.Own()
+	if own.Worker == "" || !workers.ParentLive(workers.Meta{ParentSession: own.ParentSession}, "", reg.Others()) {
+		return
+	}
+	if moved, err := poller.HandOff(own.ParentSession, own.Worker); err != nil {
+		fmt.Fprintf(os.Stderr, "alux: PR claims not handed to the parent: %v\n", err)
+	} else if len(moved) > 0 {
+		fmt.Fprintf(os.Stderr, "alux: handed PR claims %s to parent session %s\n", strings.Join(moved, ", "), own.ParentSession)
+	}
+}
+
 // wakeOnReviews runs next, then wakes s on new review activity on a PR it owns, its checks settling,
 // or its merging or closing; the poller's Sync lock serialises calls.
 func wakeOnReviews(poller *prs.Poller, s *session.Session, next func()) func() {
@@ -848,6 +864,11 @@ func wakeOnReviews(poller *prs.Poller, s *session.Session, next func()) func() {
 	var rounds map[string]prs.CIRound
 	return func() {
 		next()
+		if handed, err := poller.TakeHanded(); err == nil {
+			for _, line := range handed {
+				s.NotePRs(line)
+			}
+		}
 		owned, err := poller.Owned()
 		if err != nil {
 			return

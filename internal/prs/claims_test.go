@@ -128,6 +128,32 @@ func TestReleaseAllDropsOnlyThisSessionsClaims(t *testing.T) {
 	}
 }
 
+func TestHandOffGivesTheParentTheWorkersClaimsAndTellsItOnce(t *testing.T) {
+	cache := &Cache{dir: t.TempDir()}
+	for pr, session := range map[string]string{"O/R#1": "worker", "O/R#2": "worker", "O/R#3": "other"} {
+		if _, err := claimsPoller(cache, session).ClaimCommand(pr); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if moved, err := claimsPoller(cache, "worker").HandOff("parent", "W-1"); err != nil || !slices.Equal(moved, []string{"o/r#1", "o/r#2"}) {
+		t.Fatalf("handed %v, %v; want o/r#1 and o/r#2", moved, err)
+	}
+	parent := claimsPoller(cache, "parent")
+	if owned, _ := parent.Owned(); len(owned) != 2 {
+		t.Fatalf("parent owns %v; want both handed PRs", owned)
+	}
+	lines, err := parent.TakeHanded()
+	if err != nil || len(lines) != 1 || !strings.Contains(lines[0], "W-1") || !strings.Contains(lines[0], "o/r#1, o/r#2") {
+		t.Fatalf("TakeHanded = %q, %v; want one line naming W-1 and both PRs", lines, err)
+	}
+	if again, _ := parent.TakeHanded(); len(again) != 0 {
+		t.Errorf("a second TakeHanded = %q; want nothing", again)
+	}
+	if claims, _ := cache.readClaims(); claims["o/r#3"].Session != "other" {
+		t.Errorf("another session's claim moved: %v", claims)
+	}
+}
+
 func TestOwnClaimUpdatesAtOnceAndOthersShowAsNotMine(t *testing.T) {
 	cache := &Cache{dir: t.TempDir()}
 	a, b := claimsPoller(cache, "s1"), claimsPoller(cache, "s2")
