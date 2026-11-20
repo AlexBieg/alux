@@ -641,7 +641,7 @@ func TestThePickerMarksPRsWithAStoredReviewAndDimsOneMadeAtAnOlderHead(t *testin
 	}}}})
 	runCmd(m, typeLine(m, "/prs"))
 	row := func(n int) string {
-		for _, l := range strings.Split(m.View().Content, "\n") {
+		for _, l := range strings.Split(m.renderPicker(m.width), "\n") {
 			if strings.Contains(ansi.Strip(l), fmt.Sprintf("#%-7d", n)) {
 				return l
 			}

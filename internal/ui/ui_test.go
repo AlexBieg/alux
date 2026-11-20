@@ -1523,6 +1523,9 @@ func TestLongTextWrapsOnEverySurface(t *testing.T) {
 			m.picker = &prPicker{rows: []pickerRow{{section: "mine", item: it}}}
 			m.onMergeCheck(mergeCheckMsg{item: it, check: prs.MergeCheck{Label: "merge-queue", Pending: []string{"a", "b"}}})
 		}, []string{"#42 is yours", "cancels"}},
+		{"review PR popup", func(m *Model, _ *session.Session) {
+			m.picker = &prPicker{rows: []pickerRow{{section: "review", item: pr(42, words(12, "ENDPEEK"))}}}
+		}, []string{"acme/web#42", "ENDPEEK"}},
 		{"skill section", func(m *Model, _ *session.Session) {
 			m.snap.Skill = &session.SkillView{Name: "STARTSKILL-" + strings.Repeat("lorem-", 10),
 				Nodes: []skills.NodeResult{{Name: "only", State: skills.Pending}}}

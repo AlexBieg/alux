@@ -37,6 +37,19 @@ func (m *Model) focusedPR() (prs.Item, int, bool) {
 	return prs.Item{}, 0, false
 }
 
+// pickedReviewPR is the review-queue PR under the /prs picker's cursor.
+func (m *Model) pickedReviewPR() (prs.Item, bool) {
+	p := m.picker
+	if p == nil || p.offer != nil || p.cursor >= len(p.rows) {
+		return prs.Item{}, false
+	}
+	r := p.rows[p.cursor]
+	if r.section != "review" || r.ghost || r.item.Number == 0 {
+		return prs.Item{}, false
+	}
+	return r.item, true
+}
+
 // prPeek is the detail box's rows: the whole title, where the PR is and how old, its status, and its review and CI chips.
 func (m *Model) prPeek(it prs.Item, width int) []string {
 	rows := styledWrap(it.Title, lipgloss.NewStyle().Bold(true), width)
@@ -55,13 +68,17 @@ func (m *Model) prPeek(it prs.Item, width int) []string {
 	return append(rows, wrapChips(prChips(&it.PR, ""), width)...)
 }
 
-// overlayPeek draws the detail box for the item under the running box's cursor against the box's left edge,
-// level with the cursor's row.
+// overlayPeek draws the detail box for the review PR under the picker's cursor, else for the item under the
+// running box's cursor against the box's left edge, level with the cursor's row.
 func (m *Model) overlayPeek(body string) string {
 	right, top, room := m.mainWidth(), m.sidebarTop(), m.sidebarCap()
 	var rows []string
 	var row, w int
-	if it, at, ok := m.focusedPR(); ok {
+	if it, ok := m.pickedReviewPR(); ok {
+		// Docked to the screen's right edge, bottom row just above the picker.
+		w, row, right = min(prPeekWide, m.width-2), room, m.width-1
+		rows = m.prPeek(it, panelInner(w))
+	} else if it, at, ok := m.focusedPR(); ok {
 		w, row = min(prPeekWide, right-1), at
 		rows = m.prPeek(it, panelInner(w))
 	} else if s, at, ok := m.focusedSession(); ok {
