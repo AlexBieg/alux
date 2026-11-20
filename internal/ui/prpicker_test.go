@@ -227,8 +227,8 @@ func TestPickerDrawsAStackWithUnlistedMembersAsRowsTheCursorSkips(t *testing.T) 
 		}
 		return i
 	}
-	if !(at("first") < at("┬ #13") && at("┬ #13") < at("├ #12") && at("├ #12") < at("└ #11")) {
-		t.Errorf("the stack is not drawn top first beneath #1:\n%s", out)
+	if !(at("first") < at("#13") && at("#13") < at("#12") && at("#12") < at("#11") && at("#11") < at("◆  main")) {
+		t.Errorf("the stack is not drawn top first beneath #1, down to its branch:\n%s", out)
 	}
 	press(m, "down")
 	if got := m.picker.rows[m.picker.cursor].item.Number; got != 12 {
@@ -236,7 +236,7 @@ func TestPickerDrawsAStackWithUnlistedMembersAsRowsTheCursorSkips(t *testing.T) 
 	}
 	press(m, "down")
 	if got := m.picker.rows[m.picker.cursor].item.Number; got != 12 {
-		t.Errorf("down from #12 landed on #%d, want it held: only unlisted #11 is below", got)
+		t.Errorf("down from #12 landed on #%d, want it held: only unlisted #11 and the branch are below", got)
 	}
 }
 

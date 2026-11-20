@@ -34,6 +34,9 @@ const (
 	landGlyph    = "⇣"
 	skillGlyph   = "▸"
 	sessionGlyph = "◎"
+	// A stacked PR I never opened, and the branch a stack sits on, drawn where a PR's status icon would be.
+	stackGhostGlyph = "·"
+	stackBaseGlyph  = "◆"
 	// Drawn down every line of a session a TUI is attached to.
 	attachedBar = "▎"
 )
@@ -517,18 +520,22 @@ func (m *Model) openRows(it sideItems, width, room int) ([]string, []sideTarget)
 	add("COMMANDS", false, commands)
 	add("SKILL", false, skill)
 	add("SESSIONS", false, sessions)
-	tree := slices.ContainsFunc(it.myPRs, func(r pickerRow) bool { return r.tree != "" })
 	for _, r := range it.myPRs {
+		if r.base != "" {
+			myPRs = append(myPRs, sideRow{lines: []string{dimStyle.Render(ellipsize(stackBaseGlyph+" "+r.base, width))}})
+			continue
+		}
+		if r.item.Number == 0 {
+			myPRs = append(myPRs, sideRow{lines: []string{dimStyle.Render(r.tree)}})
+			continue
+		}
 		glyph, style := itemIcon(r.item)
 		ink := plainStyle
 		if r.ghost {
-			glyph, ink = " ", dimStyle
+			glyph, style, ink = stackGhostGlyph, dimStyle, dimStyle
 		}
-		lead, room := style.Render(glyph), width
-		if tree {
-			lead, room = dimStyle.Render(cmp.Or(r.tree, " "))+" "+lead, width-2
-		}
-		line := inkedGlyphRow(lead, r.item.Title, ink, "", room)
+		lead := dimStyle.Render(r.tree) + style.Render(glyph)
+		line := inkedGlyphRow(lead, r.item.Title, ink, "", width-lipgloss.Width(r.tree))
 		myPRs = append(myPRs, sideRow{lines: []string{line}, target: sideTarget{url: r.item.URL}})
 	}
 	add("MY PRS", false, myPRs)

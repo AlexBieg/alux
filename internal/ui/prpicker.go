@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -39,10 +38,12 @@ const e2eSkill = "e2e-verify"
 type pickerRow struct {
 	section string
 	item    prs.Item
-	// ghost is a stacked PR this section does not list; the cursor skips it.
+	// ghost is a stacked PR this section does not list, or a stack row that is no PR; the cursor skips it.
 	ghost bool
-	// tree is the row's stack connector, "" outside a stack.
+	// tree is the lanes left of the row's node, or a connector row's whole line when item is zero.
 	tree string
+	// base is the branch a stack sits on, set only on the row drawn for it.
+	base string
 }
 
 type prPicker struct {
@@ -153,32 +154,33 @@ func stackRows(section string, items, pool []prs.Item) []pickerRow {
 			seen[parent.Number] = true
 			root = parent
 		}
-		var members []prs.Item
-		var walk func(prs.Item)
-		walk = func(p prs.Item) {
-			if placed[p.Number] {
-				return
-			}
+		var lanes func(prs.Item) []pickerRow
+		lanes = func(p prs.Item) []pickerRow {
 			placed[p.Number] = true
-			members = append(members, p)
+			var out []pickerRow
 			for _, c := range children[p.Head] {
-				walk(c)
+				if placed[c.Number] {
+					continue
+				}
+				sub := lanes(c)
+				if len(out) > 0 {
+					for j := range sub {
+						sub[j].tree = "│ " + sub[j].tree
+					}
+					sub = append(sub, pickerRow{section: section, ghost: true, tree: "├─╯"})
+				}
+				out = append(out, sub...)
 			}
+			return append(out, pickerRow{section: section, item: p, ghost: !listed[p.Number]})
 		}
-		walk(root)
-		if len(members) == 1 {
+		stack := lanes(root)
+		if len(stack) == 1 {
 			rows = append(rows, pickerRow{section: section, item: it})
 			continue
 		}
-		for i := len(members) - 1; i >= 0; i-- {
-			tree := "├"
-			switch i {
-			case len(members) - 1:
-				tree = "┬"
-			case 0:
-				tree = "└"
-			}
-			rows = append(rows, pickerRow{section: section, item: members[i], ghost: !listed[members[i].Number], tree: tree})
+		rows = append(rows, stack...)
+		if root.Base != "" {
+			rows = append(rows, pickerRow{section: section, ghost: true, base: root.Base})
 		}
 	}
 	return rows
@@ -210,6 +212,9 @@ func reviewKey(repo string, number int) string {
 func storedReviews(rows []pickerRow) map[string]string {
 	out := map[string]string{}
 	for _, r := range rows {
+		if r.item.Number == 0 {
+			continue
+		}
 		if rv, ok, _ := loadReview(r.item.Repo, r.item.Number); ok {
 			out[reviewKey(r.item.Repo, r.item.Number)] = rv.Head
 		}
@@ -571,7 +576,10 @@ func (m *Model) renderPicker(width int) string {
 			authorWidth = max(authorWidth, min(maxAuthorWidth, lipgloss.Width(r.item.Author)))
 		}
 	}
-	tree := slices.ContainsFunc(p.rows, func(r pickerRow) bool { return r.tree != "" })
+	graph := 1
+	for _, r := range p.rows {
+		graph = max(graph, lipgloss.Width(r.tree)+min(1, r.item.Number))
+	}
 	now := m.now()
 	for i := from; i < to; i++ {
 		r := p.rows[i]
@@ -579,7 +587,7 @@ func (m *Model) renderPicker(width int) string {
 			section = r.section
 			b.WriteString("\n" + dimStyle.Render(section))
 		}
-		b.WriteString("\n" + m.pickerRow(r, i == p.cursor, p.loading == r.item.Number, tree, authorWidth, width, now))
+		b.WriteString("\n" + m.pickerRow(r, i == p.cursor, p.loading == r.item.Number, graph, authorWidth, width, now))
 	}
 	if to < len(p.rows) || from > 0 {
 		b.WriteString("\n" + dimStyle.Render(fmt.Sprintf("%d–%d of %d", from+1, to, len(p.rows))))
@@ -609,7 +617,13 @@ var (
 )
 
 // pickerRow lays one PR out in fixed columns; the title takes what is left, and the selected row wraps it in full.
-func (m *Model) pickerRow(r pickerRow, selected, loading, tree bool, authorWidth, width int, now time.Time) string {
+func (m *Model) pickerRow(r pickerRow, selected, loading bool, graph, authorWidth, width int, now time.Time) string {
+	if r.base != "" {
+		return oneRow("  "+dimStyle.Render(stackBaseGlyph+strings.Repeat(" ", graph+1)+r.base), width)
+	}
+	if r.item.Number == 0 {
+		return oneRow("  "+dimStyle.Render(r.tree), width)
+	}
 	bg := func(s lipgloss.Style) lipgloss.Style {
 		if selected {
 			return s.Background(selectionColor)
@@ -626,7 +640,7 @@ func (m *Model) pickerRow(r pickerRow, selected, loading, tree bool, authorWidth
 	}
 	idle, aStyle, tStyle := prDays(r.item.Idle(now)), authorStyle, titleStyle
 	if r.ghost {
-		glyph, idle, aStyle, tStyle = " ", "", dimStyle, dimStyle
+		glyph, glyphStyle, idle, aStyle, tStyle = stackGhostGlyph, dimStyle, "", dimStyle, dimStyle
 	}
 
 	mark, markStyle := " ", lipgloss.NewStyle()
@@ -638,11 +652,9 @@ func (m *Model) pickerRow(r pickerRow, selected, loading, tree bool, authorWidth
 	}
 
 	sp := bg(lipgloss.NewStyle()).Render(" ")
-	prefix := lipgloss.NewStyle().Foreground(pickerColor).Render(marker) +
-		bg(glyphStyle).Render(glyph) + bg(markStyle).Render(mark) + sp
-	if tree {
-		prefix += bg(dimStyle).Render(cmp.Or(r.tree, " ")) + sp
-	}
+	pad := strings.Repeat(" ", max(0, graph-lipgloss.Width(r.tree)-1))
+	prefix := lipgloss.NewStyle().Foreground(pickerColor).Render(marker) + bg(dimStyle).Render(r.tree) +
+		bg(glyphStyle).Render(glyph) + bg(lipgloss.NewStyle()).Render(pad) + bg(markStyle).Render(mark) + sp
 	prefix += bg(numberStyle).Render(fmt.Sprintf("#%-7d", r.item.Number)) + sp +
 		bg(idleStyle).Render(fmt.Sprintf("%-5s", idle)) + sp
 	if r.section != "mine" && authorWidth > 0 && width-lipgloss.Width(prefix)-authorWidth-1 >= minTitleWidth {

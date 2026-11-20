@@ -625,17 +625,26 @@ func TestARunWaitingToLandShowsItsFilesBesideTheBox(t *testing.T) {
 	}
 }
 
-func TestMyStackedPRsAreDrawnAsTheirStackWithTheBaseINeverOpened(t *testing.T) {
+func TestAForkedStackIsDrawnInLanesDownToTheBaseINeverOpenedAndItsBranch(t *testing.T) {
 	m, _ := harness(t, 140, 30)
 	m.sidebarOpen = true
-	top := pr(2, "top")
-	top.Head, top.Base = "b", "a"
-	base := prs.PR{Repo: "acme/web", Number: 1, Title: "base", Head: "a", Base: "main", URL: "https://github.com/acme/web/pull/base"}
-	send(m, PRsMsg{States: []prs.RepoState{{Repo: "acme/web", Queue: prs.Queue{Mine: []prs.Item{top}}, Stack: []prs.PR{base}}}})
-	upper, i := boxLine(t, m, sideTarget{url: top.URL})
-	lower, j := boxLine(t, m, sideTarget{url: base.URL})
-	if j != i+1 || !strings.Contains(ansi.Strip(upper), "┬ ● top") || !strings.Contains(ansi.Strip(lower), "└   base") {
-		t.Errorf("the stack is not drawn top first under one bracket:\n%s\n%s", ansi.Strip(upper), ansi.Strip(lower))
+	on := func(n int, title, head, base string) prs.Item {
+		it := pr(n, title)
+		it.Head, it.Base = head, base
+		return it
+	}
+	mine := []prs.Item{on(5, "five", "e", "c"), on(4, "four", "d", "b"), on(3, "three", "c", "a"), on(2, "two", "b", "a")}
+	one := on(1, "one", "a", "main").PR
+	send(m, PRsMsg{States: []prs.RepoState{{Repo: "acme/web", Queue: prs.Queue{Mine: mine}, Stack: []prs.PR{one}}}})
+	box := plainBox(m)
+	want := []string{"● four", "● two", "│ ● five", "│ ● three", "├─╯", "· one", "◆ main"}
+	at := strings.Index(box, "MY PRS")
+	for _, w := range want {
+		i := strings.Index(box[at:], w)
+		if at < 0 || i < 0 {
+			t.Fatalf("%q is missing or out of order in the stack's lanes:\n%s", w, box)
+		}
+		at += i + len(w)
 	}
 }
 
