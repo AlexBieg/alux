@@ -33,7 +33,7 @@ func (h *Host) startFlow(bound *skills.Run, by Starter, offered, tools []string)
 		checklists: lists,
 		tools:      tools,
 		by:         by,
-		env:        skills.LiveEnv(tools),
+		env:        h.env(tools),
 	}
 	bound.Stage = r.flow.Value
 	h.mu.Lock()

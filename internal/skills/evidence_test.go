@@ -638,6 +638,42 @@ order: [[a, b]]
 	})
 }
 
+func TestChecksSettledAsksThePRPollerForTheBoundBranch(t *testing.T) {
+	s, err := Parse("settle", []byte(`schema: 2
+skill: settle
+version: 1
+when: testing settled checks
+inputs: { bookmark: { type: string } }
+nodes:
+  watch:
+    say: Wait for the checks.
+    evidence:
+      - checks_settled: { branch: "${bookmark}" }
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := Bind(s, map[string]any{"bookmark": "feat"}, started, home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var asked string
+	waiting := []string{"o/r#1: checks not settled at bbb2222"}
+	env := Env{ChecksWaiting: func(branch string) []string { asked = branch; return waiting }}
+	if w := node(t, Check(r, nil, env), "watch"); w.State != Pending || asked != "feat" {
+		t.Fatalf("watch is %s after asking about %q; want pending, asking about feat", w.State, asked)
+	} else {
+		mentions(t, w, "not settled at bbb2222")
+	}
+	waiting = nil
+	if w := node(t, Check(r, []Event{call("bash", nil)}, env), "watch"); w.State != Done {
+		t.Errorf("watch is %s with nothing waiting; want done", w.State)
+	}
+	if w := node(t, Check(r, nil, Env{}), "watch"); w.State != Pending {
+		t.Errorf("watch is %s with no PR state; want pending", w.State)
+	}
+}
+
 func TestPollStoppedNeedsPollRequired(t *testing.T) {
 	_, err := Parse("watch", []byte(strings.Replace(watchSkill, "[bash, poll]", "[bash]", 1)))
 	if err == nil || !strings.Contains(err.Error(), "nodes.watch.evidence[0]: tool poll is not listed under requires") {

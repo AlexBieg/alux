@@ -130,6 +130,12 @@ type Rule struct {
 	LeadsFollowed    *LeadsFollowed    `json:"leads_followed"`
 	SubagentSkill    *SubagentSkill    `json:"subagent_skill"`
 	PollStopped      *PollStopped      `json:"poll_stopped"`
+	ChecksSettled    *ChecksSettled    `json:"checks_settled"`
+}
+
+// ChecksSettled is met once every PR the session owns, or the one on Branch, has checks settled at its latest pushed head.
+type ChecksSettled struct {
+	Branch string `json:"branch"`
 }
 
 // PollStopped counts polls the model started that stopped on their own, by their condition or their time limit.

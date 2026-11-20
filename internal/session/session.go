@@ -313,6 +313,8 @@ type Session struct {
 	Restart func() error
 	// ReleaseClaims gives up this session's PR claims on every NewSession, returning what it released; nil does nothing.
 	ReleaseClaims func() ([]string, error)
+	// ChecksWaiting answers a skill's checks_settled rule; nil leaves it unmet. Set before Start.
+	ChecksWaiting func(branch string) []string
 
 	// ID names this process in the logs. Set before Start.
 	ID string

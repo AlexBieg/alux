@@ -65,6 +65,8 @@ type Host struct {
 	Lands func(tool string) bool
 	// PollOf is the process id a poll call started, 0 for none, which PollEnded's id is matched against.
 	PollOf func(call string) int
+	// ChecksWaiting is what checks_settled asks; nil leaves that rule unmet.
+	ChecksWaiting func(branch string) []string
 	// Dispatch starts a detached subagent running skill pinned for a spawn stage, editing jj change in place when it is set
 	// and otherwise starting from revset base when that is; Land hears call when it ends. Nil means no spawn stages run.
 	Dispatch func(ctx context.Context, call agent.Call, agent, skill string, inputs map[string]any, change, base, task string, cb agent.Callbacks) (int, error)
@@ -315,7 +317,7 @@ func (h *Host) start(name string, by Starter, bind func(*skills.Skill) (*skills.
 		h.mu.Unlock()
 		return "", fmt.Errorf("skill %s is still running", h.open.skill.Name)
 	}
-	h.open = &run{run: r, skill: skill, by: by, env: skills.LiveEnv(tools)}
+	h.open = &run{run: r, skill: skill, by: by, env: h.env(tools)}
 	h.mu.Unlock()
 	h.changed()
 	return skills.Brief(r, tools), nil
@@ -427,6 +429,12 @@ func (h *Host) PollEnded(proc int, how skills.PollEnd) {
 	if r != nil {
 		h.changed()
 	}
+}
+
+func (h *Host) env(tools []string) skills.Env {
+	e := skills.LiveEnv(tools)
+	e.ChecksWaiting = h.ChecksWaiting
+	return e
 }
 
 // End closes the open run and reports its final check; false when none is open.

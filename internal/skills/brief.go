@@ -196,6 +196,12 @@ func (r *Run) describe(rule Rule, times int) string {
 		return fmt.Sprintf("at least %d poll(s) you started in the background after the steps before this one were done, "+
 			"that stopped on their own, by their condition or their time limit; the latest such poll must have stopped, "+
 			"so one still running or killed leaves this unmet", n)
+	case rule.ChecksSettled != nil:
+		which := "every PR this session owns"
+		if b := r.Expand(rule.ChecksSettled.Branch); b != "" {
+			which = "the PR on branch " + b + ", owned by this session,"
+		}
+		return which + " has its checks settled, red or green, at the head last pushed; alux sees this from the PR's claim, so end your turn and its wake will come"
 	}
 	return "an evidence rule of no known type"
 }

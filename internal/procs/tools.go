@@ -98,7 +98,8 @@ func (r *Registry) Tools() []anthropic.ToolUnionParam {
 			[]string{"id"}),
 		strict("poll",
 			"Run a quick check command on an interval until its output says to stop, as a process like any other: the "+
-				"way to wait on something outside the session — CI, a review bot, a deploy, a container, a URL coming up. "+
+				"way to wait on something outside the session — a deploy, a container, a URL coming up, or CI on a PR this "+
+				"session does not own (an owned PR wakes the session when its checks settle, so never poll those). "+
 				"Never write a sleep loop or a sleep-then-check in bash for this. By default it returns a process id "+
 				"with the first check's outcome and you are woken when the poll stops or check_in passes, which is then required; give repeat to "+
 				"hear its log every check_in until it stops. With background "+

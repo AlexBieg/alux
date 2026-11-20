@@ -481,6 +481,7 @@ func run() error {
 		s.PRs = poller.Command
 		s.Claim, s.Release = poller.ClaimCommand, poller.ReleaseCommand
 		s.ReleaseClaims = poller.ReleaseAll
+		s.ChecksWaiting = poller.ChecksWaiting
 	}
 	if slot != nil {
 		s.Restart = func() error { return pool.Restart(context.Background(), slot) }
@@ -840,7 +841,7 @@ func teardown(shells *procs.Registry, roster *subagent.Roster, keeper *awake.Kee
 	mcp.Close()
 }
 
-// wakeOnReviews runs next, then wakes s on new review activity on a PR it owns, its checks settling red,
+// wakeOnReviews runs next, then wakes s on new review activity on a PR it owns, its checks settling,
 // or its merging or closing; the poller's Sync lock serialises calls.
 func wakeOnReviews(poller *prs.Poller, s *session.Session, next func()) func() {
 	var seen map[string]prs.PR

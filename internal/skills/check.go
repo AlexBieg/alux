@@ -181,6 +181,8 @@ func (s *Skill) checkNode(at string, node Node, add func(string, ...any)) {
 				s.checkCount(ra+".poll_stopped.min", *r.PollStopped.Min, add)
 			}
 			s.checkRequired(ra, pollTool, gatedOn, add)
+		case r.ChecksSettled != nil:
+			s.checkTemplate(ra+".checks_settled.branch", r.ChecksSettled.Branch, false, add)
 		}
 	}
 }

@@ -407,7 +407,9 @@ Some tools are offered only when their feature is configured.
 - **Evidence-checked steps**: each step is matched against alux's own call
   log, files on disk and the web cache, never the agent's claims. Evidence
   kinds: `call` (with CEL predicates), `fetches_opened`, `artifact_lines`,
-  `citations_fetched`, `leads_followed`, `subagent_skill`, `poll_stopped`.
+  `citations_fetched`, `leads_followed`, `subagent_skill`, `poll_stopped`,
+  `checks_settled` (every owned PR, or the one on `branch`, has checks settled
+  at the head `pr_push` last pushed, read from the PR poller).
 - **Progress notices**: a nonce-marked `<skill-notice>` names steps done out
   of order.
 - **Waivers**: `waive: [{step, reason}]` closes a step without evidence and
@@ -539,7 +541,10 @@ The larger skills are flows built from sub-skills (`dev-*`, `pr-review-*`,
   dim when another session holds it.
 - **CI wakes**: an owned PR whose checks settle red wakes its session once per
   round (head commit plus the failing runs, so a push or re-run starts a new
-  one), listing every failure so they are fixed in one push or re-run. Checks
+  one), listing every failure so they are fixed in one push or re-run. A round
+  that settles green wakes it too, unless the PR was already green when first
+  seen. The pr-ship and dev-cycle watch steps wait on these wakes, not a poll,
+  and their `checks_settled` evidence holds them until the wake has come. Checks
   settle when none is pending, no required one is, or nothing has changed for
   10 minutes, so a check that never finishes cannot hold the wake back.
 

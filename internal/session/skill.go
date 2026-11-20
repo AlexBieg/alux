@@ -25,6 +25,12 @@ func (s *Session) newSkillHost() *skillrun.Host {
 				s.OnSkillClosed(how)
 			}
 		},
+		ChecksWaiting: func(branch string) []string {
+			if s.ChecksWaiting == nil {
+				return []string{"this session has no PR poller, so settled checks cannot be seen"}
+			}
+			return s.ChecksWaiting(branch)
+		},
 		PollOf: func(call string) int {
 			if s.Procs == nil {
 				return 0

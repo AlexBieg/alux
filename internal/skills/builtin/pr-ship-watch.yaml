@@ -33,12 +33,10 @@ nodes:
 
   watch:
     say: >
-      Watch the PR with poll until its checks have settled and, when the repo has bugbot set, the review bot has reported (gh pr checks
-      <n> --repo <slug>, sandbox false, every 60s, while pending, seconds 21600), and write nothing for the round
-      until that poll has stopped and woken you; a poll still running is not a settled round. Each
-      round starts a new poll, and its own poll must stop before the round is written. A poll that
-      timed out is never green and leaves this step open: poll again, or write "round <k>: timed out"
-      and waive the step with that reason. Then read failing checks with pr_detail and the
+      This session owns the PR, so it is woken when its checks settle, red or green, and when a review
+      arrives: do not poll its checks. End your turn and write nothing for the round until a wake says
+      its checks settled at the head you pushed and, when the repo has bugbot set, the review bot has
+      reported. Then read failing checks with pr_detail and the
       log of each failed run (poll gh run view <id> --log-failed --repo <slug>, sandbox false, background false), and unresolved threads with pr_detail and threads true.
       Append a round to ${SHIP}/watch.md: "round <k>: green" or "round <k>: <failures and findings>".
       A failure you can trace to this change: fix it, rerun the prefs pass and bash ${SHIP}/verify.sh on
@@ -48,7 +46,7 @@ nodes:
       Tell the user the PR number and URL, its state (green, or what is left and why), each fix round in
       a line, the e2e result with recordings if any, and that it stays a draft for them to mark ready.
     evidence:
-      - poll_stopped: {}
+      - checks_settled: {}
       - artifact_lines: { path: "${SHIP}/watch.md", pattern: "^round [0-9]+: ", min: 1 }
       - call: { tool: pr_detail }
 

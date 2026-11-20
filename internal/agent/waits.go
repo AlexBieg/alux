@@ -82,7 +82,8 @@ func (a *Agent) holdSleep(call Call, cb Callbacks, in Intent) *anthropic.Content
 	switch {
 	case sleepLoop(command):
 		reason = "it waits in a sleep loop, which alux does for you"
-		advice = "To wait on something outside the session (CI, a review bot, a container, a URL), call poll with the " +
+		advice = "A PR this session owns wakes it when its checks settle or a review arrives, so end your turn for those. " +
+			"To wait on something else outside the session (a deploy, a container, a URL), call poll with the " +
 			"check command and an until or while pattern. To wait on a command's own output, start it with " +
 			"run_background and give it until and check_in."
 	case a.Backgrounded != nil && a.Backgrounded() && leadingSleep.MatchString(unquoted(command)):

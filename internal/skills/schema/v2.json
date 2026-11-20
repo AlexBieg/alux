@@ -194,6 +194,11 @@
           "type": "object",
           "additionalProperties": false,
           "properties": { "min": { "$ref": "#/$defs/count" } }
+        },
+        "checks_settled": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": { "branch": { "type": "string", "minLength": 1 } }
         }
       }
     }

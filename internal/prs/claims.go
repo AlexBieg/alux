@@ -129,6 +129,8 @@ func (p *Poller) ref(arg string) (string, error) {
 	return claimKey(owner+"/"+name, n), nil
 }
 
+const claimWakes = "new reviews, a moved base and its checks settling red or green wake this session, so do not poll its checks"
+
 var errNoClaims = errors.New("PR claims need the shared PR cache, which this session does not have")
 
 const claimTool = "pr_claim"
@@ -137,13 +139,14 @@ const releaseTool = "pr_release"
 
 func claimParam() anthropic.ToolUnionParam {
 	return claimToolParam(claimTool, "Claim a pull request for this session when the user asks, as /claim does: new reviews, "+
-		"more unresolved threads, a moved base or its checks settling red then wake this session. Local only: nothing is posted to GitHub. "+
+		"more unresolved threads, a moved base or its checks settling red or green then wake this session, so never poll its checks. "+
+		"Local only: nothing is posted to GitHub. "+
 		"An unclaimed PR is claimed unasked; one another session owns stops for the user's approval, since it takes the PR from that session.")
 }
 
 func releaseParam() anthropic.ToolUnionParam {
 	return claimToolParam(releaseTool, "Release a pull request this session owns, as /release does, when the user asks or the "+
-		"session is done with it: reviews, base moves and red checks on it stop waking this session. Local only: nothing is posted to GitHub. "+
+		"session is done with it: reviews, base moves and settled checks on it stop waking this session. Local only: nothing is posted to GitHub. "+
 		"A PR another session owns is refused.")
 }
 
@@ -221,9 +224,9 @@ func (p *Poller) ClaimCommand(arg string) (string, error) {
 	case prev == p.Session:
 		return "this session already owns " + key, nil
 	case prev != "":
-		return fmt.Sprintf("claimed %s, moved from session %s; new reviews on it wake this session", key, prev), nil
+		return fmt.Sprintf("claimed %s, moved from session %s; %s", key, prev, claimWakes), nil
 	}
-	return "claimed " + key + "; new reviews on it wake this session", nil
+	return "claimed " + key + "; " + claimWakes, nil
 }
 
 // ReleaseCommand is /release: this session gives up a PR it owns.

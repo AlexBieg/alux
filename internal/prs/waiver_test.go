@@ -266,7 +266,7 @@ func TestPushMovesTheBookmarkThenPushesItInTheSessionDir(t *testing.T) {
 		if isError(res) || asks != 0 || !slices.EqualFunc(jj.changes(), want, slices.Equal[[]string]) {
 			t.Errorf("%s: jj %v, asks %d, error %v", name, jj.calls, asks, isError(res))
 		}
-		if !slices.Equal(jj.dirs, []string{"/work/tree", "/work/tree", "/work/tree"}) {
+		if len(jj.dirs) < 3 || slices.ContainsFunc(jj.dirs, func(d string) bool { return d != "/work/tree" }) {
 			t.Errorf("%s: ran in %v", name, jj.dirs)
 		}
 	}

@@ -385,7 +385,7 @@ func (p *Poller) claimCreated(slug, url string) string {
 	if _, err := p.cache.claim(claimKey(slug, n), p.Session, p.now()); err != nil {
 		return " Claiming it for this session failed (" + err.Error() + "); pr_claim it to hear of new reviews and base moves."
 	}
-	return " This session owns it, so new reviews and base moves on it wake you."
+	return " This session owns it: " + claimWakes + "."
 }
 
 // addsAny reports whether labels holds any of the configured names, ignoring case and unset names.
@@ -599,6 +599,13 @@ func (p *Poller) runPush(ctx context.Context, call agent.Call, cb agent.Callback
 	}
 	if _, err := p.jj(ctx, dir, "git", "push", "--remote", remote, "--bookmark", in.Bookmark); err != nil {
 		return finished(call, cb, label, "", fmt.Errorf("the bookmark moved locally, but the push failed: %w", err))
+	}
+	if head, err := p.jj(ctx, dir, "--ignore-working-copy", "log", "-r", in.Bookmark, "--no-graph", "-T", "commit_id"); err == nil {
+		for _, pr := range prs {
+			if pr.State == "open" {
+				p.notePushed(claimKey(slug, pr.Number), strings.TrimSpace(head))
+			}
+		}
 	}
 	text := fmt.Sprintf("Pushed %s from %s to %s.", in.Bookmark, in.Rev, slug)
 	if p.OnPush != nil {

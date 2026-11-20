@@ -53,6 +53,8 @@ type Env struct {
 	ReadFile  func(path string) ([]byte, error)
 	CachedURL func(path string) (string, bool)
 	PageText  func(url string) (string, bool)
+	// ChecksWaiting names the owned PRs, on branch when it is not "", whose checks have not settled at their latest head; nil means no PR state.
+	ChecksWaiting func(branch string) []string
 }
 
 // LiveEnv reads the real disk and web cache; tools is what this session can call.
@@ -333,6 +335,8 @@ func (c *checker) rule(r Rule, times int) (int, []string) {
 		return c.subagentSkill(r.SubagentSkill)
 	case r.PollStopped != nil:
 		return c.pollStopped(r.PollStopped)
+	case r.ChecksSettled != nil:
+		return c.checksSettled(r.ChecksSettled)
 	}
 	return -1, []string{"an evidence rule of no known type"}
 }
@@ -355,6 +359,17 @@ func ruleMin(r Rule) Count {
 		return *r.PollStopped.Min
 	}
 	return Count{}
+}
+
+// checksSettled asks the PR poller, not the log, so a push in an earlier stage still counts; once met it is met as of the latest event.
+func (c *checker) checksSettled(cs *ChecksSettled) (int, []string) {
+	if c.env.ChecksWaiting == nil {
+		return -1, []string{"this session has no PR state, so settled checks cannot be seen"}
+	}
+	if waiting := c.env.ChecksWaiting(c.run.Expand(cs.Branch)); len(waiting) > 0 {
+		return -1, waiting
+	}
+	return len(c.log) - 1, nil
 }
 
 // pollStopped counts poll calls whose process alux logged as ending by its condition;

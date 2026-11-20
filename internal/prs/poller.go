@@ -60,6 +60,7 @@ type Poller struct {
 	states map[string]entry
 	// held is the claims as last read, by claims key: whether this session holds each.
 	held map[string]bool
+	ci   ciState
 	busy sync.Mutex
 }
 
