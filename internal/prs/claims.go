@@ -137,6 +137,7 @@ func (p *Poller) ClaimCommand(arg string) (string, error) {
 		return "", err
 	}
 	prev, err := p.cache.claim(key, p.Session, p.now())
+	p.noteClaims()
 	switch {
 	case err != nil:
 		return "", err
@@ -158,6 +159,7 @@ func (p *Poller) ReleaseCommand(arg string) (string, error) {
 		return "", err
 	}
 	holder, err := p.cache.release(key, p.Session)
+	p.noteClaims()
 	switch {
 	case err != nil:
 		return "", err
@@ -185,6 +187,57 @@ func (p *Poller) DropClaims(live map[string]bool) error {
 		maps.DeleteFunc(claims, func(_ string, c claim) bool { return dead(c) })
 		return len(claims) != n
 	})
+}
+
+// claimsMoved rereads the claims into held, reporting whether they changed.
+func (p *Poller) claimsMoved() bool {
+	if p.cache == nil {
+		return false
+	}
+	claims, err := p.cache.readClaims()
+	if err != nil {
+		return false
+	}
+	held := make(map[string]bool, len(claims))
+	for key, c := range claims {
+		held[key] = c.Session == p.Session
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if maps.Equal(held, p.held) {
+		return false
+	}
+	p.held = held
+	return true
+}
+
+// claimsIn is RepoState.Claims for slug, from held; p.mu must be held.
+func (p *Poller) claimsIn(slug string) map[int]bool {
+	var out map[int]bool
+	for key, mine := range p.held {
+		repo, num, _ := strings.Cut(key, "#")
+		n, err := strconv.Atoi(num)
+		if err != nil || !strings.EqualFold(repo, slug) {
+			continue
+		}
+		if out == nil {
+			out = map[int]bool{}
+		}
+		out[n] = mine
+	}
+	return out
+}
+
+// noteClaims sends this session's own claim change to OnUpdate at once. A Sync already running
+// holds busy and rereads the claims itself, so it is left to that.
+func (p *Poller) noteClaims() {
+	if !p.busy.TryLock() {
+		return
+	}
+	defer p.busy.Unlock()
+	if p.claimsMoved() && p.OnUpdate != nil {
+		p.OnUpdate()
+	}
 }
 
 // Owned maps the claims key of every PR this session owns to when it was claimed.

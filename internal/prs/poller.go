@@ -27,6 +27,8 @@ type RepoState struct {
 	Partial   []string
 	FetchedAt time.Time
 	Err       error
+	// Claims maps each claimed PR's number to whether this session is the one holding it.
+	Claims map[int]bool
 }
 
 type Poller struct {
@@ -54,7 +56,9 @@ type Poller struct {
 
 	mu     sync.Mutex
 	states map[string]entry
-	busy   sync.Mutex
+	// held is the claims as last read, by claims key: whether this session holds each.
+	held map[string]bool
+	busy sync.Mutex
 }
 
 func NewPoller(conf Config, gql GraphQL, cache *Cache) *Poller {
@@ -90,6 +94,9 @@ func (p *Poller) Sync(ctx context.Context, force bool) {
 		if p.adopt(repo, p.syncRepo(ctx, repo, force, asked)) {
 			changed = true
 		}
+	}
+	if p.claimsMoved() {
+		changed = true
 	}
 	if changed && p.OnUpdate != nil {
 		p.OnUpdate()
@@ -171,7 +178,8 @@ func (p *Poller) Snapshot() []RepoState {
 		if !ok {
 			continue
 		}
-		s := RepoState{Repo: repo.Slug(), Viewer: e.Viewer, Queue: e.Queue, Stack: e.Stack, Partial: e.Partial, FetchedAt: e.FetchedAt}
+		s := RepoState{Repo: repo.Slug(), Viewer: e.Viewer, Queue: e.Queue, Stack: e.Stack, Partial: e.Partial, FetchedAt: e.FetchedAt,
+			Claims: p.claimsIn(repo.Slug())}
 		if e.Err != "" {
 			s.Err = errors.New(e.Err)
 		}

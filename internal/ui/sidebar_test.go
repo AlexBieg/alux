@@ -686,6 +686,26 @@ func TestMyStacksAndLonePRsHangInLanesOffOneNodeForTheirBranch(t *testing.T) {
 	}
 }
 
+func TestAClaimedPRShowsTheClaimGlyphAtTheRowsEnd(t *testing.T) {
+	m, _ := harness(t, 140, 30)
+	m.sidebarOpen = true
+	send(m, PRsMsg{States: []prs.RepoState{{Repo: "acme/web", Queue: prs.Queue{Mine: []prs.Item{pr(1, "held"), pr(2, "free")}},
+		Claims: map[int]bool{1: true}}}})
+	box := plainBox(m)
+	ends := func(title string) bool {
+		for _, line := range strings.Split(box, "\n") {
+			if strings.Contains(line, title) {
+				return strings.HasSuffix(strings.TrimRight(line, " │"), claimGlyph)
+			}
+		}
+		t.Fatalf("no row for %q:\n%s", title, box)
+		return false
+	}
+	if !ends("held") || ends("free") {
+		t.Errorf("only the claimed PR's row should end in %s:\n%s", claimGlyph, box)
+	}
+}
+
 func TestAWaitingRunNeedsYouAndIsNotAlsoAnAgent(t *testing.T) {
 	waiting := running("asks a question", 5, 40)
 	waiting.State = subagent.Waiting

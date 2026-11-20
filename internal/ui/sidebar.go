@@ -37,6 +37,8 @@ const (
 	// A stacked PR I never opened, and the branch a stack sits on, drawn where a PR's status icon would be.
 	stackGhostGlyph = "·"
 	stackBaseGlyph  = "◆"
+	// No lock glyph fits one cell outside Nerd Font private use, so a boxed square stands in.
+	claimGlyph = "▣"
 	// Drawn down every line of a session a TUI is attached to.
 	attachedBar = "▎"
 )
@@ -571,7 +573,7 @@ func (m *Model) openRows(it sideItems, width, room int) ([]string, []sideTarget)
 			glyph, style, ink = stackGhostGlyph, dimStyle, dimStyle
 		}
 		lead := dimStyle.Render(r.tree) + style.Render(glyph)
-		line := inkedGlyphRow(lead, r.item.Title, ink, "", width-lipgloss.Width(r.tree))
+		line := inkedGlyphRow(lead, r.item.Title, ink, claimMark(r), width-lipgloss.Width(r.tree))
 		myPRs = append(myPRs, sideRow{lines: []string{line}, target: sideTarget{url: r.item.URL}})
 	}
 	add("MY PRS", false, myPRs)
@@ -898,6 +900,17 @@ func mostUrgentSession(all []registry.Info) registry.Info {
 		}
 	}
 	return top
+}
+
+// claimMark is a PR row's right-hand claim glyph, dim when another session holds the PR.
+func claimMark(r pickerRow) string {
+	switch {
+	case !r.claimed:
+		return ""
+	case r.mine:
+		return lipgloss.NewStyle().Foreground(pickerColor).Render(claimGlyph)
+	}
+	return dimStyle.Render(claimGlyph)
 }
 
 // glyphRow is a one-cell glyph, a name cut to fit, and right flush with the edge when there is room for it.

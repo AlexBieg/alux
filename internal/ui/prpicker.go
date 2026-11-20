@@ -45,6 +45,8 @@ type pickerRow struct {
 	tree string
 	// base is the branch a stack sits on, set only on the row drawn for it.
 	base string
+	// claimed is set when a session holds the PR, mine when that session is this one.
+	claimed, mine bool
 }
 
 type prPicker struct {
@@ -117,8 +119,14 @@ func pickerRows(states []prs.RepoState) []pickerRow {
 		for _, p := range s.Stack {
 			pool = append(pool, prs.Item{PR: p})
 		}
+		from := len(rows)
 		rows = append(rows, stackRows("review", s.Queue.Review, pool, false)...)
 		rows = append(rows, stackRows("mine", s.Queue.Mine, pool, true)...)
+		for i := from; i < len(rows); i++ {
+			if r := &rows[i]; r.item.Number != 0 {
+				r.mine, r.claimed = s.Claims[r.item.Number]
+			}
+		}
 	}
 	return rows
 }

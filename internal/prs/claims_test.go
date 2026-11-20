@@ -42,6 +42,28 @@ func TestDropClaimsRemovesOnlyExitedSessions(t *testing.T) {
 	}
 }
 
+func TestOwnClaimUpdatesAtOnceAndOthersShowAsNotMine(t *testing.T) {
+	cache := &Cache{dir: t.TempDir()}
+	a, b := claimsPoller(cache, "s1"), claimsPoller(cache, "s2")
+	updates := 0
+	a.OnUpdate = func() { updates++ }
+	if _, err := a.ClaimCommand("O/R#9"); err != nil || updates != 1 {
+		t.Fatalf("/claim sent %d updates, %v; want one", updates, err)
+	}
+	if _, err := b.ClaimCommand("O/R#8"); err != nil {
+		t.Fatal(err)
+	}
+	if !a.claimsMoved() {
+		t.Fatal("another session's claim went unnoticed")
+	}
+	a.mu.Lock()
+	got := a.claimsIn("o/r")
+	a.mu.Unlock()
+	if len(got) != 2 || !got[9] || got[8] {
+		t.Errorf("claims = %v; want 9 as this session's and 8 as another's", got)
+	}
+}
+
 func TestClaimMovesAndReleaseRemoves(t *testing.T) {
 	cache := &Cache{dir: t.TempDir()}
 	a, b := claimsPoller(cache, "s1"), claimsPoller(cache, "s2")
