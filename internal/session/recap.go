@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
+	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/llm"
 	"github.com/anthropics/anthropic-sdk-go"
 )
@@ -36,12 +38,14 @@ func (s *Session) Recap(ctx context.Context) error {
 		shared := llm.Client()
 		c = &shared
 	}
+	sent := time.Now()
 	msg, err := c.Messages.New(ctx, anthropic.MessageNewParams{
 		Model:     anthropic.Model(llm.DefaultAliasModel),
 		MaxTokens: 200,
 		System:    []anthropic.TextBlockParam{{Text: recapSystem}},
 		Messages:  []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock("<transcript>\n" + excerpt + "</transcript>\n\n" + recapAsk))},
 	})
+	s.Events.Request("recap", agent.Reply(ctx, llm.DefaultAliasModel, msg, err, time.Since(sent)))
 	if err != nil {
 		return err
 	}

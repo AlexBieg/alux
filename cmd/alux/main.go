@@ -453,8 +453,8 @@ func run() error {
 	s.Agents = agents
 	s.WireDispatches()
 	s.Procs = shells
-	s.Explain = session.ExplainCommand(llm.Client())
-	s.Namer = session.NameSession(llm.Client())
+	s.Explain = session.ExplainCommand(llm.Client(), usage)
+	s.Namer = session.NameSession(llm.Client(), usage)
 	s.Awake = keeper
 	s.ID = sessionID
 	s.Transcript = subagent.NewTranscript(subagent.DefaultSessionDir(), sessionID)

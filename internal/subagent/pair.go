@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/alexbieg/alux/internal/agent"
+	"github.com/alexbieg/alux/internal/events"
 	"github.com/alexbieg/alux/internal/shell"
 	"github.com/alexbieg/alux/internal/tools"
 	"github.com/alexbieg/alux/internal/vcs"
@@ -132,6 +133,7 @@ type peer struct {
 	log       func(PeerExchange)
 	session   string
 	dispatch  string
+	events    *events.Log
 	// rec is the peer's own transcript: every message it is sent, and its replies and reads.
 	rec *recorder
 	// shell is the peer's own, so its commands never move the driver's.
@@ -177,6 +179,7 @@ func (m *Manager) newPeer(spec *PeerSpec, h, driver *handle, maxSteps int, choic
 		log:      m.PeerLog,
 		session:  m.Session,
 		dispatch: driver.run.Dispatch,
+		events:   m.Events,
 		rec:      newRecorder(m.Transcripts, h.run.Dispatch),
 	}
 	reviewer := agent.Agent{
@@ -288,13 +291,26 @@ func (p *peer) toolTrail() agent.Callbacks {
 		},
 	}
 	p.rec.watch(&cb)
+	p.events.Watch(&cb, p.who())
 	return cb
+}
+
+// requests are the callbacks for a navigator request made outside its loop.
+func (p *peer) requests() agent.Callbacks {
+	var cb agent.Callbacks
+	p.events.Watch(&cb, p.who())
+	return cb
+}
+
+// who files the navigator's events under the pair's dispatch, beside the driver's.
+func (p *peer) who() events.Who {
+	return events.Who{Agent: p.spec.Def.Name, Run: p.dispatch}
 }
 
 // settle is settle with the instruction and answer in the peer's transcript, which no callback streams them to.
 func (p *peer) settle(ctx context.Context, a *agent.Agent, history []anthropic.MessageParam, instruction string) (string, []anthropic.MessageParam, error) {
 	p.rec.add(TranscriptEvent{Kind: TranscriptUser, Text: instruction})
-	said, out, err := settle(ctx, a, history, instruction)
+	said, out, err := settle(ctx, a, history, instruction, p.requests())
 	if err == nil {
 		p.rec.add(TranscriptEvent{Kind: TranscriptText, Text: said})
 	}
@@ -305,8 +321,8 @@ func (p *peer) settle(ctx context.Context, a *agent.Agent, history []anthropic.M
 const settleTokens = 12000
 
 // settle asks an agent out of turns for its answer and keeps the exchange so the conversation can go on.
-func settle(ctx context.Context, a *agent.Agent, history []anthropic.MessageParam, instruction string) (string, []anthropic.MessageParam, error) {
-	said, err := a.FinalizeWith(ctx, history, instruction, settleTokens, agent.Callbacks{})
+func settle(ctx context.Context, a *agent.Agent, history []anthropic.MessageParam, instruction string, cb agent.Callbacks) (string, []anthropic.MessageParam, error) {
+	said, err := a.FinalizeWith(ctx, history, instruction, settleTokens, cb)
 	if err != nil {
 		return "", history, err
 	}
@@ -724,7 +740,7 @@ func (p *peer) close(ctx context.Context, stop string) string {
 	p.h.consulting(true)
 	p.steps = 0
 	p.rec.add(TranscriptEvent{Kind: TranscriptUser, Text: instruction})
-	said, err := p.agent.FinalizeWith(ctx, p.history, instruction, 1000, agent.Callbacks{})
+	said, err := p.agent.FinalizeWith(ctx, p.history, instruction, 1000, p.requests())
 	p.rec.finish(said, err)
 	p.logExchange(ExchangeClosing, instruction, said, agent.Result{}, err)
 	p.h.finish(summary + said)

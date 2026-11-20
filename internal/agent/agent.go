@@ -178,7 +178,7 @@ type Callbacks struct {
 	OnRules func(rules []FiredRule)
 	// OnHold names a call that hold rules stopped before it ran, and the rules that stopped it.
 	OnHold func(call Call, rules []FiredRule)
-	// OnRequest fires once per model request that returned a message.
+	// OnRequest fires once per model request, failed and cancelled ones included.
 	OnRequest func(r Request)
 	// OnCall fires once per tool call with its input and answer, refused or interrupted ones included.
 	OnCall func(call Call, result anthropic.ContentBlockParamUnion)
@@ -220,6 +220,34 @@ type Request struct {
 	Usage      Usage
 	StopReason string
 	Latency    time.Duration
+	Err        string
+}
+
+// Reply is the Request for one direct Messages call; model is the one asked for, used when the reply names none.
+func Reply(ctx context.Context, model string, msg *anthropic.Message, err error, took time.Duration) Request {
+	r := Request{Model: model, Latency: took}
+	if msg != nil {
+		if msg.Model != "" {
+			r.Model = string(msg.Model)
+		}
+		u := msg.Usage
+		r.Usage = Usage{Prompt: u.InputTokens + u.CacheReadInputTokens + u.CacheCreationInputTokens, Output: u.OutputTokens,
+			CacheRead: u.CacheReadInputTokens, CacheWrite: u.CacheCreationInputTokens}
+		r.StopReason = string(msg.StopReason)
+	}
+	if err != nil {
+		return failedRequest(ctx, r, err)
+	}
+	return r
+}
+
+// failedRequest marks a request that returned no message, keeping whatever usage arrived before it ended.
+func failedRequest(ctx context.Context, r Request, err error) Request {
+	r.StopReason, r.Err = "error", err.Error()
+	if ctx.Err() != nil || errors.Is(err, context.Canceled) {
+		r.StopReason = Cancelled
+	}
+	return r
 }
 
 func (cb Callbacks) request(r Request) {
@@ -560,6 +588,7 @@ func (a *Agent) RunTurn(ctx context.Context, history []anthropic.MessageParam, c
 		msg, said, err := a.stream(ctx, messages, cb)
 		took := time.Since(sent)
 		if err != nil {
+			cb.request(failedRequest(ctx, a.requestOf(msg, a.usageOf(msg), took), err))
 			if ctx.Err() != nil || errors.Is(err, context.Canceled) {
 				// Whatever the model had said stays in history as plain text. The thinking and
 				// half-built tool_use blocks around it cannot be replayed — no signature, and
@@ -1157,6 +1186,7 @@ func (a *Agent) FinalizeWith(ctx context.Context, history []anthropic.MessagePar
 		Messages:   messages,
 	}, opts...)
 	if err != nil {
+		cb.request(failedRequest(ctx, a.requestOf(anthropic.Message{}, Usage{}, time.Since(sent)), err))
 		return "", err
 	}
 	cb.request(a.requestOf(*msg, a.usageOf(*msg), time.Since(sent)))

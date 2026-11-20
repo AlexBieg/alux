@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/alexbieg/alux/internal/agent"
+	"github.com/alexbieg/alux/internal/events"
 	"github.com/alexbieg/alux/internal/guardian"
 	"github.com/alexbieg/alux/internal/mockapi"
 	"github.com/anthropics/anthropic-sdk-go"
@@ -430,6 +431,36 @@ func TestAnEmptyReviewIsLoggedApartFromAPass(t *testing.T) {
 	}
 	if cp := logged[0]; cp.Thinking != "WHY-I-PASSED" || !strings.Contains(cp.Sent, "NEW-TEXT") || !strings.Contains(cp.Sent, "<task>") {
 		t.Errorf("the checkpoint record lacks the thinking, the edits or the preface: %+v", cp)
+	}
+}
+
+func TestTheNavigatorsRequestsReachTheEventsLogUnderThePairsDispatch(t *testing.T) {
+	m, server := manager(t, paired(),
+		mockapi.Turn{Text: "Done."},
+		mockapi.Turn{Text: none},
+		mockapi.Turn{Text: "Nothing outstanding."},
+	)
+	m.Events = events.New(t.TempDir(), "sess1")
+	dispatch(t, m)
+
+	raw, err := os.ReadFile(m.Events.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := rowFor(t, m, "driver").Dispatch
+	navigator := 0
+	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+		var e events.Event
+		if err := json.Unmarshal([]byte(line), &e); err != nil {
+			t.Fatal(err)
+		}
+		if e.Kind == events.KindRequest && e.Agent == "navigator" && e.Run == run {
+			navigator++
+		}
+	}
+	if want := len(requestsTo(t, server, navigatingSystem)); want != 2 || navigator != want {
+		t.Fatalf("%d navigator request events under dispatch %s, want one per navigator request (%d): the review and the closing view",
+			navigator, run, want)
 	}
 }
 

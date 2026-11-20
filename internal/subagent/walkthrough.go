@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/alexbieg/alux/internal/agent"
+	"github.com/alexbieg/alux/internal/events"
 	"github.com/alexbieg/alux/internal/guardian"
 	"github.com/alexbieg/alux/internal/shell"
 	"github.com/alexbieg/alux/internal/tools"
@@ -228,5 +229,6 @@ func (c *Chat) callbacks() agent.Callbacks {
 	cb.OnText = nil
 	cb.OnToolStart, cb.OnToolEnd = nil, nil
 	c.rec.watch(&cb)
+	c.m.Events.Watch(&cb, events.Who{Agent: WalkthroughName, Run: c.h.run.Dispatch})
 	return cb
 }

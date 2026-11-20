@@ -38,11 +38,12 @@ type Event struct {
 	Failed           bool              `json:"failed,omitempty"`
 	DurationMS       int64             `json:"duration_ms,omitempty"`
 	Model            string            `json:"model,omitempty"`
-	InputTokens      int64             `json:"input_tokens,omitempty"`
-	CacheReadTokens  int64             `json:"cache_read_tokens,omitempty"`
-	CacheWriteTokens int64             `json:"cache_write_tokens,omitempty"`
-	OutputTokens     int64             `json:"output_tokens,omitempty"`
+	InputTokens      *int64            `json:"input_tokens,omitempty"`
+	CacheReadTokens  *int64            `json:"cache_read_tokens,omitempty"`
+	CacheWriteTokens *int64            `json:"cache_write_tokens,omitempty"`
+	OutputTokens     *int64            `json:"output_tokens,omitempty"`
 	StopReason       string            `json:"stop_reason,omitempty"`
+	Error            string            `json:"error,omitempty"`
 	LatencyMS        int64             `json:"latency_ms,omitempty"`
 	Rules            []agent.FiredRule `json:"rules,omitempty"`
 }
@@ -116,6 +117,18 @@ func (l *Log) as(who Who, e Event) {
 	l.add(e)
 }
 
+// Request records one model request made outside any agent's callbacks.
+func (l *Log) Request(name string, r agent.Request) { l.as(Who{Agent: name}, requestEvent(r)) }
+
+// requestEvent sets all four token fields, zeros included, which only request events carry.
+func requestEvent(r agent.Request) Event {
+	u := r.Usage
+	input := u.Prompt - u.CacheRead - u.CacheWrite
+	return Event{Kind: KindRequest, Model: r.Model, InputTokens: &input, CacheReadTokens: &u.CacheRead,
+		CacheWriteTokens: &u.CacheWrite, OutputTokens: &u.Output, StopReason: r.StopReason, Error: r.Err,
+		LatencyMS: r.Latency.Milliseconds()}
+}
+
 // Watch wraps cb so every tool call, model request, hold and shown rule reaches the log.
 func (l *Log) Watch(cb *agent.Callbacks, who Who) {
 	if l == nil {
@@ -149,10 +162,7 @@ func (l *Log) Watch(cb *agent.Callbacks, who Who) {
 		}
 	}
 	cb.OnRequest = func(r agent.Request) {
-		u := r.Usage
-		l.as(who, Event{Kind: KindRequest, Model: r.Model, InputTokens: u.Prompt - u.CacheRead - u.CacheWrite,
-			CacheReadTokens: u.CacheRead, CacheWriteTokens: u.CacheWrite, OutputTokens: u.Output,
-			StopReason: r.StopReason, LatencyMS: r.Latency.Milliseconds()})
+		l.as(who, requestEvent(r))
 		if onRequest != nil {
 			onRequest(r)
 		}
