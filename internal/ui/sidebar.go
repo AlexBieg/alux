@@ -526,6 +526,15 @@ func (m *Model) openRows(it sideItems, width, room int) ([]string, []sideTarget)
 	}
 	sessions = m.paneSideRows(it, list, width)
 	ownRows := len(list) - len(it.sessions)
+	if it.own != nil {
+		self := &sessions[len(it.sessions)]
+		for j, line := range self.lines {
+			self.lines[j] = thisSessionRowStyle.Width(width).Render(ansi.Strip(line))
+		}
+		if self.compact != "" {
+			self.compact = thisSessionRowStyle.Width(width).Render(ansi.Strip(self.compact))
+		}
+	}
 	need = append(need, m.agentSideRows(it.needRuns, width)...)
 	agents = m.agentSideRows(it.agents, width)
 	for _, run := range it.land {

@@ -122,6 +122,14 @@ func TestThisSessionNamesTheBoxAndClosesTheSessionsListWithItsWorkersUnderIt(t *
 	if targets[at("fix the sidebar")-1].session != "me" {
 		t.Errorf("this session's row is not a stop for this session: %+v", targets[at("fix the sidebar")-1])
 	}
+	raw := strings.Split(box, "\n")
+	for _, i := range []int{at("fix the sidebar"), at("pane")} {
+		cells := cellsOf(raw[i])
+		mid := cells[len(cells)/2].Style.Bg
+		if want := i == at("fix the sidebar"); (mid == userColor) != want {
+			t.Errorf("row %q has background %v; only this session's row should be cyan", lines[i], mid)
+		}
+	}
 }
 
 func TestACutSessionsListKeepsThisSessionLast(t *testing.T) {

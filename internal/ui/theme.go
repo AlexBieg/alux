@@ -63,11 +63,12 @@ var (
 )
 
 var (
-	dimStyle         = lipgloss.NewStyle().Foreground(mutedColor)
-	errorStyle       = lipgloss.NewStyle().Foreground(errorColor)
-	userStyle        = lipgloss.NewStyle().Foreground(userColor)
-	promptStyle      = lipgloss.NewStyle().Foreground(userColor)
-	thisSessionStyle = lipgloss.NewStyle().Foreground(userColor).Bold(true)
+	dimStyle            = lipgloss.NewStyle().Foreground(mutedColor)
+	errorStyle          = lipgloss.NewStyle().Foreground(errorColor)
+	userStyle           = lipgloss.NewStyle().Foreground(userColor)
+	promptStyle         = lipgloss.NewStyle().Foreground(userColor)
+	thisSessionStyle    = lipgloss.NewStyle().Foreground(userColor).Bold(true)
+	thisSessionRowStyle = lipgloss.NewStyle().Background(userColor).Foreground(lipgloss.Black).Bold(true)
 	// The approval border's colour: a command only leaves the sandbox once guardian or the person let it.
 	unsandboxedStyle = lipgloss.NewStyle().Foreground(pendingColor)
 	unsandboxedMark  = "\U000F099E"
