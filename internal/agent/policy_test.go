@@ -59,16 +59,13 @@ func TestAnEditingAgentMayTestButNotPush(t *testing.T) {
 	}
 }
 
-func TestWithoutABashRootCdStaysUnderTheShellsDirectoryOrTemp(t *testing.T) {
+func TestASandboxedCdMayLeaveTheShellsDirectory(t *testing.T) {
 	scratch := t.TempDir()
 	root := filepath.Join(t.TempDir(), "repo")
 	if err := os.MkdirAll(filepath.Join(root, "sub"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("TMPDIR", scratch)
-	if resolved, _ := realPath(root); under(resolved, mustReal(t, "/tmp")) {
-		t.Skip("the test's own directories are under /tmp here")
-	}
 
 	a, _, r := sandboxedAgent(t, mockapi.Turn{Tools: []mockapi.ToolUse{
 		{ID: "t1", Name: "bash", Input: map[string]any{"command": "cd sub && go test ./..."}},
@@ -78,16 +75,61 @@ func TestWithoutABashRootCdStaysUnderTheShellsDirectoryOrTemp(t *testing.T) {
 	a.Policy = &Rules{Default: VerdictAllow}
 	res := a.RunTurn(tools.WithDir(context.Background(), root), user("go"), (&recorder{}).callbacks())
 
-	for _, id := range []string{"t1", "t2"} {
+	for _, id := range []string{"t1", "t2", "t3"} {
 		if _, ran := r[id]; !ran {
 			t.Errorf("%s was refused: %q", id, toolTexts(res.History))
 		}
 	}
-	if _, ran := r["t3"]; ran {
-		t.Error("cd out of the shell's directory ran")
+}
+
+func TestOutsideTheSandboxCdStaysUnderTheShellsDirectoryOrTemp(t *testing.T) {
+	scratch := t.TempDir()
+	root := filepath.Join(t.TempDir(), "repo")
+	if err := os.MkdirAll(filepath.Join(root, "sub"), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	if texts := toolTexts(res.History); len(texts) != 3 || !strings.Contains(texts[2], "git -C") {
-		t.Errorf("results %q, want the refusal to name another way", texts)
+	t.Setenv("TMPDIR", scratch)
+	if resolved, _ := realPath(root); under(resolved, mustReal(t, "/tmp")) {
+		t.Skip("the test's own directories are under /tmp here")
+	}
+	rules := &Rules{Default: VerdictAllow}
+	a := &Agent{Policy: rules}
+	from := func(command string) Intent {
+		in := a.intent(bashCall(command))
+		in.Dir, in.Root = root, root
+		return in
+	}
+
+	for _, command := range []string{"cd sub", "cd " + filepath.Join(scratch, "x")} {
+		if v, why := rules.Decide(from(command)); v != VerdictAllow {
+			t.Errorf("%s: got %v (%s), want allow", command, v, why)
+		}
+	}
+	if v, why := rules.Decide(from("cd ../elsewhere")); v != VerdictDeny || !strings.Contains(why, "git -C") {
+		t.Errorf("cd out of the shell's directory: got %v (%s), want a refusal naming another way", v, why)
+	}
+}
+
+func TestRmAfterASandboxedCdOutMustNameItsFile(t *testing.T) {
+	writable := t.TempDir()
+	root, elsewhere := filepath.Join(writable, "repo"), filepath.Join(writable, "other")
+	for _, dir := range []string{root, elsewhere} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("TMPDIR", t.TempDir())
+	if resolved, _ := realPath(elsewhere); under(resolved, mustReal(t, "/tmp")) {
+		t.Skip("the test's own directories are under /tmp here")
+	}
+	rules := editorRules(writable)
+	rules.BashRoot = root
+	rules.Bash = append(rules.Bash, Rule{Pattern: "rm", Verdict: VerdictAllow})
+	in := (&Agent{Policy: rules}).intent(bashCall("cd " + elsewhere + " && rm x.go"))
+	in.Sandboxed = true
+
+	if v, _ := rules.Decide(in); v != VerdictDeny {
+		t.Errorf("rm after a sandboxed cd out: got %v, want deny", v)
 	}
 }
 

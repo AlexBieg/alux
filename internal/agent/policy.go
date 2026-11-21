@@ -203,7 +203,7 @@ func (r *Rules) decideBash(in Intent) (Verdict, string) {
 		case "cd":
 			var to string
 			var left bool
-			v, why, to, left = r.decideCd(words[1:], dir, fence)
+			v, why, to, left = r.decideCd(words[1:], dir, fence, in.Sandboxed)
 			away = away || left
 			if to != "" {
 				dir = to
@@ -229,9 +229,10 @@ func (r *Rules) decideBash(in Intent) (Verdict, string) {
 // what decides where the rest of the line runs. A relative target resolves from dir, the shell's
 // live directory; the fence is where the shell started, or BashRoot when the rules set one.
 //
-// to is the resolved directory the rest of the line runs in, and left reports that it is a temp
-// directory outside the fence, after which rm and chmod refuse relative names for the rest of the line.
-func (r *Rules) decideCd(args []string, dir, fence string) (verdict Verdict, why, to string, left bool) {
+// to is the resolved directory the rest of the line runs in, and left reports that it is outside the
+// fence, after which rm and chmod refuse relative names for the rest of the line. A sandboxed line may
+// cd anywhere: the sandbox, not the cwd, decides what it can write.
+func (r *Rules) decideCd(args []string, dir, fence string, sandboxed bool) (verdict Verdict, why, to string, left bool) {
 	outside := "cd moves only within " + fence + " or into a temp directory; " + elsewhere
 	if fence == "" {
 		outside = "cd moves only into a temp directory; " + elsewhere
@@ -272,6 +273,9 @@ func (r *Rules) decideCd(args []string, dir, fence string) (verdict Verdict, why
 		if under(resolved, root) {
 			return VerdictAllow, "", resolved, false
 		}
+	}
+	if sandboxed {
+		return VerdictAllow, "", resolved, true
 	}
 	for _, tmp := range tempDirs() {
 		if under(resolved, tmp) {
@@ -587,7 +591,7 @@ func (r *Rules) Summary() []string {
 		}
 		// Only alongside verbs: moving around is not a capability on its own.
 		if class.name == "bash" && r.BashRoot != "" {
-			line += "; cd anywhere under " + r.BashRoot + " or a temp directory"
+			line += "; cd anywhere under " + r.BashRoot + " or a temp directory, or anywhere in the sandbox"
 		}
 		out = append(out, class.name+": "+line)
 	}
