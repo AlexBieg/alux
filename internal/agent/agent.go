@@ -966,9 +966,6 @@ func (a *Agent) gate(ctx context.Context, call Call, cb Callbacks) (*anthropic.C
 		if held := a.holdSleep(call, cb, in); held != nil {
 			return held, false, ctx
 		}
-		if held := a.holdRead(call, cb, in, in.Dir); held != nil {
-			return held, false, ctx
-		}
 	}
 	// A network tool still asks once PHI is read: that fall from auto to local is the latch's, not the user's to waive.
 	if in.Class != ClassBash && a.Preapproved != nil && a.Preapproved(call.Name) && !(networkTool(call.Name) && taint.Tainted()) {
