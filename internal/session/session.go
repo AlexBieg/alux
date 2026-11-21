@@ -1190,7 +1190,7 @@ func (s *Session) resume() {
 	case notes != "":
 		s.push(KindInfo, "↻ a subagent check-in — picking it up", "", "")
 	case prNotes != "":
-		s.push(KindInfo, "↻ review activity on your PR — picking it up", "", "")
+		s.push(KindInfo, "↻ activity on your PR — picking it up", "", "")
 	case s.skill.Leading():
 		s.push(KindInfo, "↻ a flow stage landed — picking it up", "", "")
 		block = "A stage of the open skill flow has landed."
