@@ -236,6 +236,24 @@ func (s *Store) MigrationStatus() (MigrationStatus, error) {
 	return st, rows.Err()
 }
 
+// SettledNotes lists the paths of notes the ledger marks done or skipped.
+func (s *Store) SettledNotes() ([]string, error) {
+	rows, err := s.db.Query(`SELECT path FROM vault_migration WHERE status IN ('done', 'skipped')`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var paths []string
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			return nil, err
+		}
+		paths = append(paths, p)
+	}
+	return paths, rows.Err()
+}
+
 // NoteRecords is a note's ledger status and the current version of each record it became; status is empty for a note the ledger lacks.
 func (s *Store) NoteRecords(path string) (string, []Row, error) {
 	var status, raw string

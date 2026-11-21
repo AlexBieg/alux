@@ -16,6 +16,7 @@ package vault
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -601,6 +602,11 @@ func (x *Index) refreshForRead() (refreshErr error, proceed bool) {
 // Search ranks sections against a natural-language query, refreshing first so a caller never has
 // to remember to.
 func (x *Index) Search(query string, limit int) ([]Hit, error) {
+	return x.SearchExcept(query, limit, nil)
+}
+
+// SearchExcept is Search with the notes at hide left out before the limit is applied.
+func (x *Index) SearchExcept(query string, limit int, hide []string) ([]Hit, error) {
 	if err, proceed := x.refreshForRead(); !proceed {
 		return nil, err
 	}
@@ -625,8 +631,9 @@ func (x *Index) Search(query string, limit int) ([]Hit, error) {
 		from sections_fts join sections s on s.id = sections_fts.rowid
 		join notes n on n.id = s.note_id
 		where sections_fts match ? and n.status <> 'archived'
+			and n.path not in (select value from json_each(?))
 		order by `+bm25Rank+` limit ?`,
-		strings.Join(terms, " OR "), limit)
+		strings.Join(terms, " OR "), hideJSON(hide), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -725,13 +732,21 @@ func (x *Index) headings(noteID int64) ([]string, error) {
 // connection between tool calls, so an alux left idle for an hour is never the reason another
 // one — or the user's own Obsidian — finds the file busy.
 
-func SearchIndex(vault, query string, limit int) ([]Hit, error) {
+func SearchIndex(vault, query string, limit int, hide []string) ([]Hit, error) {
 	x, err := OpenIndex(vault)
 	if err != nil {
 		return nil, err
 	}
 	defer x.Close()
-	return x.Search(query, limit)
+	return x.SearchExcept(query, limit, hide)
+}
+
+func hideJSON(hide []string) string {
+	if len(hide) == 0 {
+		return "[]"
+	}
+	b, _ := json.Marshal(hide)
+	return string(b)
 }
 
 func ReadSection(vault, path, heading string) (string, error) {

@@ -106,6 +106,24 @@ func TestTheVaultNoteIsReadOnly(t *testing.T) {
 	}
 }
 
+func TestTheVaultNoteSendsTheAgentToRecordsFirstOnlyWhenTheStoreIsOn(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	vault := tempVault(t)
+	once.Do(func() {})
+	saved := root
+	root = vault
+	t.Cleanup(func() { root = saved })
+
+	t.Setenv("ALUX_RECORDS", "on")
+	if note := SystemNote(); !strings.Contains(note, "look there first") {
+		t.Errorf("with the record store on, the vault note does not send the agent to records first:\n%s", note)
+	}
+	t.Setenv("ALUX_RECORDS", "off")
+	if note := SystemNote(); strings.Contains(note, "vault_record_read") {
+		t.Errorf("with the record store off, the vault note still points at it:\n%s", note)
+	}
+}
+
 var pageNotice = regexp.MustCompile(`\n\n\[[^\n]*\]$`)
 var continueAt = regexp.MustCompile(`Continue with offset=(\d+)\.\]$`)
 

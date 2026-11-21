@@ -298,6 +298,27 @@ func TestAnUnreadableFolderDoesNotDeleteItsNotes(t *testing.T) {
 	}
 }
 
+func TestHiddenNotesGiveTheirSlotsToTheNextBestHits(t *testing.T) {
+	index, _ := tempIndex(t, map[string]string{
+		"Systems/Best.md":  "# Best\n\nRutabaga rutabaga rutabaga harvest.\n",
+		"Systems/Next.md":  "# Next\n\nRutabaga rutabaga harvest.\n",
+		"Systems/Third.md": "# Third\n\nRutabaga harvest.\n",
+	})
+	refresh(t, index)
+
+	hits, err := index.SearchExcept("rutabaga harvest", 2, []string{"Systems/Best.md"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var paths []string
+	for _, h := range hits {
+		paths = append(paths, h.Path)
+	}
+	if !slices.Equal(paths, []string{"Systems/Next.md", "Systems/Third.md"}) {
+		t.Errorf("hits = %v, want the hidden note gone and both others returned", paths)
+	}
+}
+
 // A note that cannot be read must still leave a row behind: no row is what stale() reads as "not
 // indexed" on every pass thereafter, so every subsequent search would open the BEGIN IMMEDIATE
 // transaction, find nothing to do and commit empty, which is precisely the serialisation the

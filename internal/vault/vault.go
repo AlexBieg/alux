@@ -21,6 +21,7 @@ import (
 
 	"github.com/alexbieg/alux/internal/paths"
 	"github.com/alexbieg/alux/internal/project"
+	"github.com/alexbieg/alux/internal/records"
 	"github.com/alexbieg/alux/internal/taint"
 )
 
@@ -299,11 +300,18 @@ func SystemNote() string {
 	}
 	return fmt.Sprintf(`The user keeps an Obsidian knowledge vault at %s: markdown notes that are their durable memory across sessions — preferences, people, systems, decisions, ticket notes, domain terms.
 
-Use `+"`vault_search`"+` and `+"`vault_read`"+` to retrieve. Search is ranked full-text over note *sections*, so ask it a question in words rather than guessing one keyword — "why did we drop the nightly export" works, and several words that never sit on the same line together still match. It returns the heading that answers, and `+"`vault_read`"+` takes that heading as `+"`section`"+` to read just that part; omit it to read the whole note, which is what a ticket hub wants. You cannot see a list of notes, so **search before concluding the vault has nothing** — consult it whenever a request touches the user's work rather than only the code in front of you, and before asking them something they may already have told you.
+Use `+"`vault_search`"+` and `+"`vault_read`"+` to retrieve. Search is ranked full-text over note *sections*, so ask it a question in words rather than guessing one keyword — "why did we drop the nightly export" works, and several words that never sit on the same line together still match. It returns the heading that answers, and `+"`vault_read`"+` takes that heading as `+"`section`"+` to read just that part; omit it to read the whole note, which is what a ticket hub wants. %s
 
 %s
 
-%s`, vault, readOnlyNote, sessionContext(vault))
+%s`, vault, consultNote(), readOnlyNote, sessionContext(vault))
+}
+
+func consultNote() string {
+	if records.Path() == "" {
+		return `You cannot see a list of notes, so **search before concluding the vault has nothing** — consult it whenever a request touches the user's work rather than only the code in front of you, and before asking them something they may already have told you.`
+	}
+	return "The record store described below holds what was migrated from this vault, so look there first: whenever a request touches the user's work, and before asking them something they may already have told you, search the records with `vault_record_read`. Open the vault only when the records come back empty or you need a note's full context; then **search before concluding the vault has nothing**, since you cannot see a list of notes."
 }
 
 const readOnlyNote = `The vault is read-only. Do not write, edit or create vault notes by any route, and do not offer to. Durable knowledge goes to the record store instead.`
@@ -317,11 +325,12 @@ const searchHits = 6
 // stops being searchable because a cache file is corrupt would be a worse failure than a slow
 // search. Ranked section hits beat the regex badly — five of seven realistic questions return
 // nothing at all through ripgrep, because their words never appear adjacent on one line.
-func Search(vault, query string) (string, error) {
+// hide holds vault-relative paths of notes to leave out of the results.
+func Search(vault, query string, hide []string) (string, error) {
 	if vault == "" {
 		return "", fmt.Errorf("no vault configured")
 	}
-	hits, err := SearchIndex(vault, query, searchHits)
+	hits, err := SearchIndex(vault, query, searchHits, hide)
 	switch {
 	case err == nil:
 		// Per hit rather than per search: eighteen tokens of a marked note is that note's text in
@@ -335,7 +344,7 @@ func Search(vault, query string) (string, error) {
 		// handful of stopwords and then blame the index for it.
 		return "", err
 	}
-	out, rgErr := regexSearch(vault, query)
+	out, rgErr := regexSearch(vault, query, hide)
 	if rgErr != nil {
 		// Both routes are gone. Carrying only the fallback's error loses the one that explains
 		// why the index was not used, which is the answer anyone debugging this needs first.
@@ -364,7 +373,7 @@ func formatHits(hits []Hit) string {
 }
 
 // regexSearch is the original ripgrep path, kept as the fallback.
-func regexSearch(vault, query string) (string, error) {
+func regexSearch(vault, query string, hide []string) (string, error) {
 	if vault == "" {
 		return "", fmt.Errorf("no vault configured")
 	}
@@ -390,7 +399,7 @@ func regexSearch(vault, query string) (string, error) {
 		return "", fmt.Errorf("ripgrep: %s", detail)
 	}
 
-	out := stdout.String()
+	out := dropHidden(stdout.String(), hide)
 	if strings.TrimSpace(out) == "" {
 		out = "No matches."
 	}
@@ -405,6 +414,21 @@ func regexSearch(vault, query string) (string, error) {
 // the first `.md:<digits>:`, so a filename holding a colon is read correctly and a colon in the
 // matched text cannot end the path early.
 var matchLineRe = regexp.MustCompile(`(?m)^(?:\./)?(.+?\.md):\d+:`)
+
+func dropHidden(out string, hide []string) string {
+	if len(hide) == 0 {
+		return out
+	}
+	lines := strings.SplitAfter(out, "\n")
+	kept := lines[:0]
+	for _, line := range lines {
+		if m := matchLineRe.FindStringSubmatch(line); m != nil && slices.Contains(hide, m[1]) {
+			continue
+		}
+		kept = append(kept, line)
+	}
+	return strings.Join(kept, "")
+}
 
 // taintMatchedNotes latches on the notes the fallback quoted. This path has no index to ask, so
 // the frontmatter is read off the files themselves — the alternative, latching whenever the

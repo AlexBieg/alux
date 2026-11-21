@@ -117,7 +117,7 @@ func TestNoSpellingOfAPathLatchesACleanVault(t *testing.T) {
 			t.Fatalf("a vault with nothing marked latched on %s", c.name)
 		}
 	}
-	if _, err := Search(vault, "scheduler clocks"); err != nil {
+	if _, err := Search(vault, "scheduler clocks", nil); err != nil {
 		t.Fatal(err)
 	}
 	if taint.Tainted() {
@@ -132,7 +132,7 @@ func TestASearchLatchesOnlyOnAMarkedHit(t *testing.T) {
 	index, vault := tempIndex(t, markedNotes)
 	refresh(t, index)
 
-	out, err := Search(vault, "scheduler timezones clocks")
+	out, err := Search(vault, "scheduler timezones clocks", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +143,7 @@ func TestASearchLatchesOnlyOnAMarkedHit(t *testing.T) {
 		t.Fatal("a search that returned only ordinary notes latched the process")
 	}
 
-	out, err = Search(vault, "tax notice booking")
+	out, err = Search(vault, "tax notice booking", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func TestTheRegexFallbackChecksTheFrontmatterOfWhatItQuoted(t *testing.T) {
 	_, vault := tempIndex(t, markedNotes)
 	breakTheIndex(t)
 
-	out, err := Search(vault, "clocks")
+	out, err := Search(vault, "clocks", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +177,7 @@ func TestTheRegexFallbackChecksTheFrontmatterOfWhatItQuoted(t *testing.T) {
 		t.Fatal("the fallback latched on a match in an ordinary note")
 	}
 
-	out, err = Search(vault, "tax notice")
+	out, err = Search(vault, "tax notice", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +252,7 @@ func TestTheLatchNeverGoesBack(t *testing.T) {
 	for _, step := range []func() error{
 		func() error { _, err := Read(vault, ordinaryNote, "", 0); return err },
 		func() error { _, err := Read(vault, ordinaryNote, "Timezones", 0); return err },
-		func() error { _, err := Search(vault, "scheduler timezones clocks"); return err },
+		func() error { _, err := Search(vault, "scheduler timezones clocks", nil); return err },
 	} {
 		if err := step(); err != nil {
 			t.Fatal(err)

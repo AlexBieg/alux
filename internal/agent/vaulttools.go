@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/alexbieg/alux/internal/records"
 	"github.com/alexbieg/alux/internal/vault"
 	"github.com/anthropics/anthropic-sdk-go"
 )
@@ -30,8 +31,12 @@ func VaultTools() []anthropic.ToolUnionParam {
 			},
 		}}
 	}
+	searchDesc := "Ranked full-text search across the knowledge vault, over note sections rather than whole notes. Ask a question in words — words that never appear on the same line still match. Returns the best-matching sections as 'path › heading' with a snippet of each."
+	if records.Path() != "" {
+		searchDesc += " Notes already migrated to the record store, or skipped by the migration, are left out: search the records for those."
+	}
 	return []anthropic.ToolUnionParam{
-		strict("vault_search", "Ranked full-text search across the knowledge vault, over note sections rather than whole notes. Ask a question in words — words that never appear on the same line still match. Returns the best-matching sections as 'path › heading' with a snippet of each.",
+		strict("vault_search", searchDesc,
 			map[string]any{"query": map[string]any{"type": "string", "description": "What you want to know, in words. A question works better than a single keyword."}}, []string{"query"}),
 		strict("vault_read", "Read a note from the knowledge vault, or one section of it. A long read comes back in pages of whole lines, each ending with the offset that continues it.",
 			map[string]any{"path": notePath, "section": map[string]any{
@@ -51,6 +56,22 @@ func VaultHandlers() map[string]Handler {
 		"vault_search": runVaultRead,
 		"vault_read":   runVaultRead,
 	}
+}
+
+// settledNotes is nil when the record store is off or unreadable, so search then covers the whole vault.
+func settledNotes() []string {
+	if records.Path() == "" {
+		return nil
+	}
+	store, err := openRecordStore()
+	if err != nil {
+		return nil
+	}
+	paths, err := store.SettledNotes()
+	if err != nil {
+		return nil
+	}
+	return paths
 }
 
 // Reading the vault cannot break anything and asking about it would be noise, so the two read
@@ -86,7 +107,7 @@ func runVaultRead(_ context.Context, call Call, cb Callbacks) anthropic.ContentB
 	if in.Path != "" {
 		output, err = vault.Read(root, in.Path, in.Section, in.Offset)
 	} else {
-		output, err = vault.Search(root, in.Query)
+		output, err = vault.Search(root, in.Query, settledNotes())
 	}
 	if err != nil {
 		cb.toolResult(call.ID, label, err.Error(), KindVault)
