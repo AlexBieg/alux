@@ -753,31 +753,31 @@ func TestAClaimedPRShowsTheClaimGlyphAtTheRowsEnd(t *testing.T) {
 	}
 }
 
-func TestTheCursorOnASessionTintsOnlyThePRsItHolds(t *testing.T) {
+func TestTheCursorOnASessionColoursTheClaimGlyphOfOnlyThePRsItHolds(t *testing.T) {
 	m, _ := harness(t, 140, 30)
 	m.Registry = registry.New(t.TempDir(), "here", "/tmp/here")
-	m.others = []registry.Info{{PID: 2, Name: "other", Session: "s2", State: registry.Idle}}
+	m.others = []registry.Info{{PID: 2, Name: "other", Session: "s2", State: registry.Idle}, {PID: 3, Name: "third", Session: "s3", State: registry.Idle}}
 	send(m, PRsMsg{States: []prs.RepoState{{Repo: "acme/web", Queue: prs.Queue{Mine: []prs.Item{pr(1, "held"), pr(2, "free")}},
-		Claims: map[int]bool{1: false}, Holders: map[int]string{1: "s2"}}}})
-	r, g, b, _ := heldColor.RGBA()
-	bg := fmt.Sprintf("48;2;%d;%d;%d", r>>8, g>>8, b>>8)
-	tinted := func(title string) bool {
+		Claims: map[int]bool{1: false, 2: false}, Holders: map[int]string{1: "s2", 2: "s3"}}}})
+	cyan := lipgloss.NewStyle().Foreground(heldColor).Render(claimGlyph)
+	marked := func(title string) bool {
 		box, _ := m.sidebar()
 		for _, line := range strings.Split(box, "\n") {
 			if strings.Contains(ansi.Strip(line), title) {
-				return strings.Contains(line, bg)
+				return strings.Contains(line, cyan)
 			}
 		}
 		t.Fatalf("no row for %q:\n%s", title, ansi.Strip(box))
 		return false
 	}
 	m.focusSidebar()
-	if _, _, ok := m.focusedTarget(); !ok || !tinted("held") || tinted("free") {
-		t.Errorf("with the cursor on the session, only the PR it holds should be tinted:\n%s", plainBox(m))
+	if _, _, ok := m.focusedTarget(); !ok || !marked("held") || marked("free") {
+		t.Errorf("with the cursor on the session, only the PR it holds should have a cyan claim glyph:\n%s", plainBox(m))
 	}
 	press(m, "down")
-	if tinted("held") {
-		t.Errorf("the tint outlived the cursor leaving the session:\n%s", plainBox(m))
+	press(m, "down")
+	if marked("held") {
+		t.Errorf("the cyan glyph outlived the cursor leaving the session:\n%s", plainBox(m))
 	}
 }
 

@@ -281,6 +281,8 @@ type sideItems struct {
 	// nested is each child drawn under its parent's row.
 	nested map[int]bool
 	myPRs  []pickerRow
+	// held is the session at the sidebar cursor, whose claimed PRs draw their claim glyph in heldColor.
+	held string
 }
 
 // nestWorkers moves each child to just after its parent's row.
@@ -398,26 +400,14 @@ func (m *Model) sidebar() (string, []sideTarget) {
 	if m.sideFocused() {
 		edge = lipgloss.NewStyle().Foreground(userColor)
 		stops := sideStops(targets)
-		tint := func(r int, bg color.Color) {
-			row := ansi.Truncate(rows[r], width, "")
-			rows[r] = highlightRange(row+strings.Repeat(" ", max(0, width-ansi.StringWidth(row))), 0, width, bg)
-		}
 		if i := m.focusedStop(stops); i >= 0 {
-			for r := stops[i].first; r <= stops[i].last; r++ {
-				tint(r, selectionColor)
-			}
 			if session := stops[i].target.session; session != "" {
-				held := map[string]bool{}
-				for _, p := range it.myPRs {
-					if p.holder == session {
-						held[p.item.URL] = true
-					}
-				}
-				for r, t := range targets {
-					if t.url != "" && held[t.url] {
-						tint(r, heldColor)
-					}
-				}
+				it.held = session
+				rows, _ = m.openRows(it, width, room-2)
+			}
+			for r := stops[i].first; r <= stops[i].last; r++ {
+				row := ansi.Truncate(rows[r], width, "")
+				rows[r] = highlightRange(row+strings.Repeat(" ", max(0, width-ansi.StringWidth(row))), 0, width, selectionColor)
 			}
 		}
 	}
@@ -592,7 +582,7 @@ func (m *Model) openRows(it sideItems, width, room int) ([]string, []sideTarget)
 			glyph, style, ink = stackGhostGlyph, dimStyle, dimStyle
 		}
 		lead := dimStyle.Render(r.tree) + style.Render(glyph)
-		line := inkedGlyphRow(lead, r.item.Title, ink, claimMark(r), width-lipgloss.Width(r.tree))
+		line := inkedGlyphRow(lead, r.item.Title, ink, claimMark(r, it.held), width-lipgloss.Width(r.tree))
 		myPRs = append(myPRs, sideRow{lines: []string{line}, target: sideTarget{url: r.item.URL}})
 	}
 	add("MY PRS", false, myPRs)
@@ -916,11 +906,13 @@ func mostUrgentSession(all []registry.Info) registry.Info {
 	return top
 }
 
-// claimMark is a PR row's right-hand claim glyph, dim when another session holds the PR.
-func claimMark(r pickerRow) string {
+// claimMark is a PR row's right-hand claim glyph, dim when another session holds the PR, cyan when held does.
+func claimMark(r pickerRow, held string) string {
 	switch {
 	case !r.claimed:
 		return ""
+	case held != "" && r.holder == held:
+		return lipgloss.NewStyle().Foreground(heldColor).Render(claimGlyph)
 	case r.mine:
 		return lipgloss.NewStyle().Foreground(pickerColor).Render(claimGlyph)
 	}
