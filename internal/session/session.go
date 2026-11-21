@@ -816,6 +816,23 @@ func (s *Session) Steer(id int) {
 	})
 }
 
+// SteerIn sends text into the running turn when one can be steered, and otherwise queues it as the next turn.
+func (s *Session) SteerIn(text string) (steered bool) {
+	s.update(func(snap *Snapshot) {
+		if !snap.Steerable {
+			return
+		}
+		s.steering = append(s.steering, Queued{ID: s.nextQueue, Text: text})
+		s.nextQueue++
+		snap.Steering = clone(s.steering)
+		steered = true
+	})
+	if !steered {
+		s.Submit(text)
+	}
+	return steered
+}
+
 // Unqueue takes a prompt back off the queue, returning "" when it is already gone.
 func (s *Session) Unqueue(id int) string {
 	text := ""

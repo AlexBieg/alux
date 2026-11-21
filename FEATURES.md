@@ -114,7 +114,7 @@ Some tools are offered only when their feature is configured.
 | `land_run` | Land or drop a coder run's change | subagent |
 | `start_skill`, `finish_skill`, `fail_run`, `finish_stage` | Run checked skills and flows | skillrun, flow |
 | `land_session` | Land session-workspace work under the default `@` | orchestrator |
-| `workers`, `worker_start`, `worker_stop`, `worker_reply` | List, start and stop headless workers, and answer a child's question | cmd/alux |
+| `workers`, `worker_start`, `worker_stop`, `worker_reply`, `worker_message` | List, start and stop headless workers, answer a child's question, and steer a child with a message | cmd/alux |
 | `vault_search`, `vault_read` | Search and read the markdown vault | agent, vault |
 | `vault_record`, `vault_record_read` | Write and read the record store | agent, records |
 | `vault_migration` | Vault-to-record migration ledger | agent, records |
@@ -457,12 +457,15 @@ The larger skills are flows built from sub-skills (`dev-*`, `pr-review-*`,
   refusal marks them.
 - **Parent sessions**: any served session can have one live parent, and the
   tree stays one level deep. While its parent runs, a session's
-  `worker_start`, `worker_stop` and `worker_reply` are refused; when the
+  `worker_start`, `worker_stop`, `worker_reply` and `worker_message` are refused; when the
   parent ends, they work again and a note says so.
 - **Child reports**: each time a child ends a turn idle, its parent gets a
   turn carrying that turn's reply and how its skill run closed, if it did.
 - **Child questions**: a child's `ask_user` question reaches the parent's
   agent, which answers with `worker_reply`; its approvals stay the user's.
+- **Steering children**: `worker_message` sends a child a message labelled as
+  its parent's. Mid-turn it is steered in at the child's next step boundary;
+  between turns it is queued as the child's next turn.
 - **Stopping**: a parent stops its own idle, detached child without asking
   once its last turn is reported; every other stop asks. A stop goes
   through the control socket, so it is refused while a UI is attached.

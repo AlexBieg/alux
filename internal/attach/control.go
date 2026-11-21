@@ -27,6 +27,7 @@ type controlRequest struct {
 	Approve bool        `json:"approve,omitempty"`
 	Answer  *ask.Answer `json:"answer,omitempty"`
 	Text    string      `json:"text,omitempty"`
+	Steer   bool        `json:"steer,omitempty"`
 	Parent  string      `json:"parent,omitempty"`
 }
 
@@ -34,6 +35,7 @@ type controlReply struct {
 	Prompt   *workers.Prompt `json:"prompt,omitempty"`
 	Resolved bool            `json:"resolved,omitempty"`
 	Watched  bool            `json:"watched,omitempty"`
+	Steered  bool            `json:"steered,omitempty"`
 	Report   *workers.Report `json:"report,omitempty"`
 	Err      string          `json:"err,omitempty"`
 }
@@ -65,7 +67,9 @@ type Control struct {
 	// Adopt makes the session parent this worker's parent, or says why it will not; nil refuses every adoption.
 	Adopt func(parent string) error
 	// Report is the capture of the session's latest idle turn; nil refuses.
-	Report  func() workers.Report
+	Report func() workers.Report
+	// Steer takes a message into the running turn, reporting false when it queued it as the next turn; nil always queues.
+	Steer   func(text string) bool
 	session ui.SessionClient
 	ln      *net.UnixListener
 	refuse  func(pid int) error
@@ -151,6 +155,9 @@ func (ctl *Control) do(r controlRequest) controlReply {
 	case "message":
 		if strings.TrimSpace(r.Text) == "" {
 			return controlReply{Err: "an empty message"}
+		}
+		if r.Steer && ctl.Steer != nil {
+			return controlReply{Steered: ctl.Steer(r.Text)}
 		}
 		s.Submit(r.Text)
 		return controlReply{}
@@ -241,6 +248,12 @@ func Watched(pid int) (bool, error) {
 func SendMessage(pid int, text string) error {
 	_, err := control(pid, controlRequest{Op: "message", Text: text})
 	return err
+}
+
+// SteerMessage sends text into the running turn of the session in pid, or queues it when none is running or the session predates steering.
+func SteerMessage(pid int, text string) (steered bool, err error) {
+	reply, err := control(pid, controlRequest{Op: "message", Text: text, Steer: true})
+	return reply.Steered, err
 }
 
 // Adopt makes the session parent the parent of the worker in pid, which refuses while its parent is live.

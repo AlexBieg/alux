@@ -408,6 +408,32 @@ func TestSteeringReachesTheRunningTurn(t *testing.T) {
 	}
 }
 
+func TestSteerInReachesTheRunningTurnWithoutCostingOne(t *testing.T) {
+	s, server := steerable(t,
+		mockapi.Turn{Tools: []mockapi.ToolUse{{ID: "t1", Name: "bash", Input: map[string]any{"command": "sleep 0.6"}}}},
+		mockapi.Turn{Text: "folded it in"},
+	)
+
+	s.Submit("do the first thing")
+	waitUntil(t, "the turn to start", func(sn Snapshot) bool { return sn.Busy && sn.Steerable }, s)
+	if !s.SteerIn("skip the docs") {
+		t.Fatal("a message mid-turn was queued instead of steered")
+	}
+
+	settled(t, s, "folded it in")
+
+	if server.RequestCount() != 2 {
+		t.Errorf("model was called %d times, want 2", server.RequestCount())
+	}
+	sent, err := json.Marshal(server.LastRequest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(sent), "skip the docs") {
+		t.Errorf("the message never reached the running turn:\n%s", sent)
+	}
+}
+
 // Steering a turn ended without being told must not evaporate. Cancelling produces one on
 // purpose: the agent skips its drain once the context is gone.
 func TestSteeringTheTurnNeverHeardIsNotLost(t *testing.T) {

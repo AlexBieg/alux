@@ -390,7 +390,7 @@ func run() error {
 			tools = append(tools, prTools...)
 			tools = append(tools, draftTools...)
 			tools = append(tools, landTools...)
-			tools = append(tools, workersParam(), workerStartParam(), workerStopParam(), workerReplyParam())
+			tools = append(tools, workersParam(), workerStartParam(), workerStopParam(), workerReplyParam(), workerMessageParam())
 			if len(deferred) > 0 {
 				tools = append(tools, toolSearch)
 			}
@@ -431,6 +431,7 @@ func run() error {
 		delivered: func(c registry.Info) bool { return reports.covered(c.Session, c.Turns) && !s.ReportPending(c.Session) }})
 	handlers[workerReplyTool] = workerReplyHandler(sessionID, func() []registry.Info { return registry.Default("", "").Others() },
 		attach.ParkedPrompt, attach.AnswerPrompt, parentGate, s.NoteWorkerAnswer)
+	handlers[workerMessageTool] = workerMessageHandler(sessionID, others, attach.SteerMessage, parentGate)
 	a.Screen = guardian.Gate{Client: judge, Criteria: mainCommands, Allowed: s.Allowed}
 	a.Allows = s.Allows
 	if sandbox.Enabled() {
@@ -620,6 +621,7 @@ func run() error {
 			return syscall.Kill(os.Getpid(), syscall.SIGTERM)
 		}
 		ctl.Watched = srv.Watched
+		ctl.Steer = s.SteerIn
 		go ctl.Serve()
 		defer ctl.Close()
 		origin := project.Origin()
@@ -667,7 +669,7 @@ func run() error {
 				return err
 			}
 			s.NoteParent("this session now has a parent (" + parentName(parent, others) +
-				"); worker_start, worker_stop and worker_reply are refused while it runs")
+				"); worker_start, worker_stop, worker_reply and worker_message are refused while it runs")
 			return nil
 		}
 		watchParent = true
@@ -796,7 +798,7 @@ func run() error {
 			var w parentWatch
 			for {
 				if name, ended := w.tick(reg.Own().ParentSession, reg.Others()); ended {
-					s.NoteParent("your parent " + name + " has ended; worker_start, worker_stop and worker_reply are available again")
+					s.NoteParent("your parent " + name + " has ended; worker_start, worker_stop, worker_reply and worker_message are available again")
 				}
 				select {
 				case <-done:

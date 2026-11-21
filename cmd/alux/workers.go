@@ -28,10 +28,11 @@ import (
 )
 
 const (
-	workersTool     = "workers"
-	workerStartTool = "worker_start"
-	workerStopTool  = "worker_stop"
-	workerReplyTool = "worker_reply"
+	workersTool       = "workers"
+	workerStartTool   = "worker_start"
+	workerStopTool    = "worker_stop"
+	workerReplyTool   = "worker_reply"
+	workerMessageTool = "worker_message"
 )
 
 func workersParam() anthropic.ToolUnionParam {
@@ -145,12 +146,7 @@ func replyWorker(in workerReplyInput, self string, children []registry.Info, par
 	if text == "" {
 		return "", errors.New("an answer is required")
 	}
-	pid, found := 0, false
-	for _, c := range childrenOf(children, self) {
-		if strings.EqualFold(childKey(c), key) {
-			pid, found = c.PID, true
-		}
-	}
+	pid, found := childPID(children, self, key)
 	if !found {
 		return "", fmt.Errorf("worker %s was not started by this session", key)
 	}
@@ -196,6 +192,80 @@ func workerReplyHandler(self string, children func() []registry.Info, parked fun
 		}
 		return toolResult(call.ID, out, err)
 	}
+}
+
+func workerMessageParam() anthropic.ToolUnionParam {
+	return anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{
+		Name: workerMessageTool,
+		Description: anthropic.String("Send a message to a worker this session started, to steer it. While it is mid-turn the message " +
+			"reaches it at its next step boundary, after the tools it already called return, and outranks its earlier instructions " +
+			"wherever they conflict; while it is idle the message starts its next turn. Use it to correct course, narrow scope or hand over " +
+			"something it needs. A parked question is answered with worker_reply, not this. Refused while this session has a parent."),
+		InputSchema: anthropic.ToolInputSchemaParam{
+			Properties: map[string]any{
+				"key":     map[string]any{"type": "string", "description": "The worker key, or the pid the workers tool lists for an adopted session."},
+				"message": map[string]any{"type": "string", "description": "What to tell it, standing on its own."},
+			},
+			Required:    []string{"key", "message"},
+			ExtraFields: map[string]any{"additionalProperties": false},
+		},
+	}}
+}
+
+type workerMessageInput struct {
+	Key     string `json:"key"`
+	Message string `json:"message"`
+}
+
+type sendFunc func(pid int, text string) (steered bool, err error)
+
+// messageWorker tells the child in.Key in.Message, labelled as coming from its parent.
+func messageWorker(in workerMessageInput, self string, children []registry.Info, send sendFunc, gate func() error) (string, error) {
+	if err := passGate(gate); err != nil {
+		return "", err
+	}
+	key, err := checkKey(in.Key)
+	if err != nil || key == "" {
+		return "", fmt.Errorf("%q is not a worker key", in.Key)
+	}
+	text := strings.TrimSpace(in.Message)
+	if text == "" {
+		return "", errors.New("a message is required")
+	}
+	pid, found := childPID(children, self, key)
+	if !found {
+		return "", fmt.Errorf("worker %s was not started by this session", key)
+	}
+	steered, err := send(pid, "From your parent session, which started you:\n\n"+text)
+	if err != nil {
+		return "", fmt.Errorf("messaging worker %s: %w", key, err)
+	}
+	if steered {
+		return "sent into worker " + key + "'s running turn; it reads it at its next step boundary", nil
+	}
+	return "worker " + key + " is between turns; the message is queued as its next turn", nil
+}
+
+func workerMessageHandler(self string, children func() []registry.Info, send sendFunc, gate func() error) agent.Handler {
+	return func(_ context.Context, call agent.Call, _ agent.Callbacks) anthropic.ContentBlockParamUnion {
+		var in workerMessageInput
+		if err := decodeInput(call.Input, &in); err != nil {
+			return toolResult(call.ID, "", err)
+		}
+		out, err := messageWorker(in, self, children(), send, gate)
+		return toolResult(call.ID, out, err)
+	}
+}
+
+// childPID is the pid of self's child listed as key.
+func childPID(children []registry.Info, self, key string) (int, bool) {
+	pid, found := 0, false
+	for _, c := range childrenOf(children, self) {
+		if strings.EqualFold(childKey(c), key) {
+			pid, found = c.PID, true
+		}
+	}
+	return pid, found
 }
 
 type workerStartInput struct {
@@ -322,7 +392,7 @@ func parentRefusal(parent string, others []registry.Info) error {
 	if !workers.ParentLive(workers.Meta{ParentSession: parent}, "", others) {
 		return nil
 	}
-	return fmt.Errorf("this session has a parent (%s); it cannot start, stop or answer workers", parentName(parent, others))
+	return fmt.Errorf("this session has a parent (%s); it cannot start, stop, answer or message workers", parentName(parent, others))
 }
 
 func passGate(gate func() error) error {
