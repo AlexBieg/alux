@@ -17,12 +17,12 @@ func flatScreen(m *Model) string {
 
 func deepResearchView() *session.SkillView {
 	v := &session.SkillView{Name: "deep-research"}
-	for _, n := range []string{"scope", "vault", "search", "sweep", "read", "leads", "synthesis", "file"} {
+	for _, n := range []string{"scope", "notes", "search", "sweep", "read", "leads", "synthesis", "file"} {
 		v.Nodes = append(v.Nodes, skills.NodeResult{Name: n, State: skills.Pending})
 	}
 	v.Nodes[0].State = skills.Done
-	v.Edges = []skills.Edge{{From: "scope", To: "vault"}, {From: "vault", To: "sweep"}, {From: "sweep", To: "read"}, {From: "read", To: "leads"},
-		{From: "leads", To: "synthesis"}, {From: "synthesis", To: "file"}, {From: "vault", To: "search"}, {From: "search", To: "sweep"}}
+	v.Edges = []skills.Edge{{From: "scope", To: "notes"}, {From: "notes", To: "sweep"}, {From: "sweep", To: "read"}, {From: "read", To: "leads"},
+		{From: "leads", To: "synthesis"}, {From: "synthesis", To: "file"}, {From: "notes", To: "search"}, {From: "search", To: "sweep"}}
 	return v
 }
 
@@ -36,7 +36,7 @@ func TestTheSkillIsOneRowOfTheBoxWithItsCount(t *testing.T) {
 	if row := strings.Fields(after); len(row) == 0 || row[0] != "1/8" {
 		t.Errorf("the skill row is not its name and done count:\n%s", box)
 	}
-	if strings.Contains(box, "vault") {
+	if strings.Contains(box, "notes") {
 		t.Errorf("the box still lists the skill's steps:\n%s", box)
 	}
 	if strings.Contains(screen(m), "╭─ skill") {
@@ -79,7 +79,7 @@ func TestClickingTheSkillExpandsTheBoxToItsDiagramInStateColours(t *testing.T) {
 	if !sameInk(inkOf(t, lines[lineWith(t, lines, "scope")], "scope"), readyColor) {
 		t.Error("a done step is not drawn in the done colour")
 	}
-	if sameInk(inkOf(t, lines[lineWith(t, lines, "vault")], "vault"), readyColor) {
+	if sameInk(inkOf(t, lines[lineWith(t, lines, "notes")], "notes"), readyColor) {
 		t.Error("a pending step is drawn as done")
 	}
 	if !strings.Contains(flatScreen(m), "skill deep-research · 1 of 8 done") || !strings.Contains(screen(m), skillHint) {
@@ -89,7 +89,7 @@ func TestClickingTheSkillExpandsTheBoxToItsDiagramInStateColours(t *testing.T) {
 	m.snap.Skill.Nodes[1].State = skills.Done
 	drawSkill(t, m, m.loadSkill())
 	lines = strings.Split(m.pane.GetContent(), "\n")
-	if !sameInk(inkOf(t, lines[lineWith(t, lines, "vault")], "vault"), readyColor) {
+	if !sameInk(inkOf(t, lines[lineWith(t, lines, "notes")], "notes"), readyColor) {
 		t.Error("a step that finished while the box was open was not redrawn")
 	}
 

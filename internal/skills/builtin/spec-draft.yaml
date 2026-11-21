@@ -5,7 +5,7 @@ when: the draft stage of the spec flow
 not_for: starting on its own; spec runs it
 
 requires:
-  tools: [vault_search, vault_record_read, grep, str_replace_based_edit_tool]
+  tools: [vault_record_read, grep, str_replace_based_edit_tool]
 
 inputs:
   goal:
@@ -18,11 +18,10 @@ vars:
 nodes:
   context:
     say: >
-      The goal: ${goal}. Search the vault and the record store for its ticket key and the systems it
+      The goal: ${goal}. Search the record store for its ticket key and the systems it
       names, and read the ticket hub in full when one exists. When a source the goal cites cannot be
       read, ask the user what it says before going on.
     evidence:
-      - call: { tool: vault_search }
       - call: { tool: vault_record_read }
 
   code:

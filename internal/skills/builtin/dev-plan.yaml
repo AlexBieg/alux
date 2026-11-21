@@ -23,7 +23,7 @@ nodes:
       on vendor turnaround, and keep each PR reviewable in one sitting. Give each change an id (at most
       40 lowercase letters, digits and dashes), a name (the PR title), a task (the coder's whole brief:
       the goal, the spec sections it needs, its criterion ids and names, an order to write each test
-      criterion's test first and see it fail, and the repo's known traps from the vault and its repo
+      criterion's test first and see it fail, and the repo's known traps from the records and its repo
       guide), a verify (one shell command, run from the repo root, that proves it), a bookmark (e.g.
       <ticket>-<slug>), after (the ids of the changes it stacks on, [] for an independent change), a base,
       and repo (the repo's absolute path). Settle the plan's base revset: the repo's main bookmark for

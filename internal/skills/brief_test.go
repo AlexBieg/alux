@@ -14,12 +14,12 @@ func TestBriefGivesEveryStepAtOnceWithItsChecks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	brief := Brief(r, []string{"vault_search", "vault_note", "web_search", "web_fetch"})
+	brief := Brief(r, []string{"notes_search", "notes_file", "web_search", "web_fetch"})
 	last := -1
 	for _, want := range []string{
 		"question = how should a harness check research?",
 		"1. **scope**: Break how should a harness check research? into sub-questions in " + runDir + "/scope.md",
-		"**vault** (optional)",
+		"**notes** (optional)",
 		"**glean**: skipped",
 		"at least 3 successful web_search calls with distinct queries",
 		"Repeat this step 2 times.",

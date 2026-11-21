@@ -6,7 +6,7 @@ not_for: a one-file fix you could just make, reviewing someone else's PR, or shi
 starts: [user]
 
 requires:
-  tools: [vault_search, vault_record_read, vault_record, grep, str_replace_based_edit_tool, ask_user, bash, land_run, pr_push, pr_create, poll]
+  tools: [vault_record_read, vault_record, grep, str_replace_based_edit_tool, ask_user, bash, land_run, pr_push, pr_create, poll]
   optional_tools: [task, web_search, "${knowledge_tool}", pr_edit, pr_detail, pr_thread_reply, pr_review_bot_run]
 
 inputs:

@@ -87,7 +87,7 @@ func (r Report) String() string {
 }
 
 // The bars are drawn by bubbles' progress component, whose fill is a whole number of cells:
-// internally it rounds width×percent to an integer, so every row under half a cell — vault tools
+// internally it rounds width×percent to an integer, so every row under half a cell — web tools
 // at 2.4%, request framing at 0.0% — would round away to an empty bar and read as costing
 // nothing. So the bar is rounded UP to the next whole cell and that trailing cell is dimmed
 // towards the track colour in proportion to the fraction it actually earns. The resolution the

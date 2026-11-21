@@ -109,13 +109,13 @@ func TestAPatternRunUnderOneSkillIsCovered(t *testing.T) {
 	for i := range 5 {
 		s := "review" + strconv.Itoa(i)
 		turns = append(turns, turn(s, 0, "pr-review", "pr_detail", "pr_diff"))
-		turns = append(turns, turn(s, 0, "", "task", "vault_search"))
+		turns = append(turns, turn(s, 0, "", "task", "notes_search"))
 	}
 	for i := range 3 {
 		turns = append(turns, turn("other"+strconv.Itoa(i), 0, "", "go_build", "go_test"))
 	}
 	res := Mine(turns)
-	pattern := []string{"pr_detail", "pr_diff", "task", "vault_search"}
+	pattern := []string{"pr_detail", "pr_diff", "task", "notes_search"}
 	f := find(res.Covered, pattern...)
 	if f == nil || f.Skill != "pr-review" {
 		t.Fatalf("want %v covered by pr-review, got %+v", pattern, res.Covered)

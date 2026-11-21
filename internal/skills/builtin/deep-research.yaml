@@ -2,11 +2,11 @@ schema: 2
 skill: deep-research
 version: 1
 when: a question needs more than one search and a snippet answer
-not_for: facts only an internal knowledge tool holds, or any session after a sensitive vault read
+not_for: facts only an internal knowledge tool holds, or any session after a sensitive record read
 starts: [user, model]
 
 requires:
-  tools: [vault_search, web_search, web_fetch]
+  tools: [vault_record_read, web_search, web_fetch]
   optional_tools: ["${knowledge_tool}"]
 
 inputs:
@@ -30,11 +30,11 @@ nodes:
     evidence:
       - artifact_lines: { path: "${RUN}/scope.md", pattern: "^Q: ", min: 3 }
 
-  vault:
-    say: Search the vault before the web.
+  records:
+    say: Search the record store before the web.
     optional: true
     evidence:
-      - call: { tool: vault_search }
+      - call: { tool: vault_record_read, when: 'call.args.op == "search"' }
 
   internal:
     say: Search the connected internal knowledge tool for context on the question.
@@ -78,5 +78,5 @@ nodes:
       - citations_fetched: { path: "${RUN}/report.md" }
 
 order:
-  - [scope, vault, sweep, read, leads, synthesis]
-  - [vault, internal, sweep]
+  - [scope, records, sweep, read, leads, synthesis]
+  - [records, internal, sweep]

@@ -53,19 +53,19 @@ func TestBrokenSkillsSayWhy(t *testing.T) {
 	}{
 		{"no schema key", "schema: 2\n", "", "no schema: key"},
 		{"unknown format", "schema: 2\n", "schema: 3\n", "schema: 3 is not a format alux reads; it reads 2"},
-		{"misspelled key", "    say: Search the vault before the web.\n", "    sya: Search the vault before the web.\n", `nodes.vault: unexpected additional properties ["sya"]`},
+		{"misspelled key", "    say: Search the notes before the web.\n", "    sya: Search the notes before the web.\n", `nodes.notes: unexpected additional properties ["sya"]`},
 		{"unknown rule", "fetches_opened: { min: 4 }", "pages_read: { min: 4 }", `nodes.read.evidence[1]: unexpected additional properties ["pages_read"]`},
 		{"bad start", "starts: [user, model]", "starts: [agent]", "agent"},
-		{"order names a missing node", "[vault, glean, sweep]", "[vault, gleen, sweep]", "no node named gleen"},
-		{"order cycle", "[vault, glean, sweep]", "[sweep, glean, vault]", "order has a cycle"},
+		{"order names a missing node", "[notes, glean, sweep]", "[notes, gleen, sweep]", "no node named gleen"},
+		{"order cycle", "[notes, glean, sweep]", "[sweep, glean, notes]", "order has a cycle"},
 		{"undefined template", "${RUN}/report.md answering", "${OUT}/report.md answering", "${OUT} is not an input"},
 		{"var chains a var", "${now_utc}\n", "${now_utc}/${RUN}\n", "${RUN} is a var"},
 		{"count from a string input", `times: "${hops}"`, `times: "${question}"`, "question is a string input"},
 		{"count from an unknown input", `times: "${hops}"`, `times: "${rounds}"`, "no input named rounds"},
 		{"gate on an undeclared tool", "when: { available: mcp__glean__search }", "when: { available: mcp__slack__search }", "not listed under requires.optional_tools"},
 		{"optional tool without a gate", "    when: { available: mcp__glean__search }\n", "", "waits forever"},
-		{"evidence from an undeclared tool", "call: { tool: vault_note }", "call: { tool: linear_create }", "tool linear_create is not listed"},
-		{"an undeclared tool in a tool list", "call: { tool: vault_note }", "call: { tool: [vault_note, linear_create] }", "tool linear_create is not listed"},
+		{"evidence from an undeclared tool", "call: { tool: notes_file }", "call: { tool: linear_create }", "tool linear_create is not listed"},
+		{"an undeclared tool in a tool list", "call: { tool: notes_file }", "call: { tool: [notes_file, linear_create] }", "tool linear_create is not listed"},
 		{"a condition reading an undeclared input", "distinct: query }", `distinct: query, when: 'call.args.query.contains(inputs.nope)' }`, "nodes.sweep.evidence[0].call.when: inputs.nope is not an input"},
 		{"a template ref in a condition", "distinct: query }", `distinct: query, when: 'call.args.query == "${question}"' }`, "never ${...}"},
 		{"a scenario field in a checklist", "distinct: query }", `distinct: query, when: 'call.args.query == scenario.id' }`, "scenario.id is never set in a checklist"},
@@ -77,7 +77,7 @@ func TestBrokenSkillsSayWhy(t *testing.T) {
 		{"leads exclusion on an int input", "not_in_input: question", "not_in_input: hops", "hops is an int input"},
 		{"count below one", "min: 3, distinct", "min: 0, distinct", "nodes.sweep.evidence[0].call.min: minimum"},
 		{"two rule types in one item", "- fetches_opened: { min: 4 }", "- { fetches_opened: { min: 4 }, call: { tool: web_fetch } }", "evidence"},
-		{"an empty tool list", "call: { tool: vault_note }", "call: { tool: [] }", "nodes.file.evidence[0]"},
+		{"an empty tool list", "call: { tool: notes_file }", "call: { tool: [] }", "nodes.file.evidence[0]"},
 		{"gate mixes available and input", "when: { available: mcp__glean__search }", "when: { available: mcp__glean__search, input: hops, equals: 2 }", "available stands alone"},
 		{"input gate with neither equals nor in", "when: { available: mcp__glean__search }", "when: { input: hops }", "needs exactly one of equals or in"},
 		{"input gate that can never match", "when: { available: mcp__glean__search }", "when: { input: hops, equals: two }", "can never match"},
@@ -116,7 +116,7 @@ func TestFileNameMustMatchSkill(t *testing.T) {
 }
 
 func TestEverySemanticProblemIsReportedAtOnce(t *testing.T) {
-	src := strings.Replace(fixture(t), "[vault, glean, sweep]", "[vault, gleen, sweep]", 1)
+	src := strings.Replace(fixture(t), "[notes, glean, sweep]", "[notes, gleen, sweep]", 1)
 	src = strings.Replace(src, "${RUN}/report.md answering", "${OUT}/report.md answering", 1)
 	_, err := Parse("deep-research", []byte(src))
 	var problems Problems

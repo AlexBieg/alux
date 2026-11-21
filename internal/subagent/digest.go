@@ -11,7 +11,7 @@ import (
 	"github.com/anthropics/anthropic-sdk-go"
 )
 
-// No vault or record tools: a phi read would close web egress, and the digest needs nothing from them.
+// No record tools: a phi read would close web egress, and the digest needs nothing from them.
 const digestName = "research-digest"
 
 // Digest is nil without web_search, so it is never offered unable to search.

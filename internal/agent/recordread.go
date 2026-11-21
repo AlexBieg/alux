@@ -71,13 +71,13 @@ func GistableSessions(store *records.Store, dir, self string, running map[string
 	return out, nil
 }
 
-// This replaces the vault's "tell the user in one line" rule: capture goes to records.
+// RecordSystemNote returns the system-prompt paragraph on the record store, or "" without one.
 func RecordSystemNote() string {
 	if records.Path() == "" {
 		return ""
 	}
 	return "The user keeps a second, authoritative knowledge store: typed records about named entities, written with `vault_record` and read with `vault_record_read`. Each record is one claim, state, decision, measurement, todo, question, procedure, rule or argument about an entity, with its source. Records are never edited: a change is a new record that supersedes the old one." +
-		" The markdown vault is read-only, but this store is not: when you learn something durable, store it with `vault_record` as you go, without being asked, rather than only mentioning it to the user. Check `vault_record_read` first so you supersede an existing record instead of duplicating it. If a write is refused, read the reason and fix the request; if it truly fits nowhere, keep it with op unfile. Tell the user in one line what you stored."
+		" When you learn something durable, store it with `vault_record` as you go, without being asked, rather than only mentioning it to the user. Check `vault_record_read` first so you supersede an existing record instead of duplicating it. If a write is refused, read the reason and fix the request; if it truly fits nowhere, keep it with op unfile. Tell the user in one line what you stored."
 }
 
 func RecordReadTools() []anthropic.ToolUnionParam {

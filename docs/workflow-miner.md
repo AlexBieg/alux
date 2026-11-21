@@ -51,7 +51,7 @@ Bash is split by a small lexer in `internal/mine/encode.go`. It is separate from
 Log line, in `~/.local/state/alux/mine/sequences.jsonl`:
 
 ```json
-{"session":"8c88…","conversation":2,"turn":4,"time":"2026-10-31T10:10Z","skill":"pr-review","calls":["pr_detail","pr_diff","task","task","vault_search"]}
+{"session":"8c88…","conversation":2,"turn":4,"time":"2026-10-31T10:10Z","skill":"pr-review","calls":["pr_detail","pr_diff","task","task","notes_search"]}
 ```
 
 `conversation` starts at 0 in each process and goes up by one on each `/new` (`Session.NewSession`). Repeats are stored raw, so bucketing thresholds can change later. Nothing but symbols is stored: no arguments, paths or output. Two weeks of heavy use encodes to about 370 KB (under 30 KB gzipped).

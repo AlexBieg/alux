@@ -56,7 +56,7 @@ func TestASiblingNoteDuplicateIsWrittenAndShownFirstAmongSimilarRecords(t *testi
 func TestLoggedFeaturesTellAStrongTopMatchFromAWeakOneThoughBothRescaleToTheSameTitleScore(t *testing.T) {
 	s := open(t)
 	// bm25 weighs a word by how few records hold it, so the corpus needs records that share none of the drafts' words.
-	for _, filler := range []string{"Mouse reporting is off by default", "Diffs use soft dark tints", "Vault filing is off this session",
+	for _, filler := range []string{"Mouse reporting is off by default", "Diffs use soft dark tints", "Note filing is off this session",
 		"Graph gates are approved by hand", "Bugbot runs only when asked", "The status line is cut to one row",
 		"Fences render in catppuccin mocha", "Sessions prune to the newest 300", "Records are never edited in place"} {
 		write(t, s, from(rec("claim", filler, nil), "a.md"))

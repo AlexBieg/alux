@@ -6,7 +6,7 @@ not_for: implementing the spec, reviewing a PR (use pr-review), or a change smal
 starts: [user]
 
 requires:
-  tools: [vault_search, vault_record_read, vault_record, grep, str_replace_based_edit_tool, task, ask_user]
+  tools: [vault_record_read, vault_record, grep, str_replace_based_edit_tool, task, ask_user]
 
 inputs:
   goal:
@@ -53,7 +53,7 @@ stages:
           context: "Spec: ${RUN}/spec.md\nCritiques, one file per critic, one critique per line: ${RUN}/critique-*.md"
           scope: >
             Find the critique files with glob in ${RUN}. Read spec.md and every critique file with
-            view, then the code, records and vault notes each
+            view, then the code and records each
             critique points at. The spec and critiques are claims; the code is the truth about what
             exists today.
           boundaries: >

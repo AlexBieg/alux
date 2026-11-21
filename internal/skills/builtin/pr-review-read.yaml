@@ -6,7 +6,7 @@ not_for: starting on its own; pr-review runs it
 
 requires:
   tools: [pr_detail, str_replace_based_edit_tool]
-  optional_tools: [vault_search]
+  optional_tools: [vault_record_read]
 
 inputs:
   pr:
@@ -53,14 +53,14 @@ nodes:
       - call: { tool: pr_detail }
       - artifact_lines: { path: "${RUN}/existing.md", pattern: "^- \\S+ \\|", min: 1 }
 
-  vault:
+  records:
     say: >
-      Search the vault for the ticket key in the PR's title or branch, and for the systems it
-      touches. Never quote a note marked as sensitive.
+      Search the record store with vault_record_read op search for the ticket key in the PR's title
+      or branch, and for the systems it touches. Never quote a record marked phi.
     optional: true
-    when: { available: vault_search }
+    when: { available: vault_record_read }
     evidence:
-      - call: { tool: vault_search }
+      - call: { tool: vault_record_read, when: 'call.args.op == "search"' }
 
   context:
     say: >
@@ -75,4 +75,4 @@ nodes:
 
 order:
   - [prior-review, threads, context]
-  - [vault, context]
+  - [records, context]

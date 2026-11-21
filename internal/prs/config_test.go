@@ -8,7 +8,7 @@ import (
 )
 
 func TestParseOffWithoutBlock(t *testing.T) {
-	_, ok, err := Parse([]byte(`{"vault": "/x"}`))
+	_, ok, err := Parse([]byte(`{"unknown": "/x"}`))
 	if ok || err != nil {
 		t.Fatalf("ok=%v err=%v, want off and no error", ok, err)
 	}

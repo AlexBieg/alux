@@ -67,7 +67,7 @@ func researchPrompt() string {
 	}
 	if len(agent.RecordReadTools()) > 0 {
 		parts = append(parts, "",
-			"You can also read the user's record store with vault_record_read: typed records about named entities, which are authoritative where they disagree with a vault note.")
+			"You can also read the user's record store with vault_record_read: typed records about named entities.")
 	}
 	// Read off the tool list rather than the settings, so the paragraph cannot describe a tool the
 	// subagent was not given: web_fetch is offered always and web_search only with a provider.

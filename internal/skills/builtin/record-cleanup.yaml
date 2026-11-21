@@ -2,7 +2,7 @@ schema: 2
 skill: record-cleanup
 version: 3
 when: the record store's slot conflicts, open unfiled entries or unjudged look-alike record pairs need working down, or ended sessions need gisting before their transcripts are pruned
-not_for: migrating vault notes, or writing new knowledge that did not come from a conflict, an unfiled entry, a look-alike pair or a session transcript
+not_for: writing new knowledge that did not come from a conflict, an unfiled entry, a look-alike pair or a session transcript
 starts: [user, model]
 
 requires:

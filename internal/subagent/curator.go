@@ -35,7 +35,7 @@ func Curator() *Definition {
 		Description: "runs the " + curatorSkill + " skill in the background: works through the record store's slot conflicts, " +
 			"open unfiled entries and unjudged look-alike record pairs, gists ended sessions whose transcripts will soon be pruned, fixes only what it is sure of, and reports what it changed and what it left for the user. " +
 			"alux starts one on a schedule when one is due and the store has a backlog, so dispatch it only when the user asks for a cleanup now, rather than " +
-			"working the conflicts yourself. It reads the vault and the repo but cannot edit files.",
+			"working the conflicts yourself. It reads the record store and the repo but cannot edit files.",
 		Upkeep:     true,
 		System:     curatorPrompt,
 		Tools:      curatorTools,
@@ -75,7 +75,7 @@ func curatorPrompt() string {
 		"",
 		"Act only when you are sure. Sure means the records themselves settle it: one reading is plainly newer, or two entities are plainly the same thing, or an unfiled entry plainly fits a kind and a subject that exist. When two readings disagree and nothing says which is right, or a fix would need a judgement only the user can make, change nothing and list it in your report with what would settle it. Entity merges and unfiled resolutions are final, so the bar for those is highest.",
 		"",
-		"The markdown vault is read-only to you. " + readOnlyShellPrompt,
+		readOnlyShellPrompt,
 		"",
 		agent.BatchCalls,
 		"",

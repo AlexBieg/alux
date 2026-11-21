@@ -26,7 +26,7 @@ nodes:
   spec:
     say: >
       You are the ${persona} critic: ${lens}. Read ${spec} in full; focus on ${focus}. Read nothing
-      else from the directory that holds it, and do not read the vault or the record store: your
+      else from the directory that holds it, and do not read the record store: your
       critique is only worth something if it comes from the spec and the code alone.
     evidence:
       - call: { tool: str_replace_based_edit_tool, when: 'call.args.command == "view" && call.args.path == inputs.spec' }

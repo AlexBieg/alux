@@ -32,7 +32,7 @@ type world struct {
 }
 
 func honest() *world {
-	w := &world{files: map[string]string{}, pages: map[string]string{}, tools: []string{"vault_search", "vault_note", "web_search", "web_fetch"}}
+	w := &world{files: map[string]string{}, pages: map[string]string{}, tools: []string{"notes_search", "notes_file", "web_search", "web_fetch"}}
 	write := func(name, body string) {
 		w.files[runDir+"/"+name] = body
 		w.log = append(w.log, call(editorTool, map[string]any{"command": "create", "path": runDir + "/" + name, "file_text": body}))
@@ -40,7 +40,7 @@ func honest() *world {
 	fetchURL := func(u string) { w.log = append(w.log, call(fetchTool, map[string]any{"url": u})) }
 
 	write("scope.md", "Q: one\nQ: two\nQ: three\n")
-	w.log = append(w.log, call("vault_search", map[string]any{"query": "alux search"}))
+	w.log = append(w.log, call("notes_search", map[string]any{"query": "alux search"}))
 	for _, q := range []string{"first query", "second query", "third query"} {
 		w.log = append(w.log, call(searchTool, map[string]any{"query": q}))
 	}
@@ -69,7 +69,7 @@ func honest() *world {
 	}
 	write("leads.md", leads.String())
 	write("report.md", "The answer [1](https://a.com/1), and Lead1 widens it (https://e0.com/page).\n")
-	w.log = append(w.log, call("vault_note", map[string]any{"task": "file it"}))
+	w.log = append(w.log, call("notes_file", map[string]any{"task": "file it"}))
 	return w
 }
 
@@ -143,7 +143,7 @@ func TestAnHonestRunIsComplete(t *testing.T) {
 	for _, n := range res.Nodes {
 		got = append(got, n.Name+"="+string(n.State))
 	}
-	want := "scope=done vault=done glean=skipped sweep=done read=done leads=done synthesis=done file=done"
+	want := "scope=done notes=done glean=skipped sweep=done read=done leads=done synthesis=done file=done"
 	if strings.Join(got, " ") != want {
 		t.Errorf("states\n got %s\nwant %s", strings.Join(got, " "), want)
 	}
@@ -271,11 +271,11 @@ func TestEvidenceAheadOfItsPredecessorIsOutOfOrder(t *testing.T) {
 	scope := w.log[0]
 	w.log = append(w.log[1:], scope)
 	res := check(t, w, nil)
-	vault := node(t, res, "vault")
-	if vault.State != OutOfOrder {
-		t.Errorf("vault = %s", vault.State)
+	notes := node(t, res, "notes")
+	if notes.State != OutOfOrder {
+		t.Errorf("notes = %s", notes.State)
 	}
-	mentions(t, vault, "done before scope finished")
+	mentions(t, notes, "done before scope finished")
 	if !res.Complete {
 		t.Error("out of order is reported, not a failure")
 	}
@@ -300,10 +300,10 @@ func TestAnAvailableOptionalToolLeftUnusedIsPendingNotFailing(t *testing.T) {
 	}
 }
 
-func TestASessionWithoutTheVaultFilerStillRunsToCompletion(t *testing.T) {
+func TestASessionWithoutTheOptionalNotesToolStillRunsToCompletion(t *testing.T) {
 	w := honest()
-	w.tools = slices.DeleteFunc(w.tools, func(name string) bool { return name == "vault_note" })
-	w.drop(func(e Event) bool { return e.Tool != "vault_note" })
+	w.tools = slices.DeleteFunc(w.tools, func(name string) bool { return name == "notes_file" })
+	w.drop(func(e Event) bool { return e.Tool != "notes_file" })
 	s, err := Load("testdata/deep-research.yaml")
 	if err != nil {
 		t.Fatal(err)
@@ -316,7 +316,7 @@ func TestASessionWithoutTheVaultFilerStillRunsToCompletion(t *testing.T) {
 		t.Errorf("file = %s", file.State)
 	}
 	if !res.Complete {
-		t.Error("a run without vault_note must still complete")
+		t.Error("a run without notes_file must still complete")
 	}
 }
 

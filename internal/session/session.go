@@ -1301,7 +1301,7 @@ func (s *Session) turn(prompt string) agent.Result {
 const HandoffPrompt = `Write a handoff note for a fresh session that will carry on this work with none of this conversation. ` +
 	`Your final message must be the note alone, in markdown, under these headings: Goal; Decisions (each with its reason); ` +
 	`Current state (what is done and where it lives: jj change, files, records); Open threads; Tried and dropped (each with why); Next step. ` +
-	`Point to what jj, the record store or the vault already hold rather than restating it.`
+	`Point to what jj or the record store already hold rather than restating it.`
 
 // handoff has the agent write a handoff note, then either copies it to the clipboard and carries on,
 // or starts a new session and puts the note in the input box to edit and send.

@@ -7,7 +7,7 @@ starts: [user, model]
 
 requires:
   tools: [bash, pr_detail, pr_diff, pr_findings, task, poll, str_replace_based_edit_tool, review_load]
-  optional_tools: [vault_search]
+  optional_tools: [vault_record_read]
 
 inputs:
   pr:

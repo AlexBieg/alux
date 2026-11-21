@@ -46,7 +46,7 @@ const (
 // persuasive page can argue its way through.
 func WebSystemNote() string {
 	parts := []string{
-		"Read a web page with `web_fetch`. Reach for it when the answer is not in this repo and not in the vault: a library's own documentation, a release note, an error message nobody here has written down. Prefer the project's own docs to a blog about them, and name the page any claim came from.",
+		"Read a web page with `web_fetch`. Reach for it when the answer is not in this repo and not in the record store: a library's own documentation, a release note, an error message nobody here has written down. Prefer the project's own docs to a blog about them, and name the page any claim came from.",
 	}
 	if _, ok := webConfig(); ok {
 		parts = append(parts, "Find the page to read with `web_search`, which answers with titles, URLs and snippets rather than page content. Follow it with `web_fetch` on the URLs worth reading.")

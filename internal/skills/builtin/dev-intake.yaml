@@ -5,7 +5,7 @@ when: the intake stage of the dev-cycle flow
 not_for: starting on its own; dev-cycle runs it
 
 requires:
-  tools: [vault_search, vault_record_read, grep, str_replace_based_edit_tool]
+  tools: [vault_record_read, grep, str_replace_based_edit_tool]
   optional_tools: [task, "${knowledge_tool}", web_search, ask_user]
 
 inputs:
@@ -25,7 +25,7 @@ nodes:
     say: >
       The goal: ${goal}. The repo is ${repo}: find its absolute path with jj root from the working
       directory, say it back to the user in one line, and use that path wherever these steps say the
-      repo. If the working directory is not in a jj repo, ask the user which repo. Search the vault and the record store for its ticket key and the systems it
+      repo. If the working directory is not in a jj repo, ask the user which repo. Search the record store for its ticket key and the systems it
       names, and read the ticket hub in full when one exists. Use a ticket-tracker tool when one is offered.
       Read every source the ticket cites in full, Slack threads, docs and linked tickets alike,
       rather than the ticket's summary of them: the summary drops the caveats that decide scope.
@@ -34,7 +34,6 @@ nodes:
       user or business reason, not the change), "Done when: " (one sentence), "Out of scope: ", and
       "Read: " (each cited source you read in full, or "none cited").
     evidence:
-      - call: { tool: vault_search }
       - call: { tool: vault_record_read }
       - artifact_lines: { path: "${RUN}/brief.md", pattern: "^(Goal|Why|Done when|Out of scope|Read): \\S", min: 5 }
 
@@ -49,9 +48,9 @@ nodes:
 
   research:
     say: >
-      When the goal needs more than the vault and the code, such as library behaviour or prior
+      When the goal needs more than the records and the code, such as library behaviour or prior
       design, dispatch a research agent with a brief that says where it should look and what it
-      should report. Skip this when the code and the vault already answer it.
+      should report. Skip this when the code and the records already answer it.
     optional: true
     when: { available: task }
     evidence:
@@ -75,7 +74,7 @@ nodes:
     say: >
       Write ${RUN}/questions.md with one line per open product or technical question, each as
       "Asked: <question>" when only the user can answer it, or "Assumed: <question> -> <your answer and
-      why>" when the code or vault answers it well enough. Write the single line "None: <why>" when
+      why>" when the code or records answer it well enough. Write the single line "None: <why>" when
       nothing is open.
     evidence:
       - artifact_lines: { path: "${RUN}/questions.md", pattern: "^(Asked|Assumed|None): \\S", min: 1 }
