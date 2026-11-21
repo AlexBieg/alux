@@ -226,7 +226,7 @@ var askContextArg = map[string]any{
 	"type": "string",
 	"description": "What the user needs to know to answer: what you found and why it forces this choice. Shown above the " +
 		"options, reproduced verbatim in a monospace block, so it can also hold an ascii diagram, a code diff, a short table, " +
-		"the two snippets being chosen between. Lines starting with + or - are coloured as a diff. Keep it short enough to " +
+		"the two snippets being chosen between. Lines starting with + or - are coloured as a diff when both kinds appear. Keep it short enough to " +
 		"read on screen.",
 }
 

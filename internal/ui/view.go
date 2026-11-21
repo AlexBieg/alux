@@ -545,7 +545,7 @@ func (m *Model) renderApproval(width int, p onScreenPrompt) string {
 	label := strings.Join(labelRows, "\n")
 	if p.summary != "" {
 		summary := clipRows(hang("※ ", 2, p.summary, lipgloss.NewStyle(), width), 3, "  ")
-		prompt = strings.Join(summary, "\n") + "\n" + prompt
+		prompt = "\n" + strings.Join(summary, "\n") + "\n" + prompt
 	}
 	if p.body == "" {
 		return tag + label + "\n" + prompt
@@ -607,8 +607,10 @@ func (m *Model) renderAsk(width int, p onScreenPrompt) string {
 		b.WriteString(strings.Join(styledWrap(meta, dimStyle, width), "\n") + "\n")
 	}
 	b.WriteString(strings.Join(styledWrap(q.Question, askStyle, width), "\n"))
-	if q.Context != "" {
+	if q.Context != "" && holdsDiff(q.Context) {
 		b.WriteString("\n" + m.renderBlock(q.Context, "", width, m.blockRows()))
+	} else if q.Context != "" {
+		b.WriteString("\n" + m.renderVerbatim(q.Context, width, m.blockRows()))
 	}
 
 	open := len(q.Options) == 0
@@ -725,6 +727,16 @@ func (m *Model) renderVerbatim(text string, width, rows int) string {
 		}
 	}
 	return strings.Join(clipRows(all, rows, "  "), "\n")
+}
+
+// holdsDiff reports whether text has both a + and a - line; a markdown list alone has only one kind.
+func holdsDiff(text string) bool {
+	var add, del bool
+	for _, line := range strings.Split(text, "\n") {
+		add = add || strings.HasPrefix(line, "+")
+		del = del || strings.HasPrefix(line, "-")
+	}
+	return add && del
 }
 
 // blockRows is how many rows a panel's wrapped text may take, leaving the transcript a few.

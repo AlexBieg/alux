@@ -468,7 +468,8 @@ func (p *Poller) runEdit(ctx context.Context, call agent.Call, cb agent.Callback
 	if len(in.AddLabels) > 0 {
 		fmt.Fprintf(&preview, "\nAdds labels: %s\n", strings.Join(in.AddLabels, ", "))
 	}
-	label := fmt.Sprintf("edit PR #%d", in.Number)
+	// Not "edit PR #N": the renderer reads an "edit <path>" label as a file edit and tints the body as a diff.
+	label := fmt.Sprintf("PR #%d edit", in.Number)
 	w := asks
 	if pr.State == "open" && !ready && !addsAny(in.AddLabels, readyLabel, repoConf.MergeLabel) {
 		w = unasked
