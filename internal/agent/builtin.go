@@ -25,7 +25,6 @@ func BuiltinTools() []anthropic.ToolUnionParam {
 		{OfTool: &declineSuggestionTool},
 		{OfTool: &composeTool},
 	}
-	tools = append(tools, VaultTools()...)
 	tools = append(tools, RecordTools()...)
 	tools = append(tools, RecordReadTools()...)
 	tools = append(tools, CalendarTools()...)
@@ -103,9 +102,6 @@ func BuiltinHandlers() map[string]Handler {
 		"ask_user":                    runAsk,
 		"glob":                        RunSearch,
 		"grep":                        RunSearch,
-	}
-	for name, handler := range VaultHandlers() {
-		handlers[name] = handler
 	}
 	for name, handler := range RecordHandlers() {
 		handlers[name] = handler

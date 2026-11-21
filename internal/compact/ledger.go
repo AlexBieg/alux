@@ -157,7 +157,7 @@ func pageTargets(ev []Event, ls []lstep) {
 const tailBudget = 8000
 
 var classOf = map[string]string{
-	"grep": "explore", "glob": "explore", "vault_search": "explore", "vault_read": "explore",
+	"grep": "explore", "glob": "explore",
 	"vault_record_read": "explore", "web_search": "explore", "web_fetch": "explore", "read_rule": "explore",
 	"pr_detail": "explore", "pr_diff": "explore", "pr_threads": "explore", "agent_status": "explore",
 	"mcp__linear__list_issues": "explore", "mcp__linear__get_issue": "explore", "view": "read", "vault_record": "record",

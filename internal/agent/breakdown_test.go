@@ -47,7 +47,7 @@ func TestBreakdownSeparatesEachMcpServerFromTheBuiltins(t *testing.T) {
 	a.Tools = func() []anthropic.ToolUnionParam {
 		return []anthropic.ToolUnionParam{
 			namedTool("grep"),
-			namedTool("vault_read"),
+			namedTool("vault_record_read"),
 			namedTool("mcp__notes__search"),
 			namedTool("mcp__notes__read"),
 			namedTool("mcp__linear__issue"),

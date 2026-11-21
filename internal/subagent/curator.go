@@ -15,7 +15,6 @@ import (
 	"github.com/alexbieg/alux/internal/project"
 	"github.com/alexbieg/alux/internal/registry"
 	"github.com/alexbieg/alux/internal/skills"
-	"github.com/alexbieg/alux/internal/vault"
 	"github.com/anthropics/anthropic-sdk-go"
 )
 
@@ -74,7 +73,6 @@ func curatorPrompt() string {
 	return strings.Join([]string{
 		"You are a curator subagent. You keep the user's record store tidy by running one skill, whose steps the task gives you. You never talk to the user.",
 		"Working directory: " + project.Cwd(),
-		"Vault: " + vault.Root(),
 		"",
 		"Act only when you are sure. Sure means the records themselves settle it: one reading is plainly newer, or two entities are plainly the same thing, or an unfiled entry plainly fits a kind and a subject that exist. When two readings disagree and nothing says which is right, or a fix would need a judgement only the user can make, change nothing and list it in your report with what would settle it. Entity merges and unfiled resolutions are final, so the bar for those is highest.",
 		"",
@@ -90,15 +88,13 @@ func curatorPrompt() string {
 }
 
 func curatorTools() []anthropic.ToolUnionParam {
-	tools := append(readOnlyTools(), agent.VaultTools()...)
-	tools = append(tools, agent.RecordTools()...)
+	tools := append(readOnlyTools(), agent.RecordTools()...)
 	return append(tools, agent.RecordReadTools()...)
 }
 
 func curatorHandlers() map[string]agent.Handler {
 	handlers := readOnlyHandlers()
 	for _, set := range []map[string]agent.Handler{
-		agent.VaultHandlers(),
 		agent.RecordHandlersAs(curatorName, curatorModelName),
 		agent.RecordReadHandlers(),
 	} {

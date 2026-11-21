@@ -11,7 +11,6 @@ import (
 
 	"github.com/alexbieg/alux/internal/paths"
 	"github.com/alexbieg/alux/internal/project"
-	"github.com/alexbieg/alux/internal/vault"
 )
 
 func readIfExists(path string) string {
@@ -194,8 +193,7 @@ const BatchCalls = "Batch independent calls into one reply; they run together, a
 	"and a grep can go with the views it points to. When the steps must run in order and you already know each one, " +
 	"such as edits then the build, or a jj describe then a jj log, send them as one compose call rather than a reply each."
 
-// SystemPrompt assembles the standing instructions, including the vault paragraph when a vault
-// is configured. extra is for anything a caller wants to add on top.
+// SystemPrompt assembles the standing instructions. extra is for anything a caller wants to add on top.
 func SystemPrompt(extra string) string {
 	vcsContext := "This is not a jj repo."
 	if root := project.JJRoot(); root != "" {
@@ -228,8 +226,6 @@ func SystemPrompt(extra string) string {
 		strings.TrimSpace(readIfExists(filepath.Join(home, paths.Config, "AGENTS.md"))),
 		"",
 		instructions,
-		"",
-		vault.SystemNote(),
 		"",
 		RecordSystemNote(),
 		"",

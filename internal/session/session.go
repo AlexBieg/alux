@@ -1744,7 +1744,7 @@ func isDir(path string) bool {
 	return err == nil && info.IsDir()
 }
 
-// vault reports on the section index behind vault_search. A rebuild walks every note and an
+// vault reports on the vault's section index. A rebuild walks every note and an
 // alias run is one model call per section that has none, so the pane is marked busy for the
 // duration rather than appearing to have ignored the command — the same treatment /context gets
 // for the same reason.

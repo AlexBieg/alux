@@ -76,8 +76,6 @@ keys, see [README.md](README.md).
 - **Project instructions**: `AGENTS.md`/`CLAUDE.md` are folded into the
   system prompt. `agents_md_exclude` drops named sections and warns when a
   named heading no longer exists.
-- **Vault census in the system prompt**: folder counts (~130 tokens) instead
-  of a note listing, plus notes matching the ticket branch or repo.
 - **Standing rules** from the record store load at startup and fire again on
   matching tool calls (see [Safety](#standing-rules)).
 - **Finalize**: a subagent that runs out of budget gets one tool-less turn to
@@ -114,7 +112,6 @@ Some tools are offered only when their feature is configured.
 | `start_skill`, `finish_skill`, `fail_run`, `finish_stage` | Run checked skills and flows | skillrun, flow |
 | `land_session` | Land session-workspace work under the default `@` | orchestrator |
 | `workers`, `worker_start`, `worker_stop`, `worker_reply`, `worker_message` | List, start and stop headless workers, answer a child's question, and steer a child with a message | cmd/alux |
-| `vault_search`, `vault_read` | Search and read the markdown vault | agent, vault |
 | `vault_record`, `vault_record_read` | Write and read the record store | agent, records |
 | `web_search`, `web_fetch` | Search the web; fetch a page to a cached markdown handle | agent, web |
 | `browser` | Drive a headless browser | agent |
@@ -259,8 +256,7 @@ Some tools are offered only when their feature is configured.
 `taint`, `web`, `agent`
 
 - A one-way sensitivity latch is set when a phi record or entity (phi marks
-  sensitive personal data, such as health or patient details), or a vault
-  note with any sensitivity marking, is read.
+  sensitive personal data, such as health or patient details) is read.
 - Once set, `web_search` and `web_fetch` refuse every call, auto drops to
   local, skill preapproval stops covering bash and network, and the browser
   reaches only localhost. The top bar shows "sensitive read · web off ·
@@ -374,7 +370,7 @@ Some tools are offered only when their feature is configured.
 
 | Agent | Powers |
 | --- | --- |
-| research | Read-only: view, glob, grep, look-only shell, vault reads; answers in prose |
+| research | Read-only: view, glob, grep, look-only shell; answers in prose |
 | coder | Edits and builds in its own jj workspace; no network, commit or push; file locks per edit |
 | pair | Coder plus a navigator that plans, reviews at checkpoints and answers `ask_navigator` |
 | verifier | Research tools plus the browser; checks a UI change on a running app, with screenshots and video |
@@ -600,12 +596,6 @@ The larger skills are flows built from sub-skills (`dev-*`, `pr-review-*`,
 
 `vault`
 
-- **Read access** to a configured markdown folder. Paths outside it,
-  `.obsidian` and symlinks are refused.
-- **`vault_search`**: a section-level FTS index (headings 5×, aliases 2.5×),
-  refreshed incrementally, with a ripgrep fallback.
-- **`vault_read`**: a whole note or one section, paged. It opens with a
-  notice when the note has been superseded.
 - **Link graph**: wikilinks and backlinks by role, plus unresolved links.
 - **Note supersession**: declared in frontmatter (authoritative), or
   detected heuristically for audit.

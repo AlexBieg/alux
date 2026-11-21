@@ -7,7 +7,6 @@ import (
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/guardian"
 	"github.com/alexbieg/alux/internal/project"
-	"github.com/alexbieg/alux/internal/vault"
 	"github.com/anthropics/anthropic-sdk-go"
 )
 
@@ -18,9 +17,7 @@ import (
 // where an approval prompt goes. Its tools are the editor in view mode, glob, grep and a shell
 // bounded by readOnlyShell and guardian.
 
-// Research is the read-only agent. It carries the vault's read tools when there is a vault, so
-// one question can be answered from the user's notes and the repo together rather than needing
-// two dispatches that cannot see each other.
+// Research is the read-only agent.
 func Research() *Definition {
 	return &Definition{
 		Name: "research",
@@ -59,15 +56,9 @@ func researchPrompt() string {
 			"state its scope is worse than none.",
 		"Do not pad. No preamble, no restating the question, no offering to do more.",
 	}
-	if root := vault.Root(); root != "" {
-		parts = append(parts, "",
-			"You can also search and read the user's knowledge vault at "+root+
-				", which holds their notes on systems, decisions and people. Use it when the question is about why something is the way it is, "+
-				"or about the user's own work rather than only the code. Never quote a note marked sensitivity: phi, the marking for sensitive personal data.")
-	}
 	if len(agent.RecordReadTools()) > 0 {
 		parts = append(parts, "",
-			"You can also read the user's record store with vault_record_read: typed records about named entities.")
+			"Never quote a record or entry marked phi, the marking for sensitive personal data.")
 	}
 	// Read off the tool list rather than the settings, so the paragraph cannot describe a tool the
 	// subagent was not given: web_fetch is offered always and web_search only with a provider.
@@ -128,16 +119,12 @@ const readOnlyShellPrompt = readWithView + " Shell commands are for what those c
 	"to a file, $(…) and rm are refused (2>&1 and >/dev/null are fine), cd reaches only subdirectories and temp directories, and a command that builds, tests, writes or reaches out to change anything is stopped."
 
 func researchTools() []anthropic.ToolUnionParam {
-	tools := append(readOnlyTools(), agent.VaultTools()...)
-	tools = append(tools, agent.RecordReadTools()...)
+	tools := append(readOnlyTools(), agent.RecordReadTools()...)
 	return append(tools, agent.WebTools()...)
 }
 
 func researchHandlers() map[string]agent.Handler {
 	handlers := readOnlyHandlers()
-	for name, handler := range agent.VaultHandlers() {
-		handlers[name] = handler
-	}
 	for name, handler := range agent.RecordReadHandlers() {
 		handlers[name] = handler
 	}

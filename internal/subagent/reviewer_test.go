@@ -27,7 +27,7 @@ func TestTheReviewerCanOnlyRead(t *testing.T) {
 	}
 	reads := map[string]bool{
 		"str_replace_based_edit_tool": true, "glob": true, "grep": true,
-		"vault_search": true, "vault_read": true, "pr_diff": true, "bash": true, "decline_suggestion": true,
+		"pr_diff": true, "bash": true, "decline_suggestion": true,
 		"compose": true,
 	}
 	if !readOnlyShellOf(def) {

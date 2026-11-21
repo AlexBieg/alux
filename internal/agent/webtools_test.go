@@ -230,7 +230,7 @@ func TestProvenanceFoldsCaseAndIgnoresTheFragment(t *testing.T) {
 	}
 }
 
-// The headline property of the latch: once a note marked sensitivity: phi has been read, nothing
+// The headline property of the latch: once a phi record has been read, nothing
 // leaves the process. Both tools are answered from the counter the server never increments.
 func TestATaintedSessionRefusesTheWebToolsWithoutDialing(t *testing.T) {
 	var hits atomic.Int64

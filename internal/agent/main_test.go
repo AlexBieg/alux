@@ -5,14 +5,8 @@ import (
 	"testing"
 )
 
-// The built-in tool set asks vault.Root() whether a vault is configured, and that reads
-// ~/.config/alux/settings.json and caches the answer in a sync.Once for the whole process.
-// Left alone, these tests assemble a different tool set on a machine with a vault than on one
-// without, decided by whichever test asks first. HOME is redirected before any test runs so the
-// answer is always "none".
-//
-// t.Setenv cannot close this: the first Root() may happen inside the first test, by which point
-// the once has already fired against the real HOME.
+// HOME is redirected before any test runs, so no test assembles its tools from this machine's
+// ~/.config/alux/settings.json.
 func TestMain(m *testing.M) {
 	home, err := os.MkdirTemp("", "alux-agent-test")
 	if err != nil {

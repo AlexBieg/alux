@@ -7,7 +7,6 @@ import (
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/guardian"
 	"github.com/alexbieg/alux/internal/project"
-	"github.com/alexbieg/alux/internal/vault"
 	"github.com/anthropics/anthropic-sdk-go"
 )
 
@@ -22,7 +21,6 @@ func Reviewer(prTools []anthropic.ToolUnionParam, prHandlers map[string]agent.Ha
 		return nil
 	}
 	handlers := readOnlyHandlers()
-	maps.Copy(handlers, agent.VaultHandlers())
 	maps.Copy(handlers, prHandlers)
 	return &Definition{
 		Name: ReviewerName,
@@ -33,8 +31,7 @@ func Reviewer(prTools []anthropic.ToolUnionParam, prHandlers map[string]agent.Ha
 		System: reviewerPrompt,
 		Model:  func() string { return reviewerModel },
 		Tools: func() []anthropic.ToolUnionParam {
-			tools := append(readOnlyTools(), agent.VaultTools()...)
-			return append(tools, prTools...)
+			return append(readOnlyTools(), prTools...)
 		},
 		Handlers:   handlers,
 		Background: true,
@@ -46,7 +43,7 @@ func Reviewer(prTools []anthropic.ToolUnionParam, prHandlers map[string]agent.Ha
 }
 
 func reviewerPrompt() string {
-	parts := []string{
+	return strings.Join([]string{
 		"You are a code-review subagent. The user picked a pull request and asked for your review of it. It is for them alone: nothing you write is posted anywhere. You never talk to them directly; your final message is relayed to them.",
 		"Working directory: " + project.Cwd(),
 		"",
@@ -64,10 +61,5 @@ func reviewerPrompt() string {
 		"4. Questions for the author, only where the code cannot answer them.",
 		"5. What you looked at and what you did not — files skipped, generated code, anything past what you could read.",
 		"Leave out praise, style nits a linter would catch, and any section with nothing in it.",
-	}
-	if root := vault.Root(); root != "" {
-		parts = append(parts, "",
-			"You can search and read the user's knowledge vault at "+root+". Look up the PR's ticket key, if its title or branch carries one, and the systems it touches: the vault holds the decisions behind them. Never quote a note marked sensitivity: phi, the marking for sensitive personal data.")
-	}
-	return strings.Join(parts, "\n")
+	}, "\n")
 }
