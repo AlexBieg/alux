@@ -41,6 +41,7 @@ const (
 	claimGlyph = "▣"
 	// Drawn down every line of a session a TUI is attached to.
 	attachedBar = "▎"
+	ownBar      = "║"
 )
 
 // sidebarWidth is the running box's columns: the rail unless it is open and the screen is wide enough.
@@ -527,13 +528,9 @@ func (m *Model) openRows(it sideItems, width, room int) ([]string, []sideTarget)
 	sessions = m.paneSideRows(it, list, width)
 	ownRows := len(list) - len(it.sessions)
 	if it.own != nil {
-		self := &sessions[len(it.sessions)]
-		for j, line := range self.lines {
-			self.lines[j] = thisSessionRowStyle.Width(width).Render(ansi.Strip(line))
-		}
-		if self.compact != "" {
-			self.compact = thisSessionRowStyle.Width(width).Render(ansi.Strip(self.compact))
-		}
+		rule := sideRow{lines: []string{dimStyle.Render("── you " + strings.Repeat("─", max(0, width-7)))}}
+		sessions = slices.Insert(sessions, len(it.sessions), rule)
+		ownRows++
 	}
 	need = append(need, m.agentSideRows(it.needRuns, width)...)
 	agents = m.agentSideRows(it.agents, width)
@@ -766,8 +763,11 @@ func (m *Model) paneSideRows(it sideItems, list []registry.Info, width int) []si
 	for i, s := range list {
 		row := m.paneSideRow(it, s, i+1 < len(list) && it.nested[list[i+1].PID], width-1)
 		bar := " "
+		switch {
 		// An attached TUI's own entry is read before the server marks it watched, so it can still say detached.
-		if !s.Detached || s.PID == m.Registry.OwnPID() {
+		case s.PID == m.Registry.OwnPID():
+			bar = userStyle.Render(ownBar)
+		case !s.Detached:
 			bar = userStyle.Render(attachedBar)
 		}
 		for j := range row.lines {

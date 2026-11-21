@@ -122,13 +122,8 @@ func TestThisSessionNamesTheBoxAndClosesTheSessionsListWithItsWorkersUnderIt(t *
 	if targets[at("fix the sidebar")-1].session != "me" {
 		t.Errorf("this session's row is not a stop for this session: %+v", targets[at("fix the sidebar")-1])
 	}
-	raw := strings.Split(box, "\n")
-	for _, i := range []int{at("fix the sidebar"), at("pane")} {
-		cells := cellsOf(raw[i])
-		mid := cells[len(cells)/2].Style.Bg
-		if want := i == at("fix the sidebar"); (mid == userColor) != want {
-			t.Errorf("row %q has background %v; only this session's row should be cyan", lines[i], mid)
-		}
+	if self := at("fix the sidebar"); !strings.Contains(lines[self-1], "── you ─") || !strings.Contains(lines[self], ownBar+"●") || strings.Contains(lines[at("pane")], ownBar) {
+		t.Errorf("only this session's row should sit under the you rule behind the heavy bar:\n%s", ansi.Strip(box))
 	}
 }
 
@@ -159,7 +154,8 @@ func TestTheCursorOnThisSessionsWorkerOpensItsPopup(t *testing.T) {
 	if s, _, ok := m.focusedSession(); !ok || s.PID != 2 {
 		t.Fatalf("the cursor on this session's worker finds no session for the popup: %+v %v", s, ok)
 	}
-	if view := ansi.Strip(m.overlayPeek(strings.Repeat("\n", 29))); !strings.Contains(view, "headless") {
+	body := strings.TrimSuffix(strings.Repeat(strings.Repeat(" ", 140)+"\n", 30), "\n")
+	if view := ansi.Strip(m.overlayPeek(body)); !strings.Contains(view, "headless") {
 		t.Errorf("no popup for this session's worker:\n%s", view)
 	}
 }
