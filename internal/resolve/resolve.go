@@ -16,7 +16,6 @@ import (
 	"github.com/alexbieg/alux/internal/mcpclient"
 	"github.com/alexbieg/alux/internal/paths"
 	"github.com/alexbieg/alux/internal/prs"
-	"github.com/alexbieg/alux/internal/vault"
 	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/charmbracelet/x/ansi"
 )
@@ -92,9 +91,6 @@ const (
 // Resolver is safe for concurrent use. A nil source is skipped.
 type Resolver struct {
 	Records func() (Labels, error)
-	Vault   string
-	// TicketsDir is the vault folder of ticket folders; empty skips the vault for ticket keys.
-	TicketsDir string
 	// TicketServer is the MCP server whose read-only issue tool names ticket keys; empty skips it.
 	TicketServer string
 	Queue        func() []prs.RepoState
@@ -222,9 +218,6 @@ func (r *Resolver) find(id string) string {
 	case recordID.MatchString(id):
 		return r.label(func(l Labels) (string, bool, error) { return l.Label(id) })
 	default:
-		if title, ok := vault.TicketTitle(r.Vault, r.TicketsDir, id); ok {
-			return title
-		}
 		if label := r.label(func(l Labels) (string, bool, error) { return l.TicketLabel(id) }); label != "" {
 			return label
 		}

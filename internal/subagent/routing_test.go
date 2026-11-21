@@ -174,7 +174,7 @@ func TestLoadRoutingTurnsOffUnlessBothTiersAreNamed(t *testing.T) {
 		{`{"routing": {"medium": "m"}}`, Routing{}, false},
 		{`{"routing": {"small": "s"}}`, Routing{}, false},
 		{`{"routing": {"cheap": "c", "rate": 0.2}}`, Routing{}, false},
-		{`{"vault": "x"}`, Routing{}, false},
+		{`{"unknown": "x"}`, Routing{}, false},
 		{`{"routing": `, Routing{}, false},
 		{"", Routing{}, false},
 	} {

@@ -43,12 +43,6 @@ type Context struct {
 	// Jobs reports each scheduled job and its last run. Nil when the session schedules none.
 	Jobs func() report.Table
 
-	// Vault reports on the knowledge-vault index, having first done whatever the action names:
-	// "" reports, "rebuild" rebuilds, "aliases" writes search aliases. Nil when no vault is
-	// configured. All three block — a rebuild walks every note, and an alias run is one model
-	// call per section that has none.
-	Vault func(action string) (string, error)
-
 	// PRs is /prs with its argument; nil when PR tracking is not configured. It may call GitHub, so it blocks.
 	PRs func(arg string) (string, error)
 	// Claim and Release are /claim and /release with their argument; nil when PR tracking is not configured.
@@ -260,42 +254,6 @@ var table = []Command{
 				return
 			}
 			ctx.Show(report)
-		},
-	},
-	{
-		Name:        "vault",
-		Description: "show the knowledge-vault index; /vault rebuild rebuilds it, /vault aliases writes search aliases",
-		Run: func(ctx Context, args string) {
-			if ctx.Vault == nil {
-				ctx.Show("no vault is configured for this session")
-				return
-			}
-			// One argument from a known list, and anything else is refused rather than read as a
-			// bare status: a typo'd "/vault rebiuld" that silently reported status would look
-			// exactly like a rebuild that did nothing. It matters more with every action added,
-			// because the actions now include one that spends money.
-			arg := strings.TrimSpace(args)
-			if arg != "" && arg != "rebuild" && arg != "aliases" {
-				ctx.Show("unknown argument " + arg + "; /vault shows the index, /vault rebuild rebuilds it, " +
-					"/vault aliases writes search aliases for the sections that have none")
-				return
-			}
-			report, err := ctx.Vault(arg)
-			if err != nil {
-				ctx.Show("vault index: " + err.Error())
-				return
-			}
-			if ctx.ShowBlock != nil {
-				ctx.ShowBlock(report)
-				return
-			}
-			ctx.Show(report)
-		},
-		Args: func(done []string) []Suggestion {
-			if len(done) > 0 {
-				return nil
-			}
-			return words("rebuild", "rebuild the index", "aliases", "write search aliases for sections that have none")
 		},
 	},
 	{

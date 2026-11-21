@@ -169,7 +169,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The coding loop streams; the vault subagent does not. Which one a caller wants is in the
+	// The coding loop streams; some one-shot callers do not. Which one a caller wants is in the
 	// request, so both are served rather than making the caller adapt to the mock.
 	var envelope struct {
 		Stream bool `json:"stream"`

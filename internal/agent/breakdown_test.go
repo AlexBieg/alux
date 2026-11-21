@@ -63,9 +63,14 @@ func TestBreakdownSeparatesEachMcpServerFromTheBuiltins(t *testing.T) {
 	for _, row := range report.Rows {
 		labels = append(labels, row.Label)
 	}
-	for _, want := range []string{"built-in tools", "vault tools", "notes tools", "linear tools"} {
+	for tool, want := range map[string]string{
+		"grep":               "built-in tools",
+		"vault_record_read":  "vault tools",
+		"mcp__notes__search": "notes tools",
+		"mcp__linear__issue": "linear tools",
+	} {
 		if !contains(labels, want) {
-			t.Errorf("no %q row in %v", want, labels)
+			t.Errorf("no %q row for %s in %v", want, tool, labels)
 		}
 	}
 }

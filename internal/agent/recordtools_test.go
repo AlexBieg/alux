@@ -174,13 +174,13 @@ func TestRecordReadToolSearchesGetsAndListsAbout(t *testing.T) {
 	}
 	src := map[string]any{"type": "conversation", "ref": "test"}
 	run(runRecord, "vault_record", map[string]any{"op": "entity", "entity": map[string]any{"type": "system", "name": "alux", "sensitivity": "normal", "aliases": []string{"the alux tui"}}})
-	stored := run(runRecord, "vault_record", map[string]any{"op": "add", "kind": "claim", "subject": "alux", "title": "Filing defaults to Opus", "attrs": map[string]any{"workaround": "set ALUX_VAULT_MODEL"}, "sensitivity": "normal", "source": src})
+	stored := run(runRecord, "vault_record", map[string]any{"op": "add", "kind": "claim", "subject": "alux", "title": "Filing defaults to Opus", "attrs": map[string]any{"workaround": "set ALUX_FILING_MODEL"}, "sensitivity": "normal", "source": src})
 	id := strings.TrimSuffix(strings.TrimPrefix(strings.SplitN(stored, "\n", 2)[0], "Stored "), ".")
 
-	if out := run(runRecordRead, "vault_record_read", map[string]any{"op": "search", "query": "which model does filing use"}); !strings.Contains(out, id) || strings.Contains(out, "ALUX_VAULT_MODEL") {
+	if out := run(runRecordRead, "vault_record_read", map[string]any{"op": "search", "query": "which model does filing use"}); !strings.Contains(out, id) || strings.Contains(out, "ALUX_FILING_MODEL") {
 		t.Fatalf("search: %q", out)
 	}
-	if out := run(runRecordRead, "vault_record_read", map[string]any{"op": "get", "id": id}); !strings.Contains(out, "source: conversation: test") || !strings.Contains(out, "recorded:") || !strings.Contains(out, "ALUX_VAULT_MODEL") {
+	if out := run(runRecordRead, "vault_record_read", map[string]any{"op": "get", "id": id}); !strings.Contains(out, "source: conversation: test") || !strings.Contains(out, "recorded:") || !strings.Contains(out, "ALUX_FILING_MODEL") {
 		t.Fatalf("get: %q", out)
 	}
 	if out := run(runRecordRead, "vault_record_read", map[string]any{"op": "about", "subject": "the alux tui"}); !strings.Contains(out, "## claim") || !strings.Contains(out, "aliases: the alux tui") {

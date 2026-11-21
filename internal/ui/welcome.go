@@ -18,8 +18,8 @@ type Setup struct {
 	Missing     []string
 	AuthWarning string
 	// Records is the record store's path, "" when it is off.
-	Records              string
-	Vault, PRs, Calendar bool
+	Records       string
+	PRs, Calendar bool
 }
 
 // GuardianMsg carries guardian.Check's answer; a nil Err means guardian is ready.
@@ -276,7 +276,6 @@ func (m *Model) checklist() []checkRow {
 	}
 
 	rows = append(rows,
-		configuredRow("vault", s.Vault, `add "vault": "/path/to/vault" to `+settingsPath),
 		configuredRow("PRs", s.PRs, `add a "prs" block to `+settingsPath),
 		configuredRow("calendar", s.Calendar, `add "calendar": true to `+settingsPath),
 	)

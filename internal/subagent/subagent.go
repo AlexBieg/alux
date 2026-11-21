@@ -125,13 +125,13 @@ type Definition struct {
 	// makes it a knob to get wrong.
 	Background bool
 
-	// Lock serialises runs of this agent across every alux on the machine. The vault has one
-	// because two sessions filing at once produced duplicate notes; nil means no serialisation.
+	// Lock serialises runs of this agent across every alux on the machine, for an agent whose
+	// concurrent runs would write duplicates; nil means no serialisation.
 	Lock func(ctx context.Context, job func() error) error
 
 	// Trail turns one of the subagent's tool calls into the line the transcript box shows for
 	// it, or "" to leave it out. Nil records every call's label, which is what a read-only agent
-	// wants; the vault overrides it to report its writes and stay quiet about its looking around.
+	// wants; a writing agent can override it to report its writes and stay quiet about its looking around.
 	// The kind is the one the handler reported, which is how a read is told from a write without
 	// the callback having to carry a tool name it has no other use for.
 	Trail func(kind agent.ToolKind, label, output string) string
@@ -151,8 +151,7 @@ type Definition struct {
 	// Policy bounds what this agent may do with the tools it has, for the distinctions its tool
 	// list cannot draw: which commands bash may run, which paths may be written, which of a
 	// server's MCP tools are reachable. Nil is unbounded within its handlers, which is right for
-	// an agent whose handlers are already the whole limit — research can only view, and the vault
-	// filer's five tools resolve every path under one root.
+	// an agent whose handlers are already the whole limit, such as research, which can only view.
 	//
 	// A policy is not a substitute for a narrow tool list. Withholding a tool is still the
 	// strongest thing available; this is for the three tools whose name does not say what the call
@@ -344,9 +343,8 @@ func (r *ReportSchema) render(reply string) (string, bool) {
 	return r.Render(json.RawMessage(trimmed)), true
 }
 
-// Alias is a tool that dispatches one specific agent. vault_note is the only one, kept because
-// it has been working: a well-tuned description the main agent reaches for reflexively beats a
-// generic call it has to remember to make.
+// Alias is a tool that dispatches one specific agent: a well-tuned description the main agent
+// reaches for reflexively beats a generic call it has to remember to make.
 type Alias struct {
 	Name        string
 	Description string
@@ -833,8 +831,7 @@ func (m *Manager) run(ctx context.Context, def *Definition, task, extra string, 
 		// before the lock is asked for. Taken the other way round, runs queued on one agent's own
 		// lock would each hold a slot while waiting and starve every other agent: four queued
 		// agents sharing one lock can hold every slot with a research run unable to start at all.
-		// Only the vault carries a lock today, and it is cross-process: another pane can hold it
-		// for as long as it likes.
+		// A lock can be cross-process: another pane can hold it for as long as it likes.
 		select {
 		case m.sem <- struct{}{}:
 			defer func() { <-m.sem }()

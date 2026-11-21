@@ -1,8 +1,6 @@
 {
   "guardian": { "url": "http://127.0.0.1:11434", "model": "d3:2b" },
   "web": { "provider": "brave", "key": "${BRAVE_API_KEY}" },
-  "vault": "/path/to/your/markdown/notes",
-  "tickets_dir": "Tickets",
   "tickets": { "mcp_server": "your-tracker" },
   "knowledge_tool": "mcp__your-server__search",
   "routing": { "small": "claude-haiku-5-5", "medium": "claude-sonnet-5-5" },

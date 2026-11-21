@@ -278,8 +278,7 @@ func SetExit(ctx context.Context, status string) {
 type Handler func(ctx context.Context, call Call, cb Callbacks) anthropic.ContentBlockParamUnion
 
 // Agent is the assembled loop: a system prompt, a tool list that is recomputed per request
-// because MCP servers connect late, and a dispatch table. Handlers for MCP and the vault are
-// injected by main so this package depends on neither.
+// because MCP servers connect late, and a dispatch table. Handlers for MCP are injected by main.
 type Agent struct {
 	// Client and Model are explicit rather than read from a package singleton, so a test can
 	// point one agent at a mock without every other agent in the process following it.

@@ -41,7 +41,7 @@ type sessionChanged struct{}
 type noticeExpired struct{ id int }
 
 // NoticeMsg has the alux say an ambient line. Sent from outside the program, which is
-// how a background vault filing reports itself long after its turn ended.
+// how a background subagent reports itself long after its turn ended.
 type NoticeMsg struct{ Text string }
 
 type spawnedMsg struct {

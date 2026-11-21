@@ -479,7 +479,6 @@ func attachOnce(pid int) (int, error) {
 	commands.WorkerList = func() []workers.Worker { return workers.Read(reg.Own().Origin) }
 	if setup := client.Hello().Setup; setup != nil {
 		model.Setup = setup
-		commands.Unconfigured["vault"] = !setup.Vault
 	}
 	model.Names = &resolve.Resolver{
 		Remote: client.LookupName,

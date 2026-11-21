@@ -114,7 +114,6 @@ are placeholders: copy only the keys you need, and fill them in.
 | --- | --- |
 | `guardian` | Ollama URL and model for screening commands |
 | `web` | Search provider for `web_search` (`brave` with a key, or `searxng` with a `url`) |
-| `vault` | A folder of markdown notes the agent can search |
 | `workspaces` | Per-repo jj workspace pools for parallel sessions |
 | `prs` | Repos whose pull requests alux tracks |
 | `coder_mcp_readonly` | MCP tool prefixes the coder subagent may call |
@@ -123,7 +122,6 @@ are placeholders: copy only the keys you need, and fill them in.
 | `browser` | `{"binary": "/abs/path/to/agent-browser"}` enables the browser tool |
 | `calendar` | `true` lets the agent read and edit your macOS calendars; macOS asks for permission on first use |
 | `routing` | `{"small": "<model>", "medium": "<model>"}` has guardian size each exploring subagent's task and runs small and medium work on those models; large work keeps the agent's own |
-| `tickets_dir` | A vault folder holding one `<KEY> <title>` folder per ticket; a session on a branch naming a ticket is pointed at its folder |
 | `tickets` | `{"mcp_server": "<name>"}`: the `mcpServers` entry whose read-only issue tool names ticket keys in the transcript |
 | `knowledge_tool` | The MCP tool, such as `mcp__wiki__search`, that the research and intake skills search for internal context; their step for it is skipped when unset |
 

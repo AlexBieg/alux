@@ -289,20 +289,20 @@ func TestCursorSitsAfterTheTypedText(t *testing.T) {
 // Tab inserts the top row and a space, which opens the next argument's list in place of the old one.
 func TestTabCompletesTheTopRowAndOpensTheNextLevel(t *testing.T) {
 	m, _ := harness(t, 80, 16)
-	for _, r := range "/va" {
+	for _, r := range "/sk" {
 		send(m, tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
 	send(m, tea.KeyPressMsg{Code: tea.KeyTab})
-	if got := m.input.Value(); got != "/vault " {
-		t.Fatalf("after tab the box holds %q, want %q", got, "/vault ")
+	if got := m.input.Value(); got != "/skills " {
+		t.Fatalf("after tab the box holds %q, want %q", got, "/skills ")
 	}
-	if !strings.Contains(screen(m), "rebuild") {
+	if !strings.Contains(screen(m), "show") {
 		t.Fatalf("the argument list did not open:\n%s", screen(m))
 	}
-	send(m, tea.KeyPressMsg{Code: 'a', Text: "a"})
+	send(m, tea.KeyPressMsg{Code: 's', Text: "s"})
 	send(m, tea.KeyPressMsg{Code: tea.KeyTab})
-	if got := m.input.Value(); got != "/vault aliases " {
-		t.Errorf("second tab left %q, want %q", got, "/vault aliases ")
+	if got := m.input.Value(); got != "/skills show " {
+		t.Errorf("second tab left %q, want %q", got, "/skills show ")
 	}
 }
 
@@ -1197,7 +1197,7 @@ func TestLongTextWrapsOnEverySurface(t *testing.T) {
 			m.guardian = guardianCheck{done: true, err: errors.New("guardian: " + words(3, "ENDGUARDIAN"))}
 		}, []string{"tip:", "ctrl+c kill", "ENDGUARDIAN", "brew install ripgrep fd", "ENDAUTH", `add "calendar": true`}},
 		{"welcome collapsed checklist", func(m *Model, _ *session.Session) {
-			m.Setup = &Setup{Project: words(8, "ENDPROJECT"), Records: "/tmp/records.db", Vault: true, PRs: true}
+			m.Setup = &Setup{Project: words(8, "ENDPROJECT"), Records: "/tmp/records.db", PRs: true}
 			m.guardian = guardianCheck{done: true}
 		}, []string{"ENDPROJECT", "✓ guardian", "✓ records", "calendar"}},
 		{"welcome mode callout", func(m *Model, s *session.Session) {

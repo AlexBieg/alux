@@ -36,7 +36,6 @@ import (
 	"github.com/alexbieg/alux/internal/skills"
 	"github.com/alexbieg/alux/internal/subagent"
 	"github.com/alexbieg/alux/internal/taint"
-	"github.com/alexbieg/alux/internal/vault"
 	"github.com/alexbieg/alux/internal/workers"
 	"github.com/anthropics/anthropic-sdk-go"
 )
@@ -1688,11 +1687,6 @@ func (s *Session) runCommand(name, args string) {
 			return skills.Outline(s), nil
 		},
 	}
-	// Left nil without a vault, the way the vault's tools decline to exist rather than failing
-	// when called. The command then says so itself, in one place.
-	if vault.Root() != "" {
-		ctx.Vault = s.vault
-	}
 	if s.PRs != nil {
 		ctx.PRs = func(arg string) (string, error) {
 			s.update(func(snap *Snapshot) { snap.Busy = true })
@@ -1742,20 +1736,6 @@ func (s *Session) FindingChat(dir string, brief subagent.FindingBrief) (Chat, er
 func isDir(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && info.IsDir()
-}
-
-// vault reports on the vault's section index. A rebuild walks every note and an
-// alias run is one model call per section that has none, so the pane is marked busy for the
-// duration rather than appearing to have ignored the command — the same treatment /context gets
-// for the same reason.
-func (s *Session) vault(action string) (string, error) {
-	root := vault.Root()
-	if action == "" {
-		return vault.VaultReport(root, "")
-	}
-	s.update(func(snap *Snapshot) { snap.Busy = true })
-	defer s.update(func(snap *Snapshot) { snap.Busy = false })
-	return vault.VaultReport(root, action)
 }
 
 // agents is the /agents report: what each registered agent may do, then every run this session

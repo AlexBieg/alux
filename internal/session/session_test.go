@@ -22,14 +22,7 @@ import (
 	"github.com/anthropics/anthropic-sdk-go/option"
 )
 
-// These tests build the real built-in tool set, which asks vault.Root() whether a vault is
-// configured — and that reads ~/.config/alux/settings.json and caches the answer in a
-// sync.Once for the whole process. Left alone, the suite would behave one way on a machine with
-// a vault and another on a machine without one, decided by whichever test ran first. HOME is
-// redirected before any test runs so the answer is always "none", deterministically.
-//
-// t.Setenv cannot do this: the first Root() may happen inside the first test, and by then the
-// once has already fired with the real HOME.
+// HOME is redirected before any test runs, so no test reads the user's real settings or records.
 func TestMain(m *testing.M) {
 	home, err := os.MkdirTemp("", "alux-session-test")
 	if err != nil {
@@ -516,7 +509,7 @@ func TestUnqueueTakesAPromptBackWithoutRunningIt(t *testing.T) {
 	}
 }
 
-// Nothing to fold a steer into means it stays queued. /context and /vault mark the pane busy
+// Nothing to fold a steer into means it stays queued. /context marks the pane busy
 // without starting a turn, and a steer taken off the queue then would be held by nobody.
 func TestSteeringWithNoTurnRunningLeavesThePromptQueued(t *testing.T) {
 	// Never started, so the prompt stays queued instead of being picked up as it lands.

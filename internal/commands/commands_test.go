@@ -1,7 +1,6 @@
 package commands
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 )
@@ -52,105 +51,6 @@ func TestSkillsRoutesItsVerbs(t *testing.T) {
 	}
 }
 
-// A mistyped subcommand must not be read as a bare status request: "/vault rebiuld" reporting
-// the index unchanged looks exactly like a rebuild that silently did nothing.
-func TestVaultRefusesAnUnknownArgument(t *testing.T) {
-	for _, arg := range []string{"rebiuld", "alias", "rebuild aliases"} {
-		called := false
-		got := run(t, "vault", arg, Context{
-			Vault: func(string) (string, error) { called = true; return "report", nil },
-		})
-		if called {
-			t.Errorf("%q reached the vault report instead of being refused", arg)
-		}
-		for _, want := range []string{arg, "/vault rebuild", "/vault aliases"} {
-			if !strings.Contains(got, want) {
-				t.Errorf("refusal should name the bad argument and the real ones, got: %s", got)
-			}
-		}
-	}
-}
-
-// The argument decides whether the index is rewritten and whether money is spent, so it has to
-// be read exactly — and surrounding whitespace is the user's typing, not their intent.
-func TestVaultPassesTheAction(t *testing.T) {
-	for _, tc := range []struct {
-		args string
-		want string
-	}{
-		{"", ""},
-		{"   ", ""},
-		{"rebuild", "rebuild"},
-		{"  rebuild  ", "rebuild"},
-		{"aliases", "aliases"},
-		{"  aliases  ", "aliases"},
-	} {
-		var got string
-		seen := false
-		run(t, "vault", tc.args, Context{
-			Vault: func(action string) (string, error) { got, seen = action, true; return "report", nil },
-		})
-		if !seen {
-			t.Fatalf("/vault %q never reached the report", tc.args)
-		}
-		if got != tc.want {
-			t.Errorf("/vault %q passed action %q, want %q", tc.args, got, tc.want)
-		}
-	}
-}
-
-// Without a vault the command says so plainly rather than reporting on an index that is not
-// there. Nil is how the session declines to offer the feature.
-func TestVaultWithoutAVaultSaysSo(t *testing.T) {
-	got := run(t, "vault", "", Context{})
-	if !strings.Contains(got, "no vault") {
-		t.Errorf("expected a plain explanation, got: %s", got)
-	}
-}
-
-// An index that cannot be opened is the case the command exists for, so the reason has to reach
-// the user rather than being swallowed into an empty report.
-func TestVaultShowsWhyTheIndexFailed(t *testing.T) {
-	got := run(t, "vault", "", Context{
-		Vault: func(string) (string, error) { return "", fmt.Errorf("disk is on fire") },
-	})
-	if !strings.Contains(got, "disk is on fire") {
-		t.Errorf("the underlying error did not reach the user, got: %s", got)
-	}
-}
-
-// The report is laid out in aligned columns, so it must go to ShowBlock — Show rewraps it as
-// prose and the alignment is lost.
-func TestVaultReportGoesToTheBlockRenderer(t *testing.T) {
-	var block, prose string
-	run(t, "vault", "", Context{
-		Vault:     func(string) (string, error) { return "  vault   /somewhere", nil },
-		ShowBlock: func(text string) { block = text },
-		Show:      func(text string) { prose = text },
-	})
-	if block == "" {
-		t.Error("the report did not go to ShowBlock and will be reflowed")
-	}
-	if prose != "" {
-		t.Errorf("the report also went to Show: %q", prose)
-	}
-}
-
-// Completion and the unknown-command list both read the table, so a command that answers to a
-// name nobody can type is invisible.
-func TestVaultIsDiscoverable(t *testing.T) {
-	if _, matches := Complete("/vau"); len(matches) != 1 || matches[0].Value != "/vault" {
-		t.Errorf("/vau should complete to exactly the vault command, got %v", matches)
-	}
-	command, ok := Find("vault")
-	if !ok {
-		t.Fatal("vault is not in the command table")
-	}
-	if !strings.Contains(command.Description, "rebuild") {
-		t.Errorf("the description should mention the rebuild argument, got %q", command.Description)
-	}
-}
-
 func values(list []Suggestion) []string {
 	out := make([]string, len(list))
 	for i, s := range list {
@@ -177,7 +77,7 @@ func TestCompleteOffersEachArgumentLevel(t *testing.T) {
 		{"/skills ", 8, "run show lanes end"},
 		{"/skills run research", 12, "deep-research"},
 		{"/skills run deep-research some text", 0, ""},
-		{"/vault re", 7, "rebuild"},
+		{"/prs re", 5, "refresh"},
 		{"/land ", 6, "wxpyzons lptryswt"},
 		{"/land lp", 6, "lptryswt"},
 		{"/land wxpyzons ", 0, ""},
@@ -207,11 +107,11 @@ func TestCompleteRanksExactThenPrefixThenSubstring(t *testing.T) {
 func TestCompleteOmitsUnconfiguredCommandsButTheyStillRun(t *testing.T) {
 	old := Unconfigured
 	t.Cleanup(func() { Unconfigured = old })
-	Unconfigured = map[string]bool{"vault": true, "prs": true, "land": true, "resume": true}
+	Unconfigured = map[string]bool{"prs": true, "land": true, "resume": true}
 
 	_, got := Complete("/")
 	for _, s := range got {
-		for _, hidden := range []string{"/vault", "/prs", "/land", "/resume"} {
+		for _, hidden := range []string{"/prs", "/land", "/resume"} {
 			if s.Value == hidden {
 				t.Errorf("Complete offered %s, which is not configured", hidden)
 			}
@@ -220,8 +120,8 @@ func TestCompleteOmitsUnconfiguredCommandsButTheyStillRun(t *testing.T) {
 	if _, got := Complete("/sk"); len(got) != 1 || got[0].Value != "/skills" {
 		t.Errorf("a configured command went missing: %v", values(got))
 	}
-	if out := run(t, "vault", "", Context{}); !strings.Contains(out, "no vault") {
-		t.Errorf("/vault typed in full did not run: %q", out)
+	if out := run(t, "prs", "", Context{}); !strings.Contains(out, "PR tracking is off") {
+		t.Errorf("/prs typed in full did not run: %q", out)
 	}
 }
 

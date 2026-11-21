@@ -476,7 +476,7 @@ func TestWebFetchIsOfferedWithoutAProviderAndWebSearchIsNot(t *testing.T) {
 		return names
 	}
 
-	writeWebSettings(t, `{"vault": "/somewhere/else"}`)
+	writeWebSettings(t, `{"unknown": "x"}`)
 	if names := offered(); len(names) != 1 || names[0] != "web_fetch" {
 		t.Errorf("tools = %v with no web block, want web_fetch alone", names)
 	}
@@ -506,7 +506,7 @@ func TestWebFetchIsOfferedWithoutAProviderAndWebSearchIsNot(t *testing.T) {
 // to the settings file mid-session advertises two tools the table has to already answer for.
 // Gated the other way the call reaches the bash fallback, which runs web_search as a command.
 func TestAKeyWrittenMidSessionReachesAHandler(t *testing.T) {
-	writeWebSettings(t, `{"vault": "/somewhere/else"}`)
+	writeWebSettings(t, `{"unknown": "x"}`)
 	handlers := WebHandlers()
 	if handlers["web_search"] == nil || handlers["web_fetch"] == nil {
 		t.Fatalf("handlers = %v before a key is configured, want one for each tool", handlers)
@@ -616,7 +616,7 @@ func TestTheSystemPromptCarriesTheUntrustedContentRule(t *testing.T) {
 	}
 	// web_fetch is offered with nothing configured, so the rule that governs what it returns has to
 	// arrive with it rather than with the search engine.
-	writeWebSettings(t, `{"vault": "/somewhere/else"}`)
+	writeWebSettings(t, `{"unknown": "x"}`)
 	prompt := SystemPrompt("")
 	for _, want := range rule {
 		if !strings.Contains(strings.ToLower(prompt), strings.ToLower(want)) {

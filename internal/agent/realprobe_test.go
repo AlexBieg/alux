@@ -213,9 +213,8 @@ func TestRealAPISeesAnImageThroughView(t *testing.T) {
 	}
 }
 
-// Can a subagent's closing call carry a JSON schema? This began as a spike and the answer is
-// now load-bearing: the vault filing agent's report is a schema, and its filed boolean is what
-// decides whether a filing reports NONE. The research agent was tried this way and went back to
+// Can a subagent's closing call carry a JSON schema? This began as a spike, and the answer is
+// what a Definition's Report field relies on. The research agent was tried this way and went back to
 // prose, so what these probes defend is the mechanism, not any one agent's use of it.
 //
 // The question is whether output_config survives the one request shape a structured report would

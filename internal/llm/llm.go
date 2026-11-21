@@ -1,4 +1,4 @@
-// Package llm owns the Anthropic client, so the coding loop and the vault filing subagent share
+// Package llm owns the Anthropic client, so the coding loop and its subagents share
 // one configuration and tests can point both at a local mock.
 package llm
 
@@ -159,23 +159,12 @@ func fetchContextWindow(ctx context.Context, client anthropic.Client, model stri
 	return info.MaxInputTokens
 }
 
-// VaultModel lets filing run on a cheaper model than the coding loop without touching
-// ALUX_MODEL.
-func VaultModel() string {
-	if m := os.Getenv("ALUX_VAULT_MODEL"); m != "" {
-		return m
-	}
-	return Model()
-}
-
-// DefaultAliasModel is the cheapest fast model in the lineup, which is what writing vault search
-// aliases asks for: a few thousand independent calls, each reading one 600-byte section and
-// answering with four short phrases, with nothing to reason about.
+// DefaultAliasModel is the cheapest fast model in the lineup, which is what short labelling
+// calls such as topics, recaps and explanations ask for: small inputs, nothing to reason about.
 const DefaultAliasModel = "claude-haiku-4-5"
 
-// AliasModel does not fall back to Model() the way VaultModel does. Filing is a handful of calls
-// a day and the coding model is a defensible default for it; aliasing is one call per section of
-// the whole vault, so inheriting an opus-class default would turn a tuning slip into a bill.
+// AliasModel does not fall back to Model(): these calls run often in the background, so
+// inheriting an opus-class default would turn a tuning slip into a bill.
 func AliasModel() string {
 	if m := os.Getenv("ALUX_ALIAS_MODEL"); m != "" {
 		return m

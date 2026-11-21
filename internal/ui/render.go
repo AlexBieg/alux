@@ -770,7 +770,7 @@ func guardianTag(v guardian.Verdict) string {
 // not a change, so they are not painted like one.
 //
 // Record-store boxes carry markdown written for the user, so they are drawn as markdown.
-// Everything else — bash, the vault tools, a failure message from any of them — is not source and
+// Everything else — bash, the web tools, a failure message from any of them — is not source and
 // comes back as the plain dim text it was.
 func renderCode(item session.Item, box session.Box, width int) (string, bool) {
 	switch item.Tool {

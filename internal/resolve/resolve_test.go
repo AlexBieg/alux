@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -133,18 +132,27 @@ func TestTicketKeysAskTheConfiguredServersReadOnlyIssueTool(t *testing.T) {
 	}
 }
 
-func TestTicketKeysPreferTheVaultAndSkipQuietlyWithNoTool(t *testing.T) {
-	vault := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(vault, "Tickets", "ABC-667 Make export rows optional"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+type fakeLabels map[string]string
+
+func (f fakeLabels) Label(string) (string, bool, error) { return "", false, nil }
+func (f fakeLabels) TicketLabel(key string) (string, bool, error) {
+	title, ok := f[key]
+	return title, ok, nil
+}
+
+func TestTicketKeysPreferTheRecordStoreAndSkipQuietlyWithNoTool(t *testing.T) {
 	mcp := &fakeMCP{tools: []mcpclient.ToolInfo{{Name: "mcp__github__get_issue", Server: "github", ReadOnly: true}}}
-	r := &Resolver{Vault: vault, TicketsDir: "Tickets", TicketServer: "linear", MCP: mcp}
+	labels := fakeLabels{"ABC-667": "Make export rows optional"}
+	r := &Resolver{
+		Records:      func() (Labels, error) { return labels, nil },
+		TicketServer: "linear",
+		MCP:          mcp,
+	}
 	r.Name("ABC-667")
 	r.Name("UTF-8")
 	r.Wait()
 	if got := r.Known()["ABC-667"]; got.Name != "Make export rows optional" {
-		t.Fatalf("vault entry %+v", got)
+		t.Fatalf("record store entry %+v", got)
 	}
 	if got := r.Known()["UTF-8"]; got.State != None || len(mcp.calls) != 0 {
 		t.Fatalf("entry %+v, calls %v", got, mcp.calls)

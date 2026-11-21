@@ -639,8 +639,8 @@ func TestUnknownAgentNamesTheAvailableOnes(t *testing.T) {
 	}
 }
 
-// vault_note is kept as a named tool over the generic dispatch because it has been working. It
-// has to reach the same place: a wrapper that drifts into a second mechanism is worse than none.
+// An alias is a named tool over the generic dispatch, and it has to reach the same place: a
+// wrapper that drifts into a second mechanism is worse than none.
 func TestAliasDispatchesTheSameAgent(t *testing.T) {
 	def := echo(true)
 	def.Alias = &Alias{Name: "echo_note", Description: "d", TaskArg: "t"}

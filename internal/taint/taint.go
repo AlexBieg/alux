@@ -1,11 +1,11 @@
 // Package taint holds the one-way sensitivity latch: once sensitive data has been read in this process, nothing may
-// leave it, and the side about to make a network request can ask without knowing what a vault is.
+// leave it, and the side about to make a network request can ask without knowing what was read.
 //
-// It is its own package rather than a corner of the vault's because the vault pulls in a SQLite
-// driver, and the caller about to make a network request must not take that dependency on to ask
-// a yes/no question.
+// It is its own package rather than a corner of the record store's because the store pulls in a
+// SQLite driver, and the caller about to make a network request must not take that dependency on
+// to ask a yes/no question.
 //
-// The latch is process-wide, which is coarser than the per-conversation rule the vault states:
+// The latch is process-wide, which is coarser than a per-conversation rule:
 // /clear does not untaint, and a background subagent's read latches the session. That is the
 // conservative direction, and the only one a process-wide flag can be wrong in.
 package taint

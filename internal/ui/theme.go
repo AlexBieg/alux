@@ -25,7 +25,7 @@ var toolColor = map[agent.ToolKind]color.Color{
 	// A calendar write is the only builtin whose effect other people see, so it needs a tone of its
 	// own — but the obvious warm pick, #ff8700, sits ΔE 18.3 from the edit orange, nearer than any
 	// two tones here have ever been. Sand is the warm family nothing else occupies: ΔE 46.4 at its
-	// closest, which is wider than the vault/agent pair that already coexists.
+	// closest, which is wider than the record/agent pair that already coexists.
 	agent.KindCalendar: lipgloss.Color("#d7af87"),
 	// Sage's nearest tone is search, CIE76 ΔE 30.8 against the floor of 25.
 	agent.KindSkill: lipgloss.Color("#87af87"),
@@ -100,7 +100,7 @@ var (
 )
 
 func toneFor(kind agent.ToolKind) color.Color {
-	// A record box is a vault box drawn as markdown, so it keeps the vault tone.
+	// A record box is a record-tool box drawn as markdown, so it keeps the record-tool tone.
 	if kind == agent.KindRecord {
 		kind = agent.KindVault
 	}

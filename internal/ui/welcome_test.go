@@ -128,7 +128,7 @@ func TestTheChecklistCollapsesWhenNothingFailsAndExpandsOnACross(t *testing.T) {
 	m, _ := harness(t, 120, 40)
 	m.Setup = &Setup{Records: "/tmp/records.db"}
 	send(m, GuardianMsg{})
-	want := "✓ guardian  ✓ rg and fd  ✓ API key  ✓ records  · vault, PRs, calendar not set up"
+	want := "✓ guardian  ✓ rg and fd  ✓ API key  ✓ records  · PRs, calendar not set up"
 	if out := screen(m); !strings.Contains(out, want) || strings.Contains(out, "Ollama is up") {
 		t.Errorf("checklist did not collapse to one line:\n%s", out)
 	}

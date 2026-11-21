@@ -45,7 +45,6 @@ import (
 	"github.com/alexbieg/alux/internal/skills"
 	"github.com/alexbieg/alux/internal/subagent"
 	"github.com/alexbieg/alux/internal/ui"
-	"github.com/alexbieg/alux/internal/vault"
 	"github.com/alexbieg/alux/internal/workers"
 	"github.com/anthropics/anthropic-sdk-go"
 )
@@ -184,6 +183,7 @@ func run() error {
 		}
 		return attachTo(pid)
 	}
+	removeRetiredFiles()
 	var key string
 	var mode session.Mode
 	if isWorker {
@@ -529,8 +529,6 @@ func run() error {
 		model.PRs = poller
 	}
 	model.Names = &resolve.Resolver{
-		Vault:        vault.Root(),
-		TicketsDir:   vault.TicketsDir(),
 		TicketServer: resolve.TicketServer(),
 		MCP:          mcp,
 		OnName: coalesce(25*time.Millisecond, func() {
@@ -571,12 +569,8 @@ func run() error {
 		Missing:     missingTools("rg", "fd"),
 		AuthWarning: llm.AuthFileWarning(),
 		Records:     records.Path(),
-		Vault:       vault.Root() != "",
 		PRs:         poller != nil,
 		Calendar:    agent.CalendarOn(),
-	}
-	if vault.Root() == "" {
-		commands.Unconfigured["vault"] = true
 	}
 	if poller == nil {
 		commands.Unconfigured["prs"], commands.Unconfigured["claim"], commands.Unconfigured["release"] = true, true, true
