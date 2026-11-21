@@ -257,12 +257,11 @@ type sideRow struct {
 }
 
 type sideGroup struct {
-	// head is the group's heading; this session's group has none and opens with lead, its topic, which is never cut.
 	head string
-	lead []string
 	rows []sideRow
-	// fixed is a group that is never cut.
+	// fixed is a group that is never cut; the last tail rows of any group are never cut either.
 	fixed bool
+	tail  int
 }
 
 // sideItems is everything running, sorted into the box's groups; NEEDS YOU takes its items from the others.
@@ -272,9 +271,8 @@ type sideItems struct {
 	land     []subagent.Run
 	procs    []procs.Info
 	skill    *session.SkillView
-	// own is this session, whose name titles the box; ownWorkers are its children, drawn under its topic.
+	// own is this session, whose name titles the box; it and ownWorkers, its children, close the SESSIONS list.
 	own          *registry.Info
-	ownParent    string
 	ownWorkers   []registry.Info
 	sessions     []registry.Info
 	needSessions []registry.Info
@@ -338,12 +336,7 @@ func (m *Model) sideItems() sideItems {
 			}
 			it.ownWorkers = slices.Clone(it.sessions[i+1 : j])
 			it.sessions = slices.Delete(it.sessions, i, j)
-			if self.ParentSession != "" {
-				others := append(slices.Clone(it.needSessions), it.sessions...)
-				if k := slices.IndexFunc(others, func(s registry.Info) bool { return s.Session == self.ParentSession }); k >= 0 {
-					it.ownParent = cmp.Or(others[k].Topic, others[k].Name)
-				}
-			}
+			delete(it.nested, own)
 		}
 	}
 	needs := false
@@ -524,24 +517,15 @@ func (m *Model) openRows(it sideItems, width, room int) ([]string, []sideTarget)
 		}
 	}
 	var need, agents, land, commands, skill, sessions, myPRs []sideRow
-	var topic []string
-	if m.snap.Topic != "" {
-		topic = wrapPlain(m.snap.Topic, width)
-		if len(topic) > sessionTitleRows {
-			topic = append(topic[:sessionTitleRows-1:sessionTitleRows-1], ellipsize(strings.Join(topic[sessionTitleRows-1:], " "), width))
-		}
-		for i, line := range topic {
-			topic[i] = thisSessionStyle.Render(line)
-		}
-	}
-	if it.ownParent != "" {
-		topic = append(topic, dimStyle.Render(ellipsize("under "+it.ownParent, width)))
-	}
-	if workers := m.paneSideRows(it, it.ownWorkers, width); len(topic) > 0 || len(workers) > 0 {
-		groups = append(groups, sideGroup{lead: topic, rows: workers})
-	}
 	need = m.paneSideRows(it, it.needSessions, width)
-	sessions = m.paneSideRows(it, it.sessions, width)
+	list := it.sessions
+	if it.own != nil {
+		self := *it.own
+		self.Topic = cmp.Or(m.snap.Topic, self.Topic)
+		list = slices.Concat(list, []registry.Info{self}, it.ownWorkers)
+	}
+	sessions = m.paneSideRows(it, list, width)
+	ownRows := len(list) - len(it.sessions)
 	need = append(need, m.agentSideRows(it.needRuns, width)...)
 	agents = m.agentSideRows(it.agents, width)
 	for _, run := range it.land {
@@ -567,6 +551,9 @@ func (m *Model) openRows(it sideItems, width, room int) ([]string, []sideTarget)
 	add("COMMANDS", false, commands)
 	add("SKILL", false, skill)
 	add("SESSIONS", false, sessions)
+	if len(groups) > 0 && groups[len(groups)-1].head == "SESSIONS" {
+		groups[len(groups)-1].tail = ownRows
+	}
 	for _, r := range it.myPRs {
 		if r.base != "" {
 			myPRs = append(myPRs, sideRow{lines: []string{dimStyle.Render(ellipsize(stackBaseGlyph+" "+r.base, width))}})
@@ -593,7 +580,6 @@ func (m *Model) openRows(it sideItems, width, room int) ([]string, []sideTarget)
 	height := func() int {
 		n := len(groups) - 1
 		for _, g := range groups {
-			n += len(g.lead)
 			if g.head != "" {
 				n++
 			}
@@ -615,7 +601,7 @@ func (m *Model) openRows(it sideItems, width, room int) ([]string, []sideTarget)
 	for over := height() - room; over > 0; over = height() - room {
 		largest := -1
 		for gi, g := range groups {
-			if !g.fixed && len(g.rows) > 1 && (largest < 0 || len(g.rows) > len(groups[largest].rows)) {
+			if !g.fixed && len(g.rows)-g.tail > 1 && (largest < 0 || len(g.rows) > len(groups[largest].rows)) {
 				largest = gi
 			}
 		}
@@ -623,9 +609,10 @@ func (m *Model) openRows(it sideItems, width, room int) ([]string, []sideTarget)
 			break
 		}
 		g := &groups[largest]
-		keep := max(0, len(g.rows)-over-1)
-		more := sideRow{lines: []string{dimStyle.Render(fmt.Sprintf("+%d more", len(g.rows)-keep))}}
-		g.rows = append(g.rows[:keep:keep], more)
+		head, tail := g.rows[:len(g.rows)-g.tail], g.rows[len(g.rows)-g.tail:]
+		keep := max(0, len(head)-over-1)
+		more := sideRow{lines: []string{dimStyle.Render(fmt.Sprintf("+%d more", len(head)-keep))}}
+		g.rows = slices.Concat(head[:keep:keep], []sideRow{more}, tail)
 		g.fixed = true
 	}
 
@@ -637,9 +624,6 @@ func (m *Model) openRows(it sideItems, width, room int) ([]string, []sideTarget)
 		}
 		if g.head != "" {
 			rows, targets = append(rows, dimStyle.Render(g.head)), append(targets, sideTarget{})
-		}
-		for _, line := range g.lead {
-			rows, targets = append(rows, line), append(targets, sideTarget{})
 		}
 		for _, r := range g.rows {
 			for _, line := range r.lines {

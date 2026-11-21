@@ -97,7 +97,7 @@ func TestAWaitingWorkerStaysUnderItsParentAndOutOfNeedsYou(t *testing.T) {
 	}
 }
 
-func TestThisSessionNamesTheBoxWithItsTopicAndWorkersUnderneathAndOnlyTheWorkersAreStops(t *testing.T) {
+func TestThisSessionNamesTheBoxAndClosesTheSessionsListWithItsWorkersUnderIt(t *testing.T) {
 	m, _ := harness(t, 140, 30)
 	m.Registry = registry.New(t.TempDir(), "here", "/tmp/here")
 	me, ws := "me", "pool-3"
@@ -116,31 +116,27 @@ func TestThisSessionNamesTheBoxWithItsTopicAndWorkersUnderneathAndOnlyTheWorkers
 	if !strings.HasPrefix(lines[0], panelLead+"pool-3 ") {
 		t.Errorf("the box is not titled with this session's workspace:\n%s", ansi.Strip(box))
 	}
-	if top, worker, sessions := at("fix the sidebar"), at("ABC-1"), at("SESSIONS"); top != 1 || worker < top || worker > sessions || at("here") >= 0 {
-		t.Errorf("the topic, then this session's worker, do not come before SESSIONS:\n%s", ansi.Strip(box))
+	if sessions, other, self, worker := at("SESSIONS"), at("pane"), at("fix the sidebar"), at("ABC-1"); sessions < 0 || other < sessions || self < other || worker < self || worker != len(lines)-2 {
+		t.Errorf("this session and its worker do not close the SESSIONS list:\n%s", ansi.Strip(box))
 	}
-	for i := 1; i < at("ABC-1"); i++ {
-		if targets[i-1] != (sideTarget{}) {
-			t.Errorf("topic row %q goes somewhere: %+v", lines[i], targets[i-1])
-		}
-	}
-	if stops := sideStops(targets); len(stops) == 0 || !strings.Contains(lines[stops[0].first+1], "ABC-1") {
-		t.Errorf("the cursor's first stop is not this session's worker:\n%s", ansi.Strip(box))
+	if targets[at("fix the sidebar")-1].session != "me" {
+		t.Errorf("this session's row is not a stop for this session: %+v", targets[at("fix the sidebar")-1])
 	}
 }
 
-func TestAWorkerAttachedToNamesItsParentUnderItsTopic(t *testing.T) {
-	m, _ := harness(t, 140, 30)
+func TestACutSessionsListKeepsThisSessionLast(t *testing.T) {
+	m, _ := harness(t, 140, 12)
 	m.Registry = registry.New(t.TempDir(), "here", "/tmp/here")
-	worker, parent := "ABC-1", "p1"
-	m.Registry.Publish(registry.Patch{Worker: &worker, ParentSession: &parent})
 	m.setSidebar(true)
-	send(m, SessionsMsg{Sessions: []registry.Info{{PID: 3, Name: "pane", Topic: "plan the release", Session: "p1", State: registry.Working}}})
-	m.snap.Topic = "cut the branch"
-	lines := strings.Split(plainBox(m), "\n")
-	top := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "cut the branch") })
-	if top < 0 || !strings.Contains(lines[top+1], "under plan the release") {
-		t.Errorf("the attached worker's topic is not followed by its parent:\n%s", strings.Join(lines, "\n"))
+	var others []registry.Info
+	for i := range 12 {
+		others = append(others, registry.Info{PID: 10 + i, Name: fmt.Sprintf("pane%d", i), State: registry.Working})
+	}
+	send(m, SessionsMsg{Sessions: others})
+	box := plainBox(m)
+	more, here := strings.Index(box, "more"), strings.Index(box, "● here")
+	if more < 0 || here < more {
+		t.Errorf("the cut list does not end with this session after its +N more row:\n%s", box)
 	}
 }
 
@@ -151,6 +147,7 @@ func TestTheCursorOnThisSessionsWorkerOpensItsPopup(t *testing.T) {
 	m.Registry.Publish(registry.Patch{Session: &me})
 	send(m, SessionsMsg{Sessions: []registry.Info{{PID: 2, Name: "headless", Worker: "ABC-1", ParentSession: "me", State: registry.Working}}})
 	cmdE(m)
+	press(m, "down")
 	if s, _, ok := m.focusedSession(); !ok || s.PID != 2 {
 		t.Fatalf("the cursor on this session's worker finds no session for the popup: %+v %v", s, ok)
 	}

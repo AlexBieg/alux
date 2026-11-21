@@ -2681,8 +2681,8 @@ func TestOtherSessionsAreListedInTheBox(t *testing.T) {
 	if a := strings.Index(box, "aaa"); a < need || a > sessions {
 		t.Errorf("the waiting pane is not under NEEDS YOU:\n%s", box)
 	}
-	if !strings.HasPrefix(box, panelLead+"pool-1 ") || strings.Contains(box[sessions:], "here") {
-		t.Errorf("this pane's workspace does not title the box, or the pane is still listed under SESSIONS:\n%s", box)
+	if !strings.HasPrefix(box, panelLead+"pool-1 ") || strings.Index(box, "here") < strings.Index(box, "zzz") {
+		t.Errorf("this pane's workspace does not title the box, or the pane is not last under SESSIONS:\n%s", box)
 	}
 	if strings.Contains(box, "(this)") || !strings.Contains(box[sessions:], "zzz") || !strings.Contains(box[sessions:], "done") {
 		t.Errorf("SESSIONS lacks the finished pane:\n%s", box)
@@ -2737,12 +2737,12 @@ func TestOnlySessionsWithATUIAttachedCarryTheBar(t *testing.T) {
 	}
 }
 
-func TestALoneSessionListsNoSessions(t *testing.T) {
+func TestALoneSessionListsOnlyItself(t *testing.T) {
 	m, _ := harness(t, 140, 30)
 	m.Registry = registry.New(t.TempDir(), "here", "/tmp/here")
 	m.sidebarOpen = true
 	settle(m)
-	if box := plainBox(m); strings.Contains(box, "SESSIONS") || !strings.Contains(box, "nothing running") {
+	if box := plainBox(m); !strings.Contains(box, "SESSIONS") || !strings.Contains(box, "● here") || strings.Contains(box, "nothing running") {
 		t.Errorf("with no other pane the box reads\n%s", box)
 	}
 }
