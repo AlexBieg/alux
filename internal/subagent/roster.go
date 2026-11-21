@@ -315,8 +315,8 @@ func (r *Roster) Stop(id int) error {
 // Context is what a detached run runs under: live for the whole session, cancelled when it ends.
 //
 // A detached run needs a context of its own that can still be cancelled; context.Background()
-// cannot be, and that is survivable only for an agent like the vault filer, which takes a lock
-// no other subagent wants. Agents that queue behind a per-agent lock detach by default, and
+// cannot be, and that is survivable only for an agent that takes a lock no other subagent
+// wants. Agents that queue behind a per-agent lock detach by default, and
 // without a cancellable context a queued run waits on a slot it may never get while the quit
 // path waits out its whole timeout.
 func (r *Roster) Context() context.Context {

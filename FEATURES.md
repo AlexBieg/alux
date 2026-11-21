@@ -19,7 +19,6 @@ keys, see [README.md](README.md).
 - [Code review](#code-review)
 - [Record store](#record-store)
 - [Vault](#vault)
-- [Vault-to-record migration](#vault-to-record-migration)
 - [Background jobs](#background-jobs)
 - [Workflow mining](#workflow-mining)
 - [MCP](#mcp)
@@ -117,7 +116,6 @@ Some tools are offered only when their feature is configured.
 | `workers`, `worker_start`, `worker_stop`, `worker_reply`, `worker_message` | List, start and stop headless workers, answer a child's question, and steer a child with a message | cmd/alux |
 | `vault_search`, `vault_read` | Search and read the markdown vault | agent, vault |
 | `vault_record`, `vault_record_read` | Write and read the record store | agent, records |
-| `vault_migration` | Vault-to-record migration ledger | agent, records |
 | `web_search`, `web_fetch` | Search the web; fetch a page to a cached markdown handle | agent, web |
 | `browser` | Drive a headless browser | agent |
 | `calendar_list_writable`, `calendar_list_events`, `calendar_create_event`, `calendar_delete_event` | macOS calendars | agent, calendar |
@@ -383,7 +381,6 @@ Some tools are offered only when their feature is configured.
 | review | Reviews one PR locally through an optional persona; cannot post |
 | walkthrough | Chat about one review finding (finding chat) |
 | curator | Scheduled `record-cleanup` |
-| migrator | One vault note into the record store per run; no web tools |
 | research-digest | Weekly harness-engineering digest |
 
 - **Coder workspaces**: each coder starts at `@-` or a freshly fetched
@@ -617,18 +614,6 @@ The larger skills are flows built from sub-skills (`dev-*`, `pr-review-*`,
 - **`/vault`**: index status and rebuild.
 - **Narrow internal write surface** (create, append, exact replace) behind a
   machine-wide lock.
-
-## Vault-to-record migration
-
-`records`, `agent`, `subagent`
-
-- **Ledger**: per-note pending, in_progress, done, skipped or failed.
-  Seeding is idempotent and reports notes that vanished.
-- **Claims**: token-guarded, with a 1-hour expiry.
-- **`vault_migration` tool**: seed, claim, finish, status.
-- **Auto-migrate** (`auto_migrate: true`): reading a pending note starts a
-  background migrator. A done note's records are appended to the read.
-- **Migrator subagent**, with no web tools.
 
 ## Background jobs
 

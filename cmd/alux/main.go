@@ -301,7 +301,7 @@ func run() error {
 	// weakened form.
 	defs := []*subagent.Definition{
 		subagent.Research(), subagent.Coder(mcp), subagent.PairedCoder(mcp),
-		subagent.Reviewer(reviewerTools, reviewerHandlers), subagent.Migrator(), subagent.Curator(), subagent.Digest(), subagent.Verifier(),
+		subagent.Reviewer(reviewerTools, reviewerHandlers), subagent.Curator(), subagent.Digest(), subagent.Verifier(),
 	}
 	agents, err := subagent.NewManager(roster, defs...)
 	if err != nil {
@@ -368,9 +368,6 @@ func run() error {
 
 	handlers := merge(agent.BuiltinHandlers(), agents.Handlers(), shells.Handlers(), prHandlers, draftHandlers, landHandlers)
 	handlers[workersTool] = workersHandler(project.Origin())
-	if agents.Has("migrator") && agent.AutoMigrateOn() {
-		handlers["vault_read"] = agent.AutoMigrate(handlers["vault_read"], agents.StartMigration)
-	}
 
 	// Read once at boot: the search tool is non-deferred, so adding it mid-session would cost a cache miss.
 	deferred := mcpclient.LoadDeferred()

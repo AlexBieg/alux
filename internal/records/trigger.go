@@ -13,7 +13,7 @@ import (
 var (
 	triggerKeys = []string{"agent", "always", "bash", "path", "repo", "tool", "topic"}
 	// TriggerAgents are the subagent names a trigger's agent key may give.
-	TriggerAgents = []string{"coder", "curator", "migrator", "navigator", "pair", "research", "review", "verifier", "walkthrough"}
+	TriggerAgents = []string{"coder", "curator", "navigator", "pair", "research", "review", "verifier", "walkthrough"}
 )
 
 // A trigger is a list of clauses: the rule applies when any clause matches, and a clause matches when all its keys do.

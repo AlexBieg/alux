@@ -23,7 +23,10 @@ import (
 const (
 	curatorName  = "curator"
 	curatorSkill = "record-cleanup"
+	curatorModel = "claude-sonnet-5-5"
 )
+
+func curatorModelName() string { return curatorModel }
 
 // Curator is nil without a record store, so it is never offered half-equipped.
 func Curator() *Definition {
@@ -40,7 +43,7 @@ func Curator() *Definition {
 		System:     curatorPrompt,
 		Tools:      curatorTools,
 		Handlers:   curatorHandlers(),
-		Model:      migratorModelName,
+		Model:      curatorModelName,
 		Policy:     readOnlyShell(curatorName),
 		Background: true,
 		Commands:   &guardian.Criteria{Agent: curatorName, Allowed: []guardian.Category{guardian.Read}, Threshold: guardian.ReadOnlyThreshold},
@@ -96,7 +99,7 @@ func curatorHandlers() map[string]agent.Handler {
 	handlers := readOnlyHandlers()
 	for _, set := range []map[string]agent.Handler{
 		agent.VaultHandlers(),
-		agent.RecordHandlersAs(curatorName, migratorModelName),
+		agent.RecordHandlersAs(curatorName, curatorModelName),
 		agent.RecordReadHandlers(),
 	} {
 		for name, handler := range set {

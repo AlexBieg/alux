@@ -485,6 +485,8 @@ func NewManager(roster *Roster, defs ...*Definition) (*Manager, error) {
 // tool's enum presents them in.
 func (m *Manager) Names() []string { return m.order }
 
+func (m *Manager) Has(name string) bool { _, ok := m.defs[name]; return ok }
+
 func (m *Manager) notify(text string) {
 	if m.Notify != nil {
 		m.Notify(text)

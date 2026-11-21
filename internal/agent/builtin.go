@@ -28,7 +28,6 @@ func BuiltinTools() []anthropic.ToolUnionParam {
 	tools = append(tools, VaultTools()...)
 	tools = append(tools, RecordTools()...)
 	tools = append(tools, RecordReadTools()...)
-	tools = append(tools, MigrationTools()...)
 	tools = append(tools, CalendarTools()...)
 	tools = append(tools, BrowserTools()...)
 	return append(tools, WebTools()...)
@@ -112,9 +111,6 @@ func BuiltinHandlers() map[string]Handler {
 		handlers[name] = handler
 	}
 	for name, handler := range RecordReadHandlers() {
-		handlers[name] = handler
-	}
-	for name, handler := range MigrationHandlers() {
 		handlers[name] = handler
 	}
 	for name, handler := range CalendarHandlers() {
