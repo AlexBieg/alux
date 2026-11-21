@@ -123,7 +123,44 @@ func TestThisSessionNamesTheBoxAndClosesTheSessionsListWithItsWorkersUnderIt(t *
 		t.Errorf("this session's row is not a stop for this session: %+v", targets[at("fix the sidebar")-1])
 	}
 	if self := at("fix the sidebar"); !strings.Contains(lines[self-1], "── you ─") || !strings.Contains(lines[self], ownBar+"●") || strings.Contains(lines[at("pane")], ownBar) {
-		t.Errorf("only this session's row should sit under the you rule behind the heavy bar:\n%s", ansi.Strip(box))
+		t.Errorf("only this session's row should sit under the you rule behind its own bar:\n%s", ansi.Strip(box))
+	}
+}
+
+func TestAnAttachedWorkerSitsNestedUnderItsParentBelowTheYouRule(t *testing.T) {
+	m, _ := harness(t, 140, 30)
+	m.Registry = registry.New(t.TempDir(), "here", "/tmp/here")
+	worker, parent := "ABC-1", "p1"
+	m.Registry.Publish(registry.Patch{Worker: &worker, ParentSession: &parent})
+	m.setSidebar(true)
+	send(m, SessionsMsg{Sessions: []registry.Info{
+		{PID: 3, Name: "pane", Topic: "plan the release", Session: "p1", State: registry.Waiting},
+		{PID: 4, Name: "other", State: registry.Working},
+	}})
+	lines := strings.Split(plainBox(m), "\n")
+	at := func(s string) int {
+		return slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, s) })
+	}
+	rule, top, me := at("── you ─"), at("plan the release"), at("ABC-1")
+	if rule < 0 || at("other") > rule || top != rule+1 || me <= top || !strings.Contains(lines[me], ownBar+"╰") {
+		t.Errorf("the parent does not open the you section with this worker nested under it:\n%s", strings.Join(lines, "\n"))
+	}
+}
+
+func TestAWorkerOfAWaitingParentNestsUnderItInNeedsYou(t *testing.T) {
+	m, _ := harness(t, 140, 30)
+	m.Registry = registry.New(t.TempDir(), "here", "/tmp/here")
+	m.setSidebar(true)
+	send(m, SessionsMsg{Sessions: []registry.Info{
+		{PID: 2, Name: "headless", Worker: "ABC-1", ParentSession: "p1", State: registry.Working},
+		{PID: 1, Name: "pane", Session: "p1", State: registry.Waiting},
+	}})
+	lines := strings.Split(plainBox(m), "\n")
+	parent := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "pane") })
+	worker := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "ABC-1") })
+	sessions := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "SESSIONS") })
+	if parent < 0 || worker != parent+1 || worker > sessions || !strings.Contains(lines[worker], "╰") {
+		t.Errorf("the worker is not nested under its waiting parent in NEEDS YOU:\n%s", strings.Join(lines, "\n"))
 	}
 }
 

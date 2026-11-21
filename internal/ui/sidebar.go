@@ -272,9 +272,9 @@ type sideItems struct {
 	land     []subagent.Run
 	procs    []procs.Info
 	skill    *session.SkillView
-	// own is this session, whose name titles the box; it and ownWorkers, its children, close the SESSIONS list.
+	// own is this session, whose name titles the box; mine, its family tree from its topmost running ancestor, closes the SESSIONS list.
 	own          *registry.Info
-	ownWorkers   []registry.Info
+	mine         []registry.Info
 	sessions     []registry.Info
 	needSessions []registry.Info
 	// nested is each child drawn under its parent's row.
@@ -299,11 +299,11 @@ func (it *sideItems) nestWorkers() {
 		if w.ParentSession == "" || it.nested[w.PID] {
 			continue
 		}
-		if list, _ := find(w.ParentSession, w.PID, &it.sessions); list == nil {
+		if list, _ := find(w.ParentSession, w.PID, &it.needSessions, &it.sessions); list == nil {
 			continue
 		}
 		it.sessions = slices.DeleteFunc(it.sessions, func(s registry.Info) bool { return s.PID == w.PID })
-		list, i := find(w.ParentSession, w.PID, &it.sessions)
+		list, i := find(w.ParentSession, w.PID, &it.needSessions, &it.sessions)
 		at := i + 1
 		for at < len(*list) && it.nested[(*list)[at].PID] {
 			at++
@@ -311,6 +311,34 @@ func (it *sideItems) nestWorkers() {
 		*list = slices.Insert(*list, at, w)
 		it.nested[w.PID] = true
 	}
+}
+
+// takeMine moves this session's topmost running ancestor, with everything nested under it, out of the lists into mine.
+func (it *sideItems) takeMine(own int) {
+	at := func(match func(registry.Info) bool) (*[]registry.Info, int) {
+		for _, list := range []*[]registry.Info{&it.needSessions, &it.sessions} {
+			if i := slices.IndexFunc(*list, match); i >= 0 {
+				return list, i
+			}
+		}
+		return nil, -1
+	}
+	list, i := at(func(s registry.Info) bool { return s.PID == own })
+	if list == nil {
+		return
+	}
+	self := (*list)[i]
+	it.own = &self
+	for it.nested[(*list)[i].PID] {
+		parent := (*list)[i].ParentSession
+		list, i = at(func(s registry.Info) bool { return s.Session == parent })
+	}
+	j := i + 1
+	for j < len(*list) && it.nested[(*list)[j].PID] {
+		j++
+	}
+	it.mine = slices.Clone((*list)[i:j])
+	*list = slices.Delete(*list, i, j)
 }
 
 func (m *Model) sideItems() sideItems {
@@ -327,18 +355,7 @@ func (m *Model) sideItems() sideItems {
 			}
 		}
 		it.nestWorkers()
-		if i := slices.IndexFunc(it.sessions, func(s registry.Info) bool { return s.PID == own }); i >= 0 {
-			self := it.sessions[i]
-			it.own = &self
-			mine := map[string]bool{self.Session: true}
-			j := i + 1
-			for ; j < len(it.sessions) && it.nested[it.sessions[j].PID] && mine[it.sessions[j].ParentSession]; j++ {
-				mine[it.sessions[j].Session] = true
-			}
-			it.ownWorkers = slices.Clone(it.sessions[i+1 : j])
-			it.sessions = slices.Delete(it.sessions, i, j)
-			delete(it.nested, own)
-		}
+		it.takeMine(own)
 	}
 	needs := false
 	for _, run := range m.tileRuns() {
@@ -442,7 +459,8 @@ func (m *Model) railRows(it sideItems) []string {
 	if v := it.skill; v != nil {
 		rows = append(rows, lipgloss.NewStyle().Foreground(skillColor(v)).Render(skillGlyph)+strconv.Itoa(min(skillDone(v), sideCountMax)))
 	}
-	if others := append(slices.Clone(it.ownWorkers), it.sessions...); len(others) > 0 {
+	others := slices.DeleteFunc(slices.Concat(it.mine, it.sessions), func(s registry.Info) bool { return it.own != nil && s.PID == it.own.PID })
+	if len(others) > 0 {
 		add(sessionGlyph, m.sessionTone(mostUrgentSession(others)), len(others))
 	}
 	if len(rows) == 0 {
@@ -519,11 +537,11 @@ func (m *Model) openRows(it sideItems, width, room int) ([]string, []sideTarget)
 	}
 	var need, agents, land, commands, skill, sessions, myPRs []sideRow
 	need = m.paneSideRows(it, it.needSessions, width)
-	list := it.sessions
-	if it.own != nil {
-		self := *it.own
-		self.Topic = cmp.Or(m.snap.Topic, self.Topic)
-		list = slices.Concat(list, []registry.Info{self}, it.ownWorkers)
+	list := slices.Concat(it.sessions, it.mine)
+	for i := len(it.sessions); i < len(list); i++ {
+		if list[i].PID == it.own.PID {
+			list[i].Topic = cmp.Or(m.snap.Topic, list[i].Topic)
+		}
 	}
 	sessions = m.paneSideRows(it, list, width)
 	ownRows := len(list) - len(it.sessions)
