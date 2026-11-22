@@ -763,6 +763,46 @@ func TestExpansionHappensOnRelease(t *testing.T) {
 	}
 }
 
+func TestClickingAURLInTheTranscriptOpensItInTheBrowser(t *testing.T) {
+	var opened []string
+	was := openURL
+	openURL = func(url string) error { opened = append(opened, url); return nil }
+	t.Cleanup(func() { openURL = was })
+	tap := func(m *Model, word string) {
+		row := rowContaining(t, m, word)
+		col := strings.Index(ansi.Strip(strings.Split(screen(m), "\n")[row]), word)
+		clickAt(m, col, row)
+		_, cmd := m.Update(tea.MouseReleaseMsg{Button: tea.MouseLeft, X: col, Y: row})
+		runCmd(m, cmd)
+	}
+	cases := []struct {
+		name string
+		push func(*session.Session)
+	}{
+		{"markdown reply", func(s *session.Session) { s.PushAssistantForTest("See https://example.com/a_(b). Thanks") }},
+		{"plain tool output", func(s *session.Session) {
+			pushTool(s, "$ open", "See https://example.com/a_(b). Thanks\n"+numberedLines(10))
+		}},
+	}
+	for _, c := range cases {
+		opened = nil
+		m, s := harness(t, 80, 24)
+		c.push(s)
+		settle(m)
+		if c.name == "plain tool output" {
+			expand(t, m, rowContaining(t, m, "$ open"))
+		}
+		tap(m, "example.com")
+		if len(opened) != 1 || opened[0] != "https://example.com/a_(b)" {
+			t.Errorf("%s: opened %v, want the URL without the full stop", c.name, opened)
+		}
+		tap(m, "Thanks")
+		if len(opened) > 1 {
+			t.Errorf("%s: a click off the URL opened %v", c.name, opened[1:])
+		}
+	}
+}
+
 // A drag selects a range across rows, and the release copies it. Asking the terminal for the
 // mouse takes its own selection away, so the pane owes the user this itself.
 func TestDraggingSelectsARangeAcrossRows(t *testing.T) {

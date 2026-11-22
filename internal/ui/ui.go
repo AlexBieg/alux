@@ -776,6 +776,11 @@ func (m *Model) onMouseUp(msg tea.MouseReleaseMsg) tea.Cmd {
 	if !m.sel.empty() {
 		return m.copySelection()
 	}
+	if pt := m.sel.anchor; pt.line >= 0 && pt.line < len(m.content.lines) {
+		if url := linkAt(m.content.lines[pt.line], pt.col); url != "" {
+			return func() tea.Msg { return openedMsg{err: openURL(url)} }
+		}
+	}
 	if s, ok := m.nameAt(m.sel.anchor); ok {
 		m.session.Show(s.id + " — " + s.name)
 		return nil

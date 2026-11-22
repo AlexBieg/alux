@@ -14,6 +14,7 @@ package ui
 
 import (
 	"image/color"
+	"regexp"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -81,6 +82,45 @@ func cellsOf(line string) uv.Line {
 	buf.Method = ansi.GraphemeWidth
 	uv.NewStyledString(line).Draw(buf, uv.Rect(0, 0, w, 1))
 	return buf.Line(0)
+}
+
+var bareURL = regexp.MustCompile(`https?://[^\s<>"'` + "`" + `]+`)
+
+// linkAt is the URL drawn at col of line: the cell's own hyperlink, else a bare URL written there.
+func linkAt(line string, col int) string {
+	cells := cellsOf(line)
+	if col < 0 || col >= len(cells) {
+		return ""
+	}
+	if url := cells[col].Link.URL; url != "" {
+		return url
+	}
+	plain := ansi.Strip(line)
+	for _, s := range bareURL.FindAllStringIndex(plain, -1) {
+		url := trimURL(plain[s[0]:s[1]])
+		from := ansi.StringWidth(plain[:s[0]])
+		if col >= from && col < from+ansi.StringWidth(url) {
+			return url
+		}
+	}
+	return ""
+}
+
+// trimURL drops the sentence punctuation a URL written in prose is usually followed by, keeping a
+// closing bracket the URL itself opened.
+func trimURL(url string) string {
+	for url != "" {
+		last := url[len(url)-1]
+		switch {
+		case strings.IndexByte(".,;:!?*_", last) >= 0:
+		case last == ')' && strings.Count(url, "(") < strings.Count(url, ")"):
+		case last == ']' && strings.Count(url, "[") < strings.Count(url, "]"):
+		default:
+			return url
+		}
+		url = url[:len(url)-1]
+	}
+	return url
 }
 
 // highlightLines returns lines with the selected range painted. Rows outside the range are
