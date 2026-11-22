@@ -163,6 +163,9 @@ func TestThisSessionNamesTheBoxAndClosesTheSessionsListWithItsWorkersUnderIt(t *
 	if self := at("fix the sidebar"); !strings.Contains(lines[self-1], "── you ─") || !strings.Contains(lines[self], attachedBar+"●") {
 		t.Errorf("this session's row should sit under the you rule behind the attached bar:\n%s", ansi.Strip(box))
 	}
+	if self, other := at("fix the sidebar"), at("pane"); strings.Contains(lines[self]+lines[self+1], "▝") || !strings.Contains(lines[other]+lines[other+1], "▝") {
+		t.Errorf("only other sessions' rows should draw an alux, not this one's:\n%s", ansi.Strip(box))
+	}
 }
 
 func TestAnAttachedWorkerSitsNestedUnderItsParentBelowTheYouRule(t *testing.T) {

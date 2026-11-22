@@ -844,6 +844,11 @@ func (m *Model) sessionSideRow(s registry.Info, width int) sideRow {
 	word := dimStyle.Render(withModel(s.Model, sessionWord(s)))
 	hat, face := m.sessionPose(s)
 	tile := [2]string{glyph + " " + sessionHatStyle(s.Session).Render(hat), "  " + aluxFace.Render(face)}
+	short := glyph + " " + aluxFace.Render(strings.TrimPrefix(face, " "))
+	// This pane's own alux already stands at the corner of its transcript.
+	if s.PID == m.Registry.OwnPID() {
+		tile, short = [2]string{glyph, " "}, glyph
+	}
 	lines := tiledTitleRows(tile, name, ink, width, sessionTitleRows)
 	wordW := ansi.StringWidth(word)
 	left := "  "
@@ -856,7 +861,7 @@ func (m *Model) sessionSideRow(s registry.Info, width int) sideRow {
 	if place != "" {
 		right = place + " " + word
 	}
-	compact := inkedGlyphRow(glyph+" "+aluxFace.Render(strings.TrimPrefix(face, " ")), name, ink, right, width)
+	compact := inkedGlyphRow(short, name, ink, right, width)
 	return sideRow{lines: lines, compact: compact, target: target}
 }
 

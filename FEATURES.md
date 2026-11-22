@@ -692,7 +692,8 @@ The larger skills are flows built from sub-skills (`dev-*`, `pr-review-*`,
   PR in the browser.
   It collapses to a glyph rail when narrow; agents and sessions get hashed
   hats and colours, a session's matching the mascot in its own pane, and its
-  face shows its state. A pair is bracketed. A child is drawn under its parent's row,
+  face shows its state. This session's row has no mascot, since its own
+  stands in the transcript's corner. A pair is bracketed. A child is drawn under its parent's row,
   waiting or not: its prompts reach the user through the parent, so it never
   joins NEEDS YOU.
 - **Expanded panel** overlay, hosting:
