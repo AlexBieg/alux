@@ -85,6 +85,29 @@ func TestAnAttachedTUINeverWritesTheEntryOfTheSessionItDrives(t *testing.T) {
 	}
 }
 
+func TestAnAttachedTUIWatchSeesTheServedSessionSwitchModels(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := filepath.Join(home, ".cache", "alux", "sessions")
+	server := os.Getppid()
+	writeEntry(t, dir, Info{PID: server, Name: "served", Model: "claude-opus-5-5"})
+	r := Attached(server, func(Patch) {})
+
+	updates := make(chan []Info, 8)
+	stop := r.Watch(20*time.Millisecond, func(others []Info) { updates <- others })
+	defer stop()
+	<-updates
+	writeEntry(t, dir, Info{PID: server, Name: "served", Model: "claude-sonnet-5-5"})
+	select {
+	case <-updates:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the watch never reported the switch")
+	}
+	if got := r.Own().Model; got != "claude-sonnet-5-5" {
+		t.Errorf("own model = %q, want the switched one", got)
+	}
+}
+
 // The bar has to show what a session is doing now, not what it last wrote to disk. Reading the
 // stored entry instead would render one frame stale on every transition.
 func TestAllUsesTheLiveStateNotTheStoredOne(t *testing.T) {

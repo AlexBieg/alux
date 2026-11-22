@@ -347,7 +347,8 @@ func (r *Registry) Watch(interval time.Duration, onChange func([]Info)) (stop fu
 		first := true
 		for {
 			others := r.Others()
-			if key := fingerprint(others); first || key != last {
+			r.syncModel()
+			if key := fingerprint(others) + r.Own().Model; first || key != last {
 				first, last = false, key
 				onChange(others)
 			}
@@ -359,6 +360,25 @@ func (r *Registry) Watch(interval time.Duration, onChange func([]Info)) (stop fu
 		}
 	}()
 	return sync.OnceFunc(func() { close(done) })
+}
+
+// syncModel takes the model from the entry of the session an attached TUI drives: only that
+// session switches it, so the pane's own copy goes stale.
+func (r *Registry) syncModel() {
+	if r.forward == nil {
+		return
+	}
+	data, err := os.ReadFile(r.ownFile())
+	if err != nil {
+		return
+	}
+	var stored Info
+	if json.Unmarshal(data, &stored) != nil {
+		return
+	}
+	r.mu.Lock()
+	r.own.Model = stored.Model
+	r.mu.Unlock()
 }
 
 func fingerprint(sessions []Info) string {
