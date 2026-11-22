@@ -2,6 +2,7 @@ package session
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -37,6 +38,27 @@ func TestTheTodoListRidesTheNextPromptUntilANewSessionClearsIt(t *testing.T) {
 	}
 	if prompt := lastUserText(t, server); strings.Contains(prompt, "wire the handler") {
 		t.Errorf("a new session's prompt carries the old list:\n%s", prompt)
+	}
+}
+
+func TestClearingTheTodoListShowsItsFinalStateInTheTranscript(t *testing.T) {
+	s, _ := newTestSession(t,
+		mockapi.Turn{Tools: []mockapi.ToolUse{{ID: "t1", Name: "todo", Input: map[string]any{"ops": []any{
+			map[string]any{"op": "add", "text": "wire the handler"},
+			map[string]any{"op": "add", "text": "write the docs"},
+			map[string]any{"op": "done", "id": 1},
+			map[string]any{"op": "clear"},
+		}}}}},
+		mockapi.Turn{Text: "cleared"},
+	)
+	s.Submit("plan it")
+	snap := settled(t, s, "cleared")
+	if len(snap.Todos) != 0 {
+		t.Errorf("snapshot todos = %+v, want none", snap.Todos)
+	}
+	want := "☑ 1 wire the handler\n☐ 2 write the docs"
+	if !slices.ContainsFunc(snap.Items, func(it Item) bool { return it.Kind == KindTool && it.Body == want }) {
+		t.Errorf("no transcript box shows the cleared list %q:\n%+v", want, snap.Items)
 	}
 }
 

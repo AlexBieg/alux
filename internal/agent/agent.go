@@ -850,7 +850,7 @@ func (a *Agent) runTool(ctx context.Context, call Call, cb Callbacks) (res anthr
 		return a.compose(ctx, call, cb)
 	}
 	if call.Name == TodoTool && a.Todos != nil {
-		return a.todo(call)
+		return a.todo(call, cb)
 	}
 	// Ahead of the gate, so the person is never asked to approve a call the agent may withdraw.
 	if held := a.holdForRules(ctx, call, cb); held != nil {

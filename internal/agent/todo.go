@@ -63,20 +63,29 @@ type todoOp struct {
 	Reason string `json:"reason"`
 }
 
-// apply runs every op or none of them.
-func (t *Todos) apply(ops []todoOp) error {
+// apply runs every op or none of them, and returns the list as it stood before each clear.
+func (t *Todos) apply(ops []todoOp) ([][]TodoItem, error) {
 	t.mu.Lock()
 	items, next := append([]TodoItem(nil), t.items...), t.next
+	var cleared [][]TodoItem
 	for i, op := range ops {
+		if op.Op == "clear" {
+			if len(items) == 0 {
+				t.mu.Unlock()
+				return nil, fmt.Errorf("op %d (clear): the list is already empty; no op in this call was applied", i+1)
+			}
+			cleared, items = append(cleared, items), nil
+			continue
+		}
 		if err := applyOp(&items, &next, op); err != nil {
 			t.mu.Unlock()
-			return fmt.Errorf("op %d (%s): %w; no op in this call was applied", i+1, op.Op, err)
+			return nil, fmt.Errorf("op %d (%s): %w; no op in this call was applied", i+1, op.Op, err)
 		}
 	}
 	t.items, t.next = items, next
 	t.mu.Unlock()
 	t.changed()
-	return nil
+	return cleared, nil
 }
 
 func applyOp(items *[]TodoItem, next *int, op todoOp) error {
@@ -109,7 +118,7 @@ func applyOp(items *[]TodoItem, next *int, op todoOp) error {
 		}
 		*items = append((*items)[:i], (*items)[i+1:]...)
 	default:
-		return fmt.Errorf("unknown op; use add, start, done or remove")
+		return fmt.Errorf("unknown op; use add, start, done, remove or clear")
 	}
 	return nil
 }
@@ -123,8 +132,9 @@ func (t *Todos) Open() bool {
 	return false
 }
 
-func (t *Todos) Render() string {
-	items := t.Items()
+func (t *Todos) Render() string { return renderTodos(t.Items()) }
+
+func renderTodos(items []TodoItem) string {
 	if len(items) == 0 {
 		return "The todo list is empty."
 	}
@@ -158,7 +168,8 @@ var todoParam = anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{
 	Description: anthropic.String("Keep a checklist of the pieces of work you have taken on, when a task has several steps. " +
 		"The harness holds the list: add returns a new item's id, and every call returns the whole list. Several ops go in " +
 		"one call and apply all or none. Mark an item in_progress with start when you begin it and done as soon as it is " +
-		"finished, not in a batch at the end. remove needs a reason, for an item that no longer applies. The list is " +
+		"finished, not in a batch at the end. remove needs a reason, for an item that no longer applies. clear empties " +
+		"the whole list, showing the user its final state: call it once the list is done or abandoned. The list is " +
 		"attached to each new user message while anything on it is open."),
 	InputSchema: anthropic.ToolInputSchemaParam{
 		Properties: map[string]any{
@@ -168,7 +179,7 @@ var todoParam = anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{
 				"items": map[string]any{
 					"type": "object",
 					"properties": map[string]any{
-						"op":     map[string]any{"type": "string", "enum": []string{"add", "start", "done", "remove"}},
+						"op":     map[string]any{"type": "string", "enum": []string{"add", "start", "done", "remove", "clear"}},
 						"text":   map[string]any{"type": "string", "description": "add: the piece of work, in a short line."},
 						"id":     map[string]any{"type": "integer", "description": "start, done, remove: the item's id."},
 						"reason": map[string]any{"type": "string", "description": "remove: why the item no longer applies."},
@@ -182,7 +193,7 @@ var todoParam = anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{
 	},
 }}
 
-func (a *Agent) todo(call Call) anthropic.ContentBlockParamUnion {
+func (a *Agent) todo(call Call, cb Callbacks) anthropic.ContentBlockParamUnion {
 	var in struct {
 		Ops []todoOp `json:"ops"`
 	}
@@ -192,8 +203,12 @@ func (a *Agent) todo(call Call) anthropic.ContentBlockParamUnion {
 	if len(in.Ops) == 0 {
 		return failed(call.ID, fmt.Errorf("todo needs at least one op"))
 	}
-	if err := a.Todos.apply(in.Ops); err != nil {
+	cleared, err := a.Todos.apply(in.Ops)
+	if err != nil {
 		return anthropic.NewToolResultBlock(call.ID, err.Error()+"\n\n"+a.Todos.Render(), true)
+	}
+	for _, items := range cleared {
+		cb.toolResult(call.ID, "todo list cleared", renderTodos(items), KindSkill)
 	}
 	return ok(call.ID, a.Todos.Render())
 }
