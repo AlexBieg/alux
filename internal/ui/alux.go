@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"math/rand/v2"
 	"strconv"
 	"strings"
 	"time"
@@ -50,10 +51,11 @@ type aluxState struct {
 	unseen int // lowest item id not yet reacted to
 	primed bool
 	idle   time.Time
+	// hat and colour index aluxHats and aluxHatColors, drawn once when the pane opens.
+	hat, colour int
 }
 
 var (
-	aluxHat  = lipgloss.NewStyle().Foreground(lipgloss.Color("#C9B27C"))
 	aluxFace = lipgloss.NewStyle().Foreground(mutedColor)
 	aluxFeet = lipgloss.NewStyle().Foreground(mutedColor)
 )
@@ -63,10 +65,8 @@ const (
 	aluxHatRow    = " ▁▃▅▃▁ "
 	aluxHatLifted = " ▔▀▀▀▔ "
 	// Two question marks take turns hopping over his head while he waits on the user.
-	aluxAskLeft     = "  ?    "
-	aluxAskRight    = "    ?  "
-	aluxHatAskRight = " ▁▃▅▃▁?"
-	aluxHatAskLeft  = "?▁▃▅▃▁ "
+	aluxAskLeft  = "  ?    "
+	aluxAskRight = "    ?  "
 	// Eye holes sit in the upper half only: the head narrows below, so a lower hole opens onto its edge.
 	aluxEyesSad     = " ▝▄█▄▘ "
 	aluxEyesDoze    = " ▝███▘z"
@@ -96,11 +96,36 @@ const (
 var aluxBlank = strings.Repeat(" ", aluxWide)
 
 // runHats and hatColors dress each subagent run, picked by a hash of its id so a run keeps its hat;
-// the main alux keeps aluxHatRow. The colours stay clear of the state dot's green, yellow and red.
+// the main alux draws from the same pools plus his own. The colours stay clear of the state dot's
+// green, yellow and red. Every hat leaves its end cells blank for the question marks.
 var (
-	runHats   = []string{" ▄▄▄▄▄ ", " ▃▅▅▅▃ ", " ▁▅▁▅▁ ", " ▅▂▅▂▅ ", " ▁▅▅▅▁ ", " ▅▅▃▁▁ ", " ▂▄▄▃▁ "}
-	hatColors = []string{"#af87ff", "#d78700", "#ff87af", "#00afaf", "#87afd7", "#d7af87", "#d7afd7"}
+	runHats       = []string{" ▄▄▄▄▄ ", " ▃▅▅▅▃ ", " ▁▅▁▅▁ ", " ▅▂▅▂▅ ", " ▁▅▅▅▁ ", " ▅▅▃▁▁ ", " ▂▄▄▃▁ "}
+	hatColors     = []string{"#af87ff", "#d78700", "#ff87af", "#00afaf", "#87afd7", "#d7af87", "#d7afd7"}
+	aluxHats      = append([]string{aluxHatRow}, runHats...)
+	aluxHatColors = append([]string{"#C9B27C"}, hatColors...)
 )
+
+// dressAlux gives the main alux a random hat and colour.
+func dressAlux() aluxState {
+	return aluxState{hat: rand.IntN(len(aluxHats)), colour: rand.IntN(len(aluxHatColors))}
+}
+
+func (a *aluxState) hatRow() string { return aluxHats[a.hat] }
+
+func (a *aluxState) hatStyle() lipgloss.Style {
+	return lipgloss.NewStyle().Foreground(lipgloss.Color(aluxHatColors[a.colour]))
+}
+
+// askHat puts a question mark in the hat's blank end cell, right for n > 0.
+func askHat(hat string, n int) string {
+	cells := []rune(hat)
+	if n > 0 {
+		cells[len(cells)-1] = '?'
+	} else {
+		cells[0] = '?'
+	}
+	return string(cells)
+}
 
 func runHat(run int) string {
 	return runHats[mix(uint32(run))%uint32(len(runHats))]
@@ -333,8 +358,9 @@ func (m *Model) speaking() bool {
 func (m *Model) aluxRows() []string {
 	a := &m.alux
 	t := m.poseTick - a.at
+	worn, hatStyle := a.hatRow(), a.hatStyle()
 	top, topStyle := aluxBlank, aluxFace
-	hat, eyes, feet := aluxHatRow, aluxEyesUp, aluxFeetApart
+	hat, eyes, feet := worn, aluxEyesUp, aluxFeetApart
 	blinks, airborne := true, false
 	switch a.mood {
 	case moodTalk:
@@ -369,19 +395,19 @@ func (m *Model) aluxRows() []string {
 			feet = aluxFeetRight
 		}
 	case moodWeb:
-		hat, eyes, feet = tipHat(aluxHatRow, 1), aluxEyesUpRight, aluxFeetRight
+		hat, eyes, feet = tipHat(worn, 1), aluxEyesUpRight, aluxFeetRight
 	case moodDelegate:
 		if t >= aluxBeat && t < 2*aluxBeat {
-			top, topStyle, hat = aluxHatRow, aluxHat, aluxBlank
+			top, topStyle, hat = worn, hatStyle, aluxBlank
 		}
 	case moodNeed:
-		eyes, blinks, topStyle = aluxEyesUp, false, aluxHat
-		top, hat = aluxAskLeft, aluxHatAskRight
+		eyes, blinks, topStyle = aluxEyesUp, false, hatStyle
+		top, hat = aluxAskLeft, askHat(worn, 1)
 		if (t/aluxBeat)%2 == 1 {
-			top, hat = aluxAskRight, aluxHatAskLeft
+			top, hat = aluxAskRight, askHat(worn, -1)
 		}
 	case moodOops:
-		hat, eyes, feet, blinks = tipHat(aluxHatRow, -1), aluxEyesShut, aluxFeetShut, false
+		hat, eyes, feet, blinks = tipHat(worn, -1), aluxEyesShut, aluxFeetShut, false
 	case moodCancel:
 		eyes, feet, blinks = aluxArmsUp, aluxFeetShut, false
 	case moodDone:
@@ -392,7 +418,7 @@ func (m *Model) aluxRows() []string {
 		}
 		airborne = t >= aluxBeat && t < 2*aluxBeat-1
 	case moodDoze:
-		hat, eyes, feet, blinks = tipHat(aluxHatRow, 1), aluxEyesShut, aluxFeetSit, false
+		hat, eyes, feet, blinks = tipHat(worn, 1), aluxEyesShut, aluxFeetSit, false
 		top = "     z "
 		if (t/(2*aluxHold))%2 == 1 {
 			top = "      z"
@@ -413,7 +439,7 @@ func (m *Model) aluxRows() []string {
 	if airborne {
 		feet = aluxFeetShut
 	}
-	rows := []string{topStyle.Render(top), aluxHat.Render(hat), aluxFace.Render(eyes), aluxFeet.Render(feet)}
+	rows := []string{topStyle.Render(top), hatStyle.Render(hat), aluxFace.Render(eyes), aluxFeet.Render(feet)}
 	if airborne {
 		rows = append(rows[1:], aluxBlank)
 	}

@@ -104,6 +104,14 @@ func TestEveryHatFitsAndNoneIsTheAluxsOwn(t *testing.T) {
 	}
 }
 
+func TestEveryHatTheAluxCanWearLeavesRoomForHisQuestionMarks(t *testing.T) {
+	for _, hat := range aluxHats {
+		if cells := []rune(hat); cells[0] != ' ' || cells[len(cells)-1] != ' ' {
+			t.Errorf("hat %q fills an end cell the question marks need", hat)
+		}
+	}
+}
+
 func TestRunsSideBySideGetMixedHatsAndColours(t *testing.T) {
 	hats, colours := map[string]bool{}, map[string]bool{}
 	for id := 1; id <= 6; id++ {

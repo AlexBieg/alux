@@ -52,7 +52,7 @@ func TestTheWelcomeMascotStandsInTheSidebarAndSaysNotices(t *testing.T) {
 	m, _ := harness(t, 140, 40)
 	m.Setup = &Setup{}
 	m.layout()
-	if n := strings.Count(screen(m), aluxHatRow); n != 1 || aluxAt(m) < m.mainWidth() {
+	if n := strings.Count(screen(m), m.alux.hatRow()); n != 1 || aluxAt(m) < m.mainWidth() {
 		t.Fatalf("want him alone in the sidebar, found %d hats, his at column %d:\n%s", n, aluxAt(m), screen(m))
 	}
 	m.Notify("mcp: linear connected")

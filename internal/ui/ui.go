@@ -296,6 +296,7 @@ func New(s SessionClient) *Model {
 		input:       in,
 		note:        note,
 		spin:        sp,
+		alux:        dressAlux(),
 		viewport:    viewport.New(),
 		pane:        viewport.New(),
 		expanded:    map[int]bool{},
