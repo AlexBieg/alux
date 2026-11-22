@@ -502,34 +502,7 @@ const (
 
 var runGazes = []string{aluxEyesUp, aluxEyesUpLeft, aluxEyesUpRight}
 
-// runFace is a run's face, empty when the run has none to show.
-func (m *Model) runFace(run subagent.Run) string {
-	switch run.State {
-	case subagent.Running:
-		return gaze(run.ID, m.poseTick)
-	case subagent.Waiting:
-		if (m.poseTick/aluxBeat)%2 == 1 {
-			return aluxWaveDown
-		}
-		return aluxWaveUp
-	case subagent.Idle:
-		if (m.poseTick/(2*aluxHold))%2 == 1 {
-			return aluxEyesDoze
-		}
-		return aluxEyesShut
-	case subagent.Done:
-		if _, ok := m.flourishing(run.ID); ok {
-			return aluxEyesUp
-		}
-	case subagent.Failed:
-		if _, ok := m.flourishing(run.ID); ok {
-			return aluxEyesSad
-		}
-	}
-	return ""
-}
-
-// gaze offsets each run's hold by a hash of the run, so runs side by side never glance in step.
+// gaze offsets each session's hold by a hash of it, so sessions side by side never glance in step.
 func gaze(run, tick int) string {
 	h := mix(uint32(run))
 	hold := (uint32(tick) + h%gazeHold) / gazeHold

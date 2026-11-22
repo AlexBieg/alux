@@ -775,7 +775,7 @@ func navigatorWord(state subagent.State) string {
 }
 
 func (m *Model) agentSideRow(run subagent.Run, width int) sideRow {
-	tone, pose, paint, _ := m.runInk(run)
+	tone, crop, paint, _ := m.runInk(run)
 	name, kind, title := run.Label(), run.Agent, tileTitle(run)
 	if name == "" {
 		name = run.Agent
@@ -789,14 +789,14 @@ func (m *Model) agentSideRow(run subagent.Run, width int) sideRow {
 	if family := modelFamily(run.Model); family != "" {
 		kind += "·" + family
 	}
-	face, short := strings.Repeat(" ", aluxWide), ""
-	if pose != nil {
-		face, short = pose[0], pose[1]
+	top, bottom, short := aluxBlank, aluxBlank, ""
+	if crop != nil {
+		top, bottom, short = crop[0], crop[1], crop[2]
 	}
-	left := "  " + face + " " + dimStyle.Render(kind)
+	left := "  " + bottom + " " + dimStyle.Render(kind)
 	second := left + strings.Repeat(" ", max(1, width-ansi.StringWidth(left)-ansi.StringWidth(age))) + age
 	return sideRow{
-		lines:   []string{statusRow(tone, "", name, paint, width), second},
+		lines:   []string{statusRow(tone, top, name, paint, width), second},
 		compact: statusRow(tone, short, title, paint, width, age),
 		target:  sideTarget{run: run.ID},
 	}

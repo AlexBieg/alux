@@ -82,9 +82,9 @@ func (m *Model) animating() bool {
 	return false
 }
 
-// nextIdleFrame is the tick of the next change at rest: his blink or his doze's z, and an idle
-// run's dozing eyes. It depends on the tick alone, so a message at rest re-arms no timer; dozing
-// off waits for the blink after aluxDozeAfter.
+// nextIdleFrame is the tick of the next change at rest: his blink or his doze's z. It depends on
+// the tick alone, so a message at rest re-arms no timer; dozing off waits for the blink after
+// aluxDozeAfter.
 func (m *Model) nextIdleFrame() int {
 	t, next := m.poseTick, 0
 	soonest := func(at int) {
@@ -97,11 +97,6 @@ func (m *Model) nextIdleFrame() int {
 		soonest(nextBlinkChange(t))
 	case moodDoze:
 		soonest(nextTick(t, 2*aluxHold, m.alux.at%(2*aluxHold)))
-	}
-	for _, run := range m.tileRuns() {
-		if run.State == subagent.Idle {
-			soonest(nextTick(t, 2*aluxHold, 0))
-		}
 	}
 	return next
 }

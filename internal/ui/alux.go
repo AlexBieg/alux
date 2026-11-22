@@ -64,7 +64,6 @@ const (
 	aluxAskLeft  = "  ?    "
 	aluxAskRight = "    ?  "
 	// Eye holes sit in the upper half only: the head narrows below, so a lower hole opens onto its edge.
-	aluxEyesSad     = " ▝▄█▄▘ "
 	aluxEyesDoze    = " ▝███▘z"
 	aluxEyesUp      = " ▝▙█▟▘ "
 	aluxEyesShut    = " ▝███▘ "

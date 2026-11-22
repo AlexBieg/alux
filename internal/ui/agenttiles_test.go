@@ -70,18 +70,18 @@ func cellOf(t *testing.T, row []uv.Cell, text string) uv.Cell {
 	return row[len([]rune(plain.String()[:at]))]
 }
 
-func TestAnAgentIsItsNameOverItsFaceKindAndAge(t *testing.T) {
+func TestAnAgentIsItsCropBesideItsNameKindAndAge(t *testing.T) {
 	coder := running("a long task name here", 37, 40)
 	coder.Agent = "coder"
 	m, ids := tiledHarness(t, 140, running("btop style", 14, 40), coder)
 	box := strings.Split(plainBox(m), "\n")
 	for i, want := range []struct{ head, kind string }{
-		{"● btop style", "research"},
-		{"● a long task name", "coder"},
+		{"btop style", "research"},
+		{"a long task name", "coder"},
 	} {
 		_, row := boxLine(t, m, sideTarget{run: ids[i]})
 		head, under := box[row+1], box[row+2]
-		if !strings.Contains(head, want.head) {
+		if !strings.Contains(head, "● "+runCrop(m.snap.Runs[i]).art[0]+" "+want.head) {
 			t.Errorf("run %d's first line reads %q", i, head)
 		}
 		if !strings.Contains(under, " "+want.kind+" ") || !strings.HasSuffix(under, " 2m │") {
@@ -212,35 +212,30 @@ func TestTheFrameTakesTheViewedRunsColour(t *testing.T) {
 	}
 }
 
-func TestARunningNameShimmersAndNothingButTheFaceMoves(t *testing.T) {
+func TestARunningRowShimmersWithoutChangingItsText(t *testing.T) {
 	m, _ := tiledHarness(t, 140, running("btop style", 30, 40))
-	faceless := func() string {
-		box, _ := m.sidebar()
-		for _, eyes := range runGazes {
-			box = strings.ReplaceAll(box, eyes, "")
-		}
-		return box
-	}
+	run := m.snap.Runs[0]
 	m.poseTick = 0
-	before, styled := ansi.Strip(faceless()), faceless()
-	moved := false
+	box, _ := m.sidebar()
+	text, crop := ansi.Strip(box), strings.Join(m.runCropRows(run, false), "")
+	nameLit, cropLit := false, false
 	for tick := range 30 {
 		m.poseTick = tick
-		if ansi.Strip(faceless()) != before {
+		now, _ := m.sidebar()
+		if ansi.Strip(now) != text {
 			t.Fatalf("tick %d changed the box's text", tick)
 		}
-		if faceless() != styled {
-			moved = true
-		}
+		nameLit = nameLit || now != box
+		cropLit = cropLit || strings.Join(m.runCropRows(run, false), "") != crop
 	}
-	if !moved {
-		t.Errorf("a running name never shimmered")
+	if !nameLit || !cropLit {
+		t.Errorf("a running row never shimmered: row %v, crop %v", nameLit, cropLit)
 	}
 }
 
 func TestAnUnnamedRunIsTitledByItsAgent(t *testing.T) {
 	m, _ := tiledHarness(t, 140, subagent.Run{Agent: "research", State: subagent.Running, MaxSteps: 25})
-	if box := plainBox(m); !strings.Contains(box, "● research ") {
+	if box := plainBox(m); !strings.Contains(box, "● "+cropSeed.art[0]+" research ") {
 		t.Errorf("an unnamed run's row should read its agent alone: %q", box)
 	}
 }
