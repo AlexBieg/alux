@@ -1,6 +1,7 @@
 package markdown
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
@@ -10,11 +11,16 @@ import (
 // glamour draws a fenced block two columns in, so a diagram has that much less room than prose.
 const fenceIndent = 2
 
-// drawDiagrams swaps each closed mermaid fence for its drawing, keeping the source when it cannot be drawn within width.
-func drawDiagrams(md string, width int) string {
+// diagramMark wraps a drawing's index in the fence glamour renders; chroma would mangle the drawing's own colours.
+const diagramMark = "\uE001"
+
+// drawDiagrams swaps each closed mermaid fence for a marked placeholder and returns the coloured drawings
+// it stands for, keeping the source when a fence cannot be drawn within width.
+func drawDiagrams(md string, width int) (string, []string) {
 	if !strings.Contains(md, "mermaid") {
-		return md
+		return md, nil
 	}
+	var drawings []string
 	lines := strings.Split(md, "\n")
 	out := make([]string, 0, len(lines))
 	for i := 0; i < len(lines); i++ {
@@ -26,7 +32,7 @@ func drawDiagrams(md string, width int) string {
 		end := closeFence(lines, i+1, fence)
 		if end < 0 {
 			// A fence still streaming: everything after it is inside it.
-			return strings.Join(append(out, lines[i:]...), "\n")
+			return strings.Join(append(out, lines[i:]...), "\n"), drawings
 		}
 		if !strings.EqualFold(info, "mermaid") {
 			out = append(out, lines[i:end+1]...)
@@ -34,11 +40,41 @@ func drawDiagrams(md string, width int) string {
 			continue
 		}
 		if drawing, ok := drawMermaid(strings.Join(lines[i+1:end], "\n"), width-fenceIndent); ok {
-			out = append(out, "```text", drawing, "```")
+			out = append(out, "```text", diagramMark+strconv.Itoa(len(drawings))+diagramMark, "```")
+			drawings = append(drawings, drawing)
 		} else {
 			out = append(out, lines[i:end+1]...)
 		}
 		i = end
+	}
+	return strings.Join(out, "\n"), drawings
+}
+
+// placeDiagrams replaces each rendered placeholder line with its drawing, every row behind the
+// placeholder's own styled prefix so a diagram inside a list or quote keeps its indent.
+func placeDiagrams(rendered string, drawings []string) string {
+	if len(drawings) == 0 {
+		return rendered
+	}
+	lines := strings.Split(rendered, "\n")
+	out := make([]string, 0, len(lines))
+	for _, line := range lines {
+		plain := ansi.Strip(line)
+		start := strings.Index(plain, diagramMark)
+		if start < 0 {
+			out = append(out, line)
+			continue
+		}
+		id, _, _ := strings.Cut(plain[start+len(diagramMark):], diagramMark)
+		k, err := strconv.Atoi(id)
+		if err != nil || k < 0 || k >= len(drawings) {
+			out = append(out, line)
+			continue
+		}
+		prefix := ansi.Truncate(line, ansi.StringWidth(plain[:start]), "")
+		for _, row := range strings.Split(drawings[k], "\n") {
+			out = append(out, prefix+row)
+		}
 	}
 	return strings.Join(out, "\n")
 }
@@ -87,17 +123,14 @@ func drawMermaid(src string, width int) (string, bool) {
 		if err != nil {
 			return "", false
 		}
-		lines := pic.Lines()
-		rows := make([]string, 0, len(lines))
-		for _, row := range lines {
-			row = strings.TrimRight(row, " ")
+		drawing = pic.ANSI(boxmaid.DefaultTheme)
+		for _, row := range strings.Split(drawing, "\n") {
 			if ansi.StringWidth(row) > width {
 				return "", false
 			}
-			rows = append(rows, row)
 		}
-		drawing = strings.Trim(strings.Join(rows, "\n"), "\n")
-		if strings.TrimSpace(drawing) == "" {
+		drawing = strings.Trim(drawing, "\n")
+		if strings.TrimSpace(ansi.Strip(drawing)) == "" {
 			return "", false
 		}
 		return drawing, true

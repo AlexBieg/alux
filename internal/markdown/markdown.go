@@ -232,9 +232,10 @@ func Render(md string, width int) string {
 	if r == nil {
 		return strings.TrimRight(md, "\n")
 	}
-	out, err := r.Render(markRowRules(drawDiagrams(md, width)))
+	marked, drawings := drawDiagrams(md, width)
+	out, err := r.Render(markRowRules(marked))
 	if err != nil {
 		return strings.TrimRight(md, "\n")
 	}
-	return trimBlock(drawRowRules(out))
+	return trimBlock(placeDiagrams(drawRowRules(out), drawings))
 }

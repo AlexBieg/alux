@@ -23,6 +23,16 @@ func TestAMermaidFenceIsDrawn(t *testing.T) {
 	}
 }
 
+func TestADrawnDiagramKeepsBoxmaidsColours(t *testing.T) {
+	out := Render("- item\n\n  "+strings.ReplaceAll(flowchart, "\n", "\n  "), 60)
+	if strings.Contains(out, diagramMark) {
+		t.Fatalf("the placeholder reached the screen:\n%q", out)
+	}
+	if !strings.Contains(out, "\x1b[34m┌") {
+		t.Errorf("node borders are not in the theme's blue:\n%q", out)
+	}
+}
+
 // Render runs again on resize, so a chain that runs across in a wide pane runs down in a narrow one.
 func TestALeftToRightChainTooWideForThePaneRunsDown(t *testing.T) {
 	wide := ansi.Strip(Render(chain, 160))
