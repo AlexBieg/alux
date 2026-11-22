@@ -2756,16 +2756,18 @@ func TestOtherSessionsAreListedInTheBox(t *testing.T) {
 	if strings.Contains(box[sessions:], "@") {
 		t.Errorf("SESSIONS still shows a pane's workspace:\n%s", box)
 	}
-	if !strings.Contains(box[sessions:], "● sidebar topic rows") {
+	if !slices.ContainsFunc(strings.Split(box[sessions:], "\n"), func(line string) bool {
+		return strings.Contains(line, "●") && strings.Contains(line, "sidebar topic")
+	}) {
 		t.Errorf("a named pane's row does not lead with its topic:\n%s", box)
 	}
 	for _, line := range strings.Split(box[sessions:], "\n") {
-		if strings.Contains(line, "sidebar topic rows") && strings.Contains(line, "done") {
+		if strings.Contains(line, "sidebar topic") && strings.Contains(line, "done") {
 			t.Errorf("the state word shares the topic's line instead of the project line:\n%s", box)
 		}
 	}
 	if !slices.ContainsFunc(strings.Split(box[sessions:], "\n"), func(line string) bool {
-		return strings.HasPrefix(strings.TrimSpace(strings.Trim(line, " │"+attachedBar)), "zzz") && strings.HasSuffix(strings.TrimRight(line, " │"), "done")
+		return strings.Contains(line, "zzz") && !strings.Contains(line, "●") && strings.HasSuffix(strings.TrimRight(line, " │"), "done")
 	}) {
 		t.Errorf("the topic row has no project line under it with the state word flush right:\n%s", box)
 	}
@@ -2808,8 +2810,26 @@ func TestALoneSessionListsOnlyItself(t *testing.T) {
 	m.Registry = registry.New(t.TempDir(), "here", "/tmp/here")
 	m.sidebarOpen = true
 	settle(m)
-	if box := plainBox(m); !strings.Contains(box, "SESSIONS") || !strings.Contains(box, "● here") || strings.Contains(box, "nothing running") {
+	if box := plainBox(m); !strings.Contains(box, "SESSIONS") || !strings.Contains(box, " here") || strings.Contains(box, "nothing running") {
 		t.Errorf("with no other pane the box reads\n%s", box)
+	}
+}
+
+func TestAnotherSessionsRowWearsTheHatItsOwnPaneDoes(t *testing.T) {
+	m, _ := harness(t, 140, 30)
+	m.Registry = registry.New(t.TempDir(), "here", "/tmp/here")
+	other := "s-other"
+	for i := 0; sessionHat(other) == sessionHat(m.ownSession()); i++ {
+		other = fmt.Sprintf("s-other-%d", i)
+	}
+	m.others = []registry.Info{{PID: 1, Name: "there", Session: other, State: registry.Working}}
+	m.sidebarOpen = true
+	settle(m)
+	box := plainBox(m)
+	if !slices.ContainsFunc(strings.Split(box, "\n"), func(line string) bool {
+		return strings.Contains(line, sessionHat(other)+" there")
+	}) {
+		t.Errorf("the other session's row does not wear its hat %q:\n%s", sessionHat(other), box)
 	}
 }
 

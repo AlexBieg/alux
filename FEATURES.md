@@ -690,8 +690,9 @@ The larger skills are flows built from sub-skills (`dev-*`, `pr-review-*`,
   workers first, then NEEDS YOU, AGENTS, TO LAND, COMMANDS, SKILL,
   BACKGROUND, SESSIONS (the other sessions) and MY PRS, whose rows open the
   PR in the browser.
-  It collapses to a glyph rail when narrow; agents get hashed hats and
-  colours, and a pair is bracketed. A child is drawn under its parent's row,
+  It collapses to a glyph rail when narrow; agents and sessions get hashed
+  hats and colours, a session's matching the mascot in its own pane, and its
+  face shows its state. A pair is bracketed. A child is drawn under its parent's row,
   waiting or not: its prompts reach the user through the parent, so it never
   joins NEEDS YOU.
 - **Expanded panel** overlay, hosting:

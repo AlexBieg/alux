@@ -113,7 +113,7 @@ func TestAWorkerRowIsDrawnIndentedStraightAfterItsParentsRow(t *testing.T) {
 	lines := strings.Split(box, "\n")
 	parent := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "pane") })
 	worker := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "ABC-1") })
-	if parent < 0 || worker != parent+1 || !strings.HasPrefix(strings.TrimLeft(lines[worker], "│ "+attachedBar), "╰") {
+	if parent < 0 || worker != parent+2 || !strings.HasPrefix(strings.TrimLeft(lines[worker], "│ "+attachedBar), "╰") {
 		t.Errorf("the worker row does not follow its parent's row behind a bracket:\n%s", box)
 	}
 }
@@ -130,7 +130,7 @@ func TestAWaitingWorkerStaysUnderItsParentAndOutOfNeedsYou(t *testing.T) {
 	lines := strings.Split(box, "\n")
 	parent := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "pane") })
 	worker := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "ABC-1") })
-	if strings.Contains(box, "NEEDS YOU") || parent < 0 || worker != parent+1 {
+	if strings.Contains(box, "NEEDS YOU") || parent < 0 || worker != parent+2 {
 		t.Errorf("the waiting worker is not nested under its parent outside NEEDS YOU:\n%s", box)
 	}
 }
@@ -197,7 +197,7 @@ func TestAWorkerOfAWaitingParentNestsUnderItInNeedsYou(t *testing.T) {
 	parent := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "pane") })
 	worker := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "ABC-1") })
 	sessions := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "SESSIONS") })
-	if parent < 0 || worker != parent+1 || worker > sessions || !strings.Contains(lines[worker], "╰") {
+	if parent < 0 || worker != parent+2 || worker > sessions || !strings.Contains(lines[worker], "╰") {
 		t.Errorf("the worker is not nested under its waiting parent in NEEDS YOU:\n%s", strings.Join(lines, "\n"))
 	}
 }
@@ -212,7 +212,7 @@ func TestACutSessionsListKeepsThisSessionLast(t *testing.T) {
 	}
 	send(m, SessionsMsg{Sessions: others})
 	box := plainBox(m)
-	more, here := strings.Index(box, "more"), strings.Index(box, "● here")
+	more, here := strings.Index(box, "more"), strings.LastIndex(box, " here")
 	if more < 0 || here < more {
 		t.Errorf("the cut list does not end with this session after its +N more row:\n%s", box)
 	}
@@ -246,7 +246,7 @@ func TestAPlainChildRowIsDrawnStraightAfterItsParentsRow(t *testing.T) {
 	lines := strings.Split(plainBox(m), "\n")
 	parent := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "pane") })
 	child := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "kid") })
-	if parent < 0 || child != parent+1 || !strings.HasPrefix(strings.TrimLeft(lines[child], "│ "+attachedBar), "╰") {
+	if parent < 0 || child != parent+2 || !strings.HasPrefix(strings.TrimLeft(lines[child], "│ "+attachedBar), "╰") {
 		t.Errorf("the plain child row does not follow its parent's row behind a bracket:\n%s", strings.Join(lines, "\n"))
 	}
 }
@@ -301,10 +301,10 @@ func TestAnIdleSessionWithTasksRunningSaysHowManyInsteadOfIdle(t *testing.T) {
 	m.setSidebar(true)
 	send(m, SessionsMsg{Sessions: []registry.Info{{PID: 4242, Name: "other", State: registry.Idle, Tasks: 2}}})
 	box, _ := m.sidebar()
-	for _, row := range strings.Split(ansi.Strip(box), "\n") {
-		if strings.Contains(row, "other") && (!strings.Contains(row, "2 tasks") || strings.Contains(row, "idle")) {
-			t.Errorf("the running box shows an idle session with two tasks as %q", row)
-		}
+	lines := strings.Split(ansi.Strip(box), "\n")
+	i := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "other") })
+	if row := strings.Join(lines[i:i+2], "\n"); !strings.Contains(row, "2 tasks") || strings.Contains(row, "idle") {
+		t.Errorf("the running box shows an idle session with two tasks as\n%s", row)
 	}
 }
 
@@ -320,10 +320,13 @@ func TestEverySessionWorkerAndAgentRowNamesItsModelFamily(t *testing.T) {
 		{PID: 4343, Name: "headless", Worker: "ABC-1", State: registry.Working, Model: "claude-sonnet-5-5"},
 	}})
 	box := plainBox(m)
-	for _, want := range []string{"other         idle · opus", "here          idle · opus", "working · sonnet", "research·haiku"} {
+	for _, want := range []string{"working · sonnet", "research·haiku"} {
 		if !strings.Contains(box, want) {
 			t.Errorf("the running box has no %q:\n%s", want, box)
 		}
+	}
+	if n := strings.Count(box, "idle · opus"); n != 2 {
+		t.Errorf("want both sessions' rows to say idle · opus, found %d:\n%s", n, box)
 	}
 }
 

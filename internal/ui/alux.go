@@ -1,7 +1,7 @@
 package ui
 
 import (
-	"math/rand/v2"
+	"hash/fnv"
 	"strconv"
 	"strings"
 	"time"
@@ -51,8 +51,6 @@ type aluxState struct {
 	unseen int // lowest item id not yet reacted to
 	primed bool
 	idle   time.Time
-	// hat and colour index aluxHats and aluxHatColors, drawn once when the pane opens.
-	hat, colour int
 }
 
 var (
@@ -95,9 +93,9 @@ const (
 
 var aluxBlank = strings.Repeat(" ", aluxWide)
 
-// runHats and hatColors dress each subagent run, picked by a hash of its id so a run keeps its hat;
-// the main alux draws from the same pools plus his own. The colours stay clear of the state dot's
-// green, yellow and red. Every hat leaves its end cells blank for the question marks.
+// runHats and hatColors dress each subagent run, and the same pools plus his own dress each session's
+// alux, picked by a hash of the id so every pane showing it agrees. The colours stay clear of the
+// state dot's green, yellow and red. Every hat leaves its end cells blank for the question marks.
 var (
 	runHats       = []string{" ▄▄▄▄▄ ", " ▃▅▅▅▃ ", " ▁▅▁▅▁ ", " ▅▂▅▂▅ ", " ▁▅▅▅▁ ", " ▅▅▃▁▁ ", " ▂▄▄▃▁ "}
 	hatColors     = []string{"#af87ff", "#d78700", "#ff87af", "#00afaf", "#87afd7", "#d7af87", "#d7afd7"}
@@ -105,15 +103,27 @@ var (
 	aluxHatColors = append([]string{"#C9B27C"}, hatColors...)
 )
 
-// dressAlux gives the main alux a random hat and colour.
-func dressAlux() aluxState {
-	return aluxState{hat: rand.IntN(len(aluxHats)), colour: rand.IntN(len(aluxHatColors))}
+func sessionHash(session string) uint32 {
+	h := fnv.New32a()
+	h.Write([]byte(session))
+	return mix(h.Sum32())
 }
 
-func (a *aluxState) hatRow() string { return aluxHats[a.hat] }
+func sessionHat(session string) string {
+	return aluxHats[sessionHash(session)%uint32(len(aluxHats))]
+}
 
-func (a *aluxState) hatStyle() lipgloss.Style {
-	return lipgloss.NewStyle().Foreground(lipgloss.Color(aluxHatColors[a.colour]))
+func sessionHatStyle(session string) lipgloss.Style {
+	hex := aluxHatColors[mix(sessionHash(session))%uint32(len(aluxHatColors))]
+	return lipgloss.NewStyle().Foreground(lipgloss.Color(hex))
+}
+
+// ownSession is this pane's session id, empty before the session has published one.
+func (m *Model) ownSession() string {
+	if m.Registry == nil {
+		return ""
+	}
+	return m.Registry.Own().Session
 }
 
 // askHat puts a question mark in the hat's blank end cell, right for n > 0.
@@ -358,7 +368,7 @@ func (m *Model) speaking() bool {
 func (m *Model) aluxRows() []string {
 	a := &m.alux
 	t := m.poseTick - a.at
-	worn, hatStyle := a.hatRow(), a.hatStyle()
+	worn, hatStyle := sessionHat(m.ownSession()), sessionHatStyle(m.ownSession())
 	top, topStyle := aluxBlank, aluxFace
 	hat, eyes, feet := worn, aluxEyesUp, aluxFeetApart
 	blinks, airborne := true, false

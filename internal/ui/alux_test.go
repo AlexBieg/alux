@@ -20,7 +20,7 @@ func aluxAt(m *Model) int {
 func aluxCell(m *Model) (int, int) {
 	lines := strings.Split(screen(m), "\n")
 	for y := len(lines) - 1; y >= 0; y-- {
-		if i := strings.Index(lines[y], m.alux.hatRow()); i >= 0 {
+		if i := strings.Index(lines[y], sessionHat(m.ownSession())); i >= 0 {
 			return ansi.StringWidth(lines[y][:i]), y
 		}
 	}

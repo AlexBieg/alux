@@ -801,8 +801,28 @@ func (m *Model) agentSideRow(run subagent.Run, width int) sideRow {
 	}
 }
 
-// sessionSideRow is a pane's state dot and topic across the full width, its project and doing under it, this pane marked; a click switches to a
-// served session, or else opens the workspace view when there is a pool.
+// sessionPose is a session's alux hat and face rows, posed for its state as a run's are.
+func (m *Model) sessionPose(s registry.Info) (hat, face string) {
+	hat, face = sessionHat(s.Session), aluxEyesUp
+	switch s.State {
+	case registry.Working:
+		face = gaze(int(sessionHash(s.Session)), m.poseTick)
+	case registry.Waiting:
+		face = aluxWaveUp
+		if (m.poseTick/aluxBeat)%2 == 1 {
+			face = aluxWaveDown
+		}
+	case registry.Idle:
+		hat, face = tipHat(hat, 1), aluxEyesShut
+		if (m.poseTick/(2*aluxHold))%2 == 1 {
+			face = aluxEyesDoze
+		}
+	}
+	return hat, face
+}
+
+// sessionSideRow is a pane's state dot, alux hat and topic, his face, its project and doing under it, this pane marked; a click
+// switches to a served session, or else opens the workspace view when there is a pool.
 func (m *Model) sessionSideRow(s registry.Info, width int) sideRow {
 	target := sideTarget{workspaces: m.Land != nil}
 	if s.PID != m.Registry.OwnPID() && m.CanAttach != nil && m.CanAttach(s.PID) {
@@ -822,26 +842,21 @@ func (m *Model) sessionSideRow(s registry.Info, width int) sideRow {
 		name, place = s.Topic, dimStyle.Render(s.Name)
 	}
 	word := dimStyle.Render(withModel(s.Model, sessionWord(s)))
-	head := inkedGlyphRow(glyph, name, ink, word, width)
-	var under []string
-	if place != "" {
-		under = append(under, place)
-	}
-	if len(under) == 0 {
-		lines := wrappedGlyphRows(glyph, name, ink, word, width, sessionTitleRows)
-		if len(lines) == 1 {
-			return sideRow{lines: lines, target: target}
-		}
-		return sideRow{lines: lines, compact: head, target: target}
-	}
-	lines := wrappedGlyphRows(glyph, name, ink, "", width, sessionTitleRows)
+	hat, face := m.sessionPose(s)
+	tile := [2]string{glyph + " " + sessionHatStyle(s.Session).Render(hat), "  " + aluxFace.Render(face)}
+	lines := tiledTitleRows(tile, name, ink, width, sessionTitleRows)
 	wordW := ansi.StringWidth(word)
-	left := ansi.Truncate("  "+strings.Join(under, " "), max(0, width-wordW-1), "…")
-	lines = append(lines, left+strings.Repeat(" ", max(1, width-ansi.StringWidth(left)-wordW))+word)
-	compact := head
-	if place != "" {
-		compact = inkedGlyphRow(glyph, name, ink, place+" "+word, width)
+	left := "  "
+	if len(lines) == 1 {
+		left = tile[1] + " "
 	}
+	left = ansi.Truncate(left+place, max(0, width-wordW-1), "…")
+	lines = append(lines, left+strings.Repeat(" ", max(1, width-ansi.StringWidth(left)-wordW))+word)
+	right := word
+	if place != "" {
+		right = place + " " + word
+	}
+	compact := inkedGlyphRow(glyph+" "+aluxFace.Render(strings.TrimPrefix(face, " ")), name, ink, right, width)
 	return sideRow{lines: lines, compact: compact, target: target}
 }
 
@@ -1019,37 +1034,38 @@ func glyphRow(glyph, name, right string, width int) string {
 
 // inkedGlyphRow is glyphRow with the name drawn in ink once it is cut to fit.
 func inkedGlyphRow(glyph, name string, ink lipgloss.Style, right string, width int) string {
+	lead := ansi.StringWidth(glyph) + 1
 	rightW := ansi.StringWidth(right)
-	room := width - 3 - rightW
+	room := width - lead - 1 - rightW
 	if right == "" || room < 4 {
-		right, rightW, room = "", 0, width-2
+		right, rightW, room = "", 0, width-lead
 	}
 	name = ellipsize(name, max(1, room))
 	row := glyph + " " + ink.Render(name)
 	if right != "" {
-		row += strings.Repeat(" ", max(1, width-2-ansi.StringWidth(name)-rightW)) + right
+		row += strings.Repeat(" ", max(1, width-lead-ansi.StringWidth(name)-rightW)) + right
 	}
 	return row
 }
 
-// wrappedGlyphRows is inkedGlyphRow with the name wrapped under itself over at most rows lines, the last cut to fit.
-func wrappedGlyphRows(glyph, name string, ink lipgloss.Style, right string, width, rows int) []string {
-	room := width - 3 - ansi.StringWidth(right)
-	if right == "" || room < 4 {
-		room = width - 2
+// tiledTitleRows wraps name beside a two-row tile, then under it at full width, over at most rows lines, the last cut to fit.
+func tiledTitleRows(tile [2]string, name string, ink lipgloss.Style, width, rows int) []string {
+	lead := ansi.StringWidth(tile[0]) + 1
+	lines := wrapPlain(name, max(1, width-lead))
+	if len(lines) > 2 {
+		lines = append(lines[:2:2], wrapPlain(strings.Join(lines[2:], " "), max(1, width-2))...)
 	}
-	first := wrapPlain(name, max(1, room))
-	if len(first) <= 1 || rows <= 1 {
-		return []string{inkedGlyphRow(glyph, name, ink, right, width)}
+	if len(lines) > rows {
+		lines = append(lines[:rows-1:rows-1], strings.Join(lines[rows-1:], " "))
 	}
-	out := []string{inkedGlyphRow(glyph, first[0], ink, right, width)}
-	rest := strings.TrimSpace(strings.TrimPrefix(name, first[0]))
-	more := wrapPlain(rest, max(1, width-2))
-	if len(more) > rows-1 {
-		more = append(more[:rows-2:rows-2], strings.Join(more[rows-2:], " "))
-	}
-	for _, line := range more {
-		out = append(out, "  "+ink.Render(ellipsize(line, max(1, width-2))))
+	out := make([]string, len(lines))
+	for i, line := range lines {
+		switch i {
+		case 0, 1:
+			out[i] = tile[i] + " " + ink.Render(ellipsize(line, max(1, width-lead)))
+		default:
+			out[i] = "  " + ink.Render(ellipsize(line, max(1, width-2)))
+		}
 	}
 	return out
 }
