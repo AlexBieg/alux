@@ -50,8 +50,8 @@ var (
 )
 
 const (
-	// Each growth stage shows this long before the next, so a new run is ripe in half a second.
-	cropStage = 250 * time.Millisecond
+	// Each growth stage shows this long before the next, so a new run is ripe in two seconds.
+	cropStage = time.Second
 	// cropLift is how far the sweep's centre lifts a cell's colour towards white.
 	cropLift = 0.65
 )
