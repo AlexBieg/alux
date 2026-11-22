@@ -844,6 +844,7 @@ and bottom.
 | `/detach` | Close the pane, leave the session running |
 | `/handoff [copy]` | Write a handoff note and continue in a new session, or copy it |
 | `/compact` | New session seeded with this one's compacted history |
+| `/model [id]` | Show the main agent's model, or switch it for the rest of the process |
 | `/context` (`/ctx`) | Where the prompt's tokens go |
 | `/prs [N\|refresh]` | PR queue, one PR, or fetch now |
 | `/claim <PR>` | Own a PR, taking it from another session, so its reviews wake this one |

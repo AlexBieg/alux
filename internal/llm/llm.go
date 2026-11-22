@@ -145,18 +145,38 @@ func ContextWindow() int64 {
 // five across the lineup, so a constant mis-calibrates the gauge badly. Call it in a goroutine and
 // never await it: ContextWindow is read per request, so a late value lands on the next turn.
 func DiscoverContextWindow(ctx context.Context) {
-	if n := fetchContextWindow(ctx, Client(), Model()); n > 0 {
+	_ = UseModel(ctx, nil, Model())
+}
+
+// UseModel errors when the API does not know model, and otherwise makes its window the one ContextWindow
+// reports. A nil client is the shared one.
+func UseModel(ctx context.Context, client *anthropic.Client, model string) error {
+	if client == nil {
+		shared := Client()
+		client = &shared
+	}
+	n, err := fetchModel(ctx, *client, model)
+	if err != nil {
+		return err
+	}
+	if n > 0 {
 		discovered.Store(n)
 	}
+	return nil
+}
+
+func fetchContextWindow(ctx context.Context, client anthropic.Client, model string) int64 {
+	n, _ := fetchModel(ctx, client, model)
+	return n
 }
 
 // Split out so a test can drive it without the package's cached client.
-func fetchContextWindow(ctx context.Context, client anthropic.Client, model string) int64 {
+func fetchModel(ctx context.Context, client anthropic.Client, model string) (int64, error) {
 	info, err := client.Models.Get(ctx, model, anthropic.ModelGetParams{})
 	if err != nil || info == nil {
-		return 0
+		return 0, err
 	}
-	return info.MaxInputTokens
+	return info.MaxInputTokens, nil
 }
 
 // DefaultAliasModel is the cheapest fast model in the lineup, which is what short labelling

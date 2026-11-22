@@ -31,6 +31,9 @@ type Context struct {
 	// Nil falls back to Show, which is prose and may rewrap.
 	ShowBlock func(text string)
 
+	// Model is the main agent's model after switching it to id, or unchanged for an empty id. It calls the API, so it blocks.
+	Model func(id string) (string, error)
+
 	// Breakdown measures where the prompt's tokens sit. It calls the API, so it blocks.
 	Breakdown func() (string, error)
 
@@ -233,6 +236,32 @@ var table = []Command{
 				return
 			}
 			ctx.Compact()
+		},
+	},
+	{
+		Name:        "model",
+		Description: "show the main agent's model; /model <id> switches it for the rest of this process, subagents unchanged",
+		Run: func(ctx Context, args string) {
+			if ctx.Model == nil {
+				ctx.Show("this session cannot switch models")
+				return
+			}
+			id := strings.TrimSpace(args)
+			model, err := ctx.Model(id)
+			switch {
+			case err != nil:
+				ctx.Show("model: " + err.Error())
+			case id == "":
+				ctx.Show("model: " + model)
+			default:
+				ctx.Show("switched to " + model + "; the next turn rewrites the prompt cache")
+			}
+		},
+		Args: func(done []string) []Suggestion {
+			if len(done) > 0 {
+				return nil
+			}
+			return words("claude-opus-5-5", "", "claude-sonnet-5-5", "", "claude-haiku-5-5", "")
 		},
 	},
 	{

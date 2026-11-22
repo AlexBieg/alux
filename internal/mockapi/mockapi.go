@@ -87,6 +87,9 @@ type Server struct {
 	at       int
 	Requests []json.RawMessage
 	headers  []http.Header
+
+	// Models maps each model id the Models API knows to its input window; any other id is a 404. Set before use.
+	Models map[string]int64
 }
 
 func New(turns ...Turn) *Server {
@@ -94,8 +97,21 @@ func New(turns ...Turn) *Server {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/messages", s.handle)
 	mux.HandleFunc("/v1/messages/count_tokens", s.countTokens)
+	mux.HandleFunc("/v1/models/{id}", s.model)
 	s.Server = httptest.NewServer(mux)
 	return s
+}
+
+func (s *Server) model(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	window, ok := s.Models[id]
+	if !ok {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		_ = json.NewEncoder(w).Encode(map[string]any{"type": "error", "error": map[string]any{"type": "not_found_error", "message": "model: " + id}})
+		return
+	}
+	writeJSON(w, map[string]any{"type": "model", "id": id, "display_name": id, "created_at": "2025-01-01T00:00:00Z", "max_input_tokens": window})
 }
 
 // countTokens bills one token per four bytes of request body. The absolute number is meaningless;

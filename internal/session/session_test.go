@@ -15,6 +15,7 @@ import (
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/ask"
 	"github.com/alexbieg/alux/internal/compact"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/mockapi"
 	"github.com/alexbieg/alux/internal/procs"
 	"github.com/alexbieg/alux/internal/subagent"
@@ -756,6 +757,26 @@ func TestUnknownCommandReportsWhatExists(t *testing.T) {
 	}
 	if server.RequestCount() != 0 {
 		t.Error("an unknown command was sent to the model")
+	}
+}
+
+func TestModelSwitchesTheNextRequestAndRefusesAnUnknownID(t *testing.T) {
+	s, server := newTestSession(t, mockapi.Turn{Text: "answered"})
+	// The window is stored package-wide in llm, so it matches the fallback other tests read.
+	server.Models = map[string]int64{"other": llm.DefaultContextWindow}
+
+	s.Submit("/model nonexistent")
+	waitUntil(t, "the refusal", func(sn Snapshot) bool { return strings.Contains(transcript(sn), "model: ") }, s)
+	if got := s.agent.ModelID(); got != "mock" {
+		t.Fatalf("an unknown id switched the model to %q", got)
+	}
+	s.Submit("/model other")
+	waitUntil(t, "the switch", func(sn Snapshot) bool { return strings.Contains(transcript(sn), "switched to other") }, s)
+	s.Submit("hello")
+	settled(t, s, "answered")
+
+	if got := server.LastRequest()["model"]; got != "other" {
+		t.Errorf("the turn after /model other asked for %v", got)
 	}
 }
 

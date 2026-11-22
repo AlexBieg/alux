@@ -315,6 +315,9 @@ type Session struct {
 	// ChecksWaiting answers a skill's checks_settled rule; nil leaves it unmet. Set before Start.
 	ChecksWaiting func(branch string) []string
 
+	// OnModel hears each /model switch, after it took; nil hears nothing. Set before Start.
+	OnModel func(id string)
+
 	// ID names this process in the logs. Set before Start.
 	ID string
 
@@ -1659,6 +1662,7 @@ func (s *Session) runCommand(name, args string) {
 		ShowTable:  s.ShowTable,
 		Name:       s.Name,
 		Breakdown:  s.breakdown,
+		Model:      s.switchModel,
 		Agents:     s.agents,
 		Jobs:       s.Jobs,
 		Workers:    s.Workers,
@@ -1710,6 +1714,23 @@ func (s *Session) runCommand(name, args string) {
 		}
 	}
 	command.Run(ctx, args)
+}
+
+// switchModel runs on the queue between turns, so writing the agent's model races no request.
+func (s *Session) switchModel(id string) (string, error) {
+	if id == "" || id == s.agent.ModelID() {
+		return s.agent.ModelID(), nil
+	}
+	s.update(func(snap *Snapshot) { snap.Busy = true })
+	defer s.update(func(snap *Snapshot) { snap.Busy = false })
+	if err := llm.UseModel(context.Background(), s.agent.Client, id); err != nil {
+		return "", err
+	}
+	s.agent.Model = id
+	if s.OnModel != nil {
+		s.OnModel(id)
+	}
+	return id, nil
 }
 
 // Chat is a conversation with one agent, one message and reply at a time.

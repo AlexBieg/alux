@@ -581,6 +581,7 @@ func run() error {
 	}
 	workspace, transcript, modelID := project.Workspace(), s.Transcript.Path(), a.ModelID()
 	reg.Publish(registry.Patch{Session: &sessionID, Workspace: &workspace, Transcript: &transcript, Model: &modelID})
+	s.OnModel = func(id string) { reg.Publish(registry.Patch{Model: &id}) }
 	defer func() {
 		reg.Remove()
 		usage.End()
