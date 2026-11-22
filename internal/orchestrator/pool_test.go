@@ -230,6 +230,29 @@ func TestRestartRecordsWorkInASlotAnotherWorkspaceLeftStale(t *testing.T) {
 	}
 }
 
+func TestUnlandedListsTheAskingSessionsWorkWhenAnotherWorkspaceLeftItsSlotStale(t *testing.T) {
+	t.Parallel()
+	p, _ := poolRepo(t)
+	s, err := p.Claim(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Release(ctx, s)
+	write(t, s.Dir, "b.txt", "session\n")
+	must(t, s.Dir, "describe", "-m", "session work")
+	work := changeAt(t, s.Dir, "@")
+	write(t, p.Origin, "d.txt", "squashed in\n")
+	must(t, p.Origin, "squash", "--into", "change_id("+work+")", "-m", "session work", "d.txt")
+
+	unlanded, err := p.Unlanded(ctx, s)
+	if err != nil {
+		t.Fatalf("listing with a stale own slot: %v", err)
+	}
+	if len(unlanded) != 1 || !strings.HasPrefix(work, unlanded[0].Change) || !unlanded[0].Mine {
+		t.Errorf("unlanded work is %+v, want the session's own change %s", unlanded, work)
+	}
+}
+
 func TestSparePreparesOneFreeSlotAndNoMore(t *testing.T) {
 	t.Parallel()
 	p, _ := poolRepo(t)

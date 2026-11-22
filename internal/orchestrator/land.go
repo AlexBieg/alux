@@ -33,7 +33,10 @@ func sessionChanges(ctx context.Context, s *Slot) ([]string, error) {
 	if base, err := os.ReadFile(filepath.Join(s.Dir, baseMark)); err == nil && len(base) > 0 {
 		rev = "(" + string(base) + "..@) ~ immutable()"
 	}
-	out, err := jjStdout(ctx, s.Dir, "log", "-r", "("+rev+")"+described, "--no-graph", "-T", `change_id ++ "\n"`)
+	if _, err := snapshot(ctx, s.Dir); err != nil {
+		return nil, err
+	}
+	out, err := jjStdout(ctx, s.Dir, "--ignore-working-copy", "log", "-r", "("+rev+")"+described, "--no-graph", "-T", `change_id ++ "\n"`)
 	return lines(out), err
 }
 
