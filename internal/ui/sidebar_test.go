@@ -13,12 +13,50 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/procs"
 	"github.com/alexbieg/alux/internal/prs"
 	"github.com/alexbieg/alux/internal/registry"
 	"github.com/alexbieg/alux/internal/subagent"
 	"github.com/charmbracelet/x/ansi"
 )
+
+func TestTheTodoListIsAGroupOfTheBoxAndACountOnTheRail(t *testing.T) {
+	todos := []agent.TodoItem{
+		{ID: 1, Text: "write the parser", Status: agent.TodoDone},
+		{ID: 2, Text: "wire the sidebar", Status: agent.TodoActive},
+		{ID: 3, Text: "ship it", Status: agent.TodoPending},
+	}
+	m, _ := harness(t, 140, 30)
+	m.setSidebar(true)
+	m.snap.Todos = todos
+	box := plainBox(m)
+	for _, want := range []string{"TODO", "☑ write the parser", "◐ wire the sidebar", "☐ ship it"} {
+		if !strings.Contains(box, want) {
+			t.Errorf("the box lacks %q:\n%s", want, box)
+		}
+	}
+	m.setSidebar(false)
+	if box := plainBox(m); !strings.Contains(box, todoGlyph+"1") {
+		t.Errorf("the rail lacks the done count:\n%s", box)
+	}
+
+	m.snap.Todos = nil
+	if box := plainBox(m); strings.Contains(box, todoGlyph) {
+		t.Errorf("the rail draws a todo count for an empty list:\n%s", box)
+	}
+	m.setSidebar(true)
+	if box := plainBox(m); strings.Contains(box, "TODO") {
+		t.Errorf("the box draws a TODO group for an empty list:\n%s", box)
+	}
+
+	many := slices.Repeat([]agent.TodoItem{{Text: "old step", Status: agent.TodoDone}}, 30)
+	m.snap.Todos = append(many, agent.TodoItem{Text: "LASTSTEP", Status: agent.TodoPending})
+	box = plainBox(m)
+	if !strings.Contains(box, "LASTSTEP") || !strings.Contains(box, "done") || strings.Count(box, "old step") == 30 {
+		t.Errorf("a crowded box did not cut the done items first:\n%s", box)
+	}
+}
 
 func colored(c color.Color, text string) string {
 	return lipgloss.NewStyle().Foreground(c).Render(text)

@@ -11,6 +11,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/procs"
 	"github.com/alexbieg/alux/internal/registry"
 	"github.com/alexbieg/alux/internal/session"
@@ -33,6 +34,7 @@ const (
 	needGlyph    = "!"
 	landGlyph    = "⇣"
 	skillGlyph   = "▸"
+	todoGlyph    = "≡"
 	sessionGlyph = "◎"
 	// A stacked PR I never opened, and the branch a stack sits on, drawn where a PR's status icon would be.
 	stackGhostGlyph = "·"
@@ -271,6 +273,7 @@ type sideItems struct {
 	land     []subagent.Run
 	procs    []procs.Info
 	skill    *session.SkillView
+	todos    []agent.TodoItem
 	// own is this session, whose name titles the box; mine, its family tree from its topmost running ancestor, closes the SESSIONS list.
 	own          *registry.Info
 	mine         []registry.Info
@@ -375,6 +378,7 @@ func (m *Model) sideItems() sideItems {
 	}
 	it.procs = m.rowProcs()
 	it.skill = m.snap.Skill
+	it.todos = m.snap.Todos
 	for _, r := range pickerRows(m.prStates) {
 		if r.section == "mine" {
 			it.myPRs = append(it.myPRs, r)
@@ -458,6 +462,9 @@ func (m *Model) railRows(it sideItems) []string {
 	if v := it.skill; v != nil {
 		rows = append(rows, lipgloss.NewStyle().Foreground(skillColor(v)).Render(skillGlyph)+strconv.Itoa(min(skillDone(v), sideCountMax)))
 	}
+	if len(it.todos) > 0 {
+		rows = append(rows, lipgloss.NewStyle().Foreground(todoColor(it.todos)).Render(todoGlyph)+strconv.Itoa(min(todosDone(it.todos), sideCountMax)))
+	}
 	others := slices.DeleteFunc(slices.Concat(it.mine, it.sessions), func(s registry.Info) bool { return it.own != nil && s.PID == it.own.PID })
 	if len(others) > 0 {
 		add(sessionGlyph, m.sessionTone(mostUrgentSession(others)), len(others))
@@ -526,6 +533,59 @@ func skillColor(v *session.SkillView) color.Color {
 	return workingColor
 }
 
+func todosDone(todos []agent.TodoItem) int {
+	return len(slices.DeleteFunc(slices.Clone(todos), func(t agent.TodoItem) bool { return t.Status != agent.TodoDone }))
+}
+
+// todoColor is green once every item is done, cyan while one is in progress, else yellow.
+func todoColor(todos []agent.TodoItem) color.Color {
+	switch {
+	case todosDone(todos) == len(todos):
+		return readyColor
+	case slices.ContainsFunc(todos, func(t agent.TodoItem) bool { return t.Status == agent.TodoActive }):
+		return workingColor
+	}
+	return pendingColor
+}
+
+// todoSideRows is one row per item: its mark, then its text wrapped under itself; done items are dimmed, the active one in workingColor.
+func todoSideRows(todos []agent.TodoItem, width int) []sideRow {
+	rows := make([]sideRow, len(todos))
+	for i, t := range todos {
+		mark, ink := agent.TodoMark(t.Status), plainStyle
+		switch t.Status {
+		case agent.TodoDone:
+			mark, ink = dimStyle.Render(mark), dimStyle
+		case agent.TodoActive:
+			ink = lipgloss.NewStyle().Foreground(workingColor)
+			mark = ink.Render(mark)
+		}
+		rows[i] = sideRow{lines: hang(mark+" ", 2, t.Text, ink, width), compact: inkedGlyphRow(mark, oneLine(t.Text), ink, "", width)}
+	}
+	return rows
+}
+
+// cutDoneTodos drops done rows from the front of the TODO group, one at a time, until the box fits room, leaving a count of them.
+func cutDoneTodos(g *sideGroup, over int, todos []agent.TodoItem) {
+	done := 0
+	// One more, for the "+N done" row that replaces them.
+	over++
+	var kept []sideRow
+	for i, r := range g.rows {
+		if over > 0 && todos[i].Status == agent.TodoDone {
+			over -= len(r.lines)
+			done++
+			continue
+		}
+		kept = append(kept, r)
+	}
+	if done > 0 {
+		more := sideRow{lines: []string{dimStyle.Render(fmt.Sprintf("+%d done", done))}}
+		g.rows = append([]sideRow{more}, kept...)
+		g.tail = 0
+	}
+}
+
 // openRows is the open box's groups, fitted to room rows: agents go to one line first, then the largest group is cut.
 func (m *Model) openRows(it sideItems, width, room int) ([]string, []sideTarget) {
 	var groups []sideGroup
@@ -577,6 +637,7 @@ func (m *Model) openRows(it sideItems, width, room int) ([]string, []sideTarget)
 	add("TO LAND", false, land)
 	add("COMMANDS", false, commands)
 	add("SKILL", false, skill)
+	add("TODO", false, todoSideRows(it.todos, width))
 	for _, r := range it.myPRs {
 		if r.base != "" {
 			myPRs = append(myPRs, sideRow{lines: []string{dimStyle.Render(ellipsize(stackBaseGlyph+" "+r.base, width))}})
@@ -618,6 +679,13 @@ func (m *Model) openRows(it sideItems, width, room int) ([]string, []sideTarget)
 				if r.compact != "" {
 					groups[gi].rows[ri].lines = []string{r.compact}
 				}
+			}
+		}
+	}
+	if over := height() - room; over > 0 {
+		for gi := range groups {
+			if groups[gi].head == "TODO" {
+				cutDoneTodos(&groups[gi], over, it.todos)
 			}
 		}
 	}
