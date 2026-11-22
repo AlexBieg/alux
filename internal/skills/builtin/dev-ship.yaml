@@ -52,7 +52,9 @@ nodes:
       - call: { tool: pr_create }
 
   review-bot:
-    say: Run the repo's review bot on every PR with pr_review_bot_run.
+    say: >
+      Run the repo's review bot on every PR with pr_review_bot_run, without asking the user:
+      starting dev-cycle is their yes to it.
     optional: true
     when: { available: pr_review_bot_run }
     evidence:
