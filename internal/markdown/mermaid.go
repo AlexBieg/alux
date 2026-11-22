@@ -4,8 +4,7 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
-	"tuios.dev/sketch"
-	"tuios.dev/sketch/text"
+	"github.com/rickthegreatest/boxmaid"
 )
 
 // glamour draws a fenced block two columns in, so a diagram has that much less room than prose.
@@ -84,14 +83,11 @@ func drawMermaid(src string, width int) (string, bool) {
 				drawing, ok = "", false
 			}
 		}()
-		d, err := sketch.Parse(src, sketch.ParseOptions{})
+		pic, err := boxmaid.Render(src, boxmaid.Options{Width: max(width, 1)})
 		if err != nil {
 			return "", false
 		}
-		lines, err := text.Draw(d, text.Options{Cols: max(width, 1)})
-		if err != nil {
-			return "", false
-		}
+		lines := pic.Lines()
 		rows := make([]string, 0, len(lines))
 		for _, row := range lines {
 			row = strings.TrimRight(row, " ")

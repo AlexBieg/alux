@@ -16,11 +16,11 @@ func boxText(pic Picture, r Rect) string {
 	return strings.Join(strings.Fields(b.String()), " ")
 }
 
-func TestSketchGivesEveryNodeItsOwnBox(t *testing.T) {
+func TestBoxmaidGivesEveryNodeItsOwnBox(t *testing.T) {
 	d := threeTickets()
-	pic, ok := SketchPicture(d)
+	pic, ok := BoxmaidPicture(d)
 	if !ok {
-		t.Fatal("sketch could not pair its boxes with the nodes")
+		t.Fatal("boxmaid could not pair its boxes with the nodes")
 	}
 	for i, r := range pic.Boxes {
 		if got := boxText(pic, r); got != d.Nodes[i].Lines[0] {
@@ -36,11 +36,11 @@ func TestSketchGivesEveryNodeItsOwnBox(t *testing.T) {
 }
 
 // Listed bottom first, so pairing in node order would swap the two review boxes.
-func TestSketchPairsNodesSharingALabelByPosition(t *testing.T) {
+func TestBoxmaidPairsNodesSharingALabelByPosition(t *testing.T) {
 	d := Diagram{Nodes: nodes("review", "gate", "review"), Edges: []Edge{{From: 2, To: 1}, {From: 1, To: 0}}}
-	pic, ok := SketchPicture(d)
+	pic, ok := BoxmaidPicture(d)
 	if !ok {
-		t.Fatal("sketch could not pair its boxes with the nodes")
+		t.Fatal("boxmaid could not pair its boxes with the nodes")
 	}
 	if !(pic.Boxes[2].Y < pic.Boxes[1].Y && pic.Boxes[1].Y < pic.Boxes[0].Y) {
 		t.Errorf("first, mid, last should run top to bottom, got rows %d, %d, %d", pic.Boxes[2].Y, pic.Boxes[1].Y, pic.Boxes[0].Y)

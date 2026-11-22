@@ -459,7 +459,7 @@ func (m *Model) neighbourRows(width int) []string {
 	}
 	nb, ok := p.pics[at]
 	if !ok {
-		nb.pic, nb.drawn = graphview.SketchPicture(gr)
+		nb.pic, nb.drawn = graphview.BoxmaidPicture(gr)
 		p.pics[at] = nb
 	}
 	if nb.drawn && pictureWidth(nb.pic) <= width {

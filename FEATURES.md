@@ -702,7 +702,7 @@ The larger skills are flows built from sub-skills (`dev-*`, `pr-review-*`,
 - **Workspaces pane** (`/land`): slot changes as cards with PR, remote,
   conflict, size and CI chips; a graph mode; and per-change diffs.
 - **Graph layout**: Graphviz dot (WASM) with orthogonal routing, falling back
-  to a sketch layout.
+  to a boxmaid layout.
 
 ### Status line
 

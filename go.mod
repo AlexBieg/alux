@@ -18,12 +18,12 @@ require (
 	github.com/google/jsonschema-go v0.4.3
 	github.com/lucasb-eyer/go-colorful v1.4.1
 	github.com/modelcontextprotocol/go-sdk v1.8.0
+	github.com/rickthegreatest/boxmaid v0.1.1
 	go.yaml.in/yaml/v4 v4.0.0-rc.2
 	golang.org/x/image v0.45.0
 	golang.org/x/oauth2 v0.35.0
 	golang.org/x/sys v0.48.0
 	modernc.org/sqlite v1.60.1
-	tuios.dev/sketch v0.4.0
 )
 
 require (
@@ -87,5 +87,4 @@ require (
 	modernc.org/libc v1.77.1 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.12.1 // indirect
-	tuios.dev/plot v0.2.2-0.20261023124927-50c38920e301 // indirect
 )

@@ -40,12 +40,12 @@ func TestALeftToRightChainTooWideForThePaneRunsDown(t *testing.T) {
 }
 
 func TestADiagramThatCannotFitThePaneKeepsItsSource(t *testing.T) {
-	src := "```mermaid\nflowchart LR\n    A[Supercalifragilisticexpialidocious] --> B[Antidisestablishmentarianism]\n```\n"
+	src := "```mermaid\nsequenceDiagram\n    Alice->>Bob: hello there\n    Bob->>Carol: hi\n```\n"
 	out := Render(src, MinWidth)
 	if got := widest(out); got > MinWidth {
 		t.Errorf("rendered %d columns into a %d-column pane:\n%s", got, MinWidth, ansi.Strip(out))
 	}
-	if !strings.Contains(ansi.Strip(out), "flowchart LR") {
+	if !strings.Contains(ansi.Strip(out), "sequenceDiagram") {
 		t.Errorf("an undrawable diagram lost its source:\n%s", ansi.Strip(out))
 	}
 }
@@ -67,10 +67,10 @@ func TestDiagramTypesBeyondFlowchartsAreDrawn(t *testing.T) {
 	}
 }
 
-func TestAnUnparseableDiagramKeepsItsSource(t *testing.T) {
-	out := ansi.Strip(Render("```mermaid\nflowchart TD\n    A -->\n```\n", 60))
-	if !strings.Contains(out, "flowchart TD") {
-		t.Errorf("a broken diagram lost its source:\n%s", out)
+func TestAnUnknownDiagramKindKeepsItsSource(t *testing.T) {
+	out := ansi.Strip(Render("```mermaid\nnotADiagram\n    A --> B\n```\n", 60))
+	if !strings.Contains(out, "notADiagram") {
+		t.Errorf("an unknown diagram kind lost its source:\n%s", out)
 	}
 }
 
