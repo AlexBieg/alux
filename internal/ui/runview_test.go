@@ -63,8 +63,8 @@ func TestTheRunViewIsTheRunningBoxExpandedOverTheTranscript(t *testing.T) {
 		t.Errorf("expanding the box moved the transcript: top %d width %d, was %d and %d", m.transcriptTop(), m.mainWidth(), top, width)
 	}
 	x, y, w, h := m.panelRect()
-	if w != 97 || x != 5 || y < top || y+h > top+m.sidebarCap() {
-		t.Errorf("the expanded box sits at %d,%d %dx%d, want 97 wide from column 5 between the top bar and the input", x, y, w, h)
+	if w != 93 || x != 5 || y < top || y+h > top+m.sidebarCap() {
+		t.Errorf("the expanded box sits at %d,%d %dx%d, want 93 wide from column 5 between the top bar and the input", x, y, w, h)
 	}
 	rows := strings.Split(screen(m), "\n")
 	head := []rune(rows[y])

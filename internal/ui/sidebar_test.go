@@ -154,7 +154,7 @@ func TestThisSessionNamesTheBoxAndClosesTheSessionsListWithItsWorkersUnderIt(t *
 	if !strings.HasPrefix(lines[0], panelLead+"pool-3 ") {
 		t.Errorf("the box is not titled with this session's workspace:\n%s", ansi.Strip(box))
 	}
-	if sessions, other, self, worker := at("SESSIONS"), at("pane"), at("fix the sidebar"), at("ABC-1"); sessions < 0 || other < sessions || self < other || worker < self || worker != len(lines)-2 {
+	if sessions, other, self, worker := at("SESSIONS"), at("pane"), at("fix the sidebar"), at("ABC-1"); sessions < 0 || other < sessions || self < other || worker < self || worker != len(lines)-3 {
 		t.Errorf("this session and its worker do not close the SESSIONS list:\n%s", ansi.Strip(box))
 	}
 	if targets[at("fix the sidebar")-1].session != "me" {
@@ -265,8 +265,20 @@ func TestAChildOfAWorkerNestsUnderTheWorkersRow(t *testing.T) {
 	lines := strings.Split(plainBox(m), "\n")
 	parent := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "ABC-1") })
 	child := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "kid") })
-	if parent < 0 || child != parent+1 || !strings.HasPrefix(strings.TrimLeft(lines[child], "│ "+attachedBar), "╰") {
+	if parent < 0 || child != parent+2 || !strings.HasPrefix(strings.TrimLeft(lines[child], "│ "+attachedBar), "╰") {
 		t.Errorf("the child row does not follow its worker parent's row behind a bracket:\n%s", strings.Join(lines, "\n"))
+	}
+}
+
+func TestAWorkerRowWearsItsSessionsHat(t *testing.T) {
+	m, _ := harness(t, 140, 30)
+	m.Registry = registry.New(t.TempDir(), "here", "/tmp/here")
+	m.setSidebar(true)
+	send(m, SessionsMsg{Sessions: []registry.Info{{PID: 1, Name: "headless", Worker: "ABC-1", Session: "w1", State: registry.Working}}})
+	lines := strings.Split(plainBox(m), "\n")
+	row := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "ABC-1") })
+	if row < 0 || !strings.Contains(lines[row], ansi.Strip(sessionHat("w1"))) {
+		t.Errorf("the worker's row has no alux in its session's hat:\n%s", strings.Join(lines, "\n"))
 	}
 }
 

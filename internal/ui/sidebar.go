@@ -22,7 +22,7 @@ import (
 
 const (
 	sidebarRail      = 5
-	sidebarWide      = 32
+	sidebarWide      = 36
 	sidebarMinScreen = 90
 	sideCountMax     = 99
 	sessionTitleRows = 3
@@ -821,6 +821,17 @@ func (m *Model) sessionPose(s registry.Info) (hat, face string) {
 	return hat, face
 }
 
+// sessionTile is glyph and a session's posed alux as two rows, and as one for a compact row.
+func (m *Model) sessionTile(s registry.Info, glyph string) (tile [2]string, short string) {
+	// This pane's own alux already stands at the corner of its transcript.
+	if s.PID == m.Registry.OwnPID() {
+		return [2]string{glyph, " "}, glyph
+	}
+	hat, face := m.sessionPose(s)
+	tile = [2]string{glyph + " " + sessionHatStyle(s.Session).Render(hat), "  " + aluxFace.Render(face)}
+	return tile, glyph + " " + aluxFace.Render(strings.TrimPrefix(face, " "))
+}
+
 // sessionSideRow is a pane's state dot, alux hat and topic, his face, its project and doing under it, this pane marked; a click
 // switches to a served session, or else opens the workspace view when there is a pool.
 func (m *Model) sessionSideRow(s registry.Info, width int) sideRow {
@@ -842,13 +853,7 @@ func (m *Model) sessionSideRow(s registry.Info, width int) sideRow {
 		name, place = s.Topic, dimStyle.Render(s.Name)
 	}
 	word := dimStyle.Render(withModel(s.Model, sessionWord(s)))
-	hat, face := m.sessionPose(s)
-	tile := [2]string{glyph + " " + sessionHatStyle(s.Session).Render(hat), "  " + aluxFace.Render(face)}
-	short := glyph + " " + aluxFace.Render(strings.TrimPrefix(face, " "))
-	// This pane's own alux already stands at the corner of its transcript.
-	if s.PID == m.Registry.OwnPID() {
-		tile, short = [2]string{glyph, " "}, glyph
-	}
+	tile, short := m.sessionTile(s, glyph)
 	lines := tiledTitleRows(tile, name, ink, width, sessionTitleRows)
 	wordW := ansi.StringWidth(word)
 	left := "  "
@@ -921,7 +926,7 @@ func (m *Model) paneSideRow(it sideItems, s registry.Info, more bool, width int)
 	return row
 }
 
-// workerSideRow is a headless session's dot, worker key and worker state, its stage and workspace under it.
+// workerSideRow is a headless session's dot, alux hat, worker key and worker state, his face, stage and workspace under it.
 func (m *Model) workerSideRow(s registry.Info, width int) sideRow {
 	target := sideTarget{workspaces: m.Land != nil, stop: s.PID, stopName: "worker " + s.Worker, session: s.Session}
 	if s.PID != m.Registry.OwnPID() && m.CanAttach != nil && m.CanAttach(s.PID) {
@@ -936,7 +941,9 @@ func (m *Model) workerSideRow(s registry.Info, width int) sideRow {
 	if s.PID == m.Registry.OwnPID() {
 		ink = thisSessionStyle
 	}
-	head := inkedGlyphRow(glyph, s.Worker, ink, dimStyle.Render(withModel(s.Model, word)), width)
+	right := dimStyle.Render(withModel(s.Model, word))
+	tile, short := m.sessionTile(s, glyph)
+	head := inkedGlyphRow(tile[0], s.Worker, ink, "", width)
 	var under []string
 	if s.Stage != "" {
 		under = append(under, s.Stage)
@@ -944,10 +951,10 @@ func (m *Model) workerSideRow(s registry.Info, width int) sideRow {
 	if s.Workspace != "" {
 		under = append(under, s.Workspace+"@")
 	}
-	if len(under) == 0 {
-		return sideRow{lines: []string{head}, target: target}
-	}
-	return sideRow{lines: []string{head, dimStyle.Render(oneRow("  "+strings.Join(under, " "), width))}, compact: head, target: target}
+	rightW := ansi.StringWidth(right)
+	left := ansi.Truncate(tile[1]+" "+dimStyle.Render(strings.Join(under, " ")), max(0, width-rightW-1), "…")
+	second := left + strings.Repeat(" ", max(1, width-ansi.StringWidth(left)-rightW)) + right
+	return sideRow{lines: []string{head, second}, compact: inkedGlyphRow(short, s.Worker, ink, right, width), target: target}
 }
 
 // sessionTone is a pane's dot colour: another pane waiting pulses, and one that finished unseen is green.
