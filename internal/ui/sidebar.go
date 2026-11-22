@@ -569,14 +569,14 @@ func (m *Model) openRows(it sideItems, width, room int) ([]string, []sideTarget)
 		skill = append(skill, sideRow{lines: []string{glyphRow(glyph, v.Name, count, width)}, target: sideTarget{skill: true}})
 	}
 	add("NEEDS YOU", true, need)
-	add("AGENTS", false, agents)
-	add("TO LAND", false, land)
-	add("COMMANDS", false, commands)
-	add("SKILL", false, skill)
 	add("SESSIONS", false, sessions)
 	if len(groups) > 0 && groups[len(groups)-1].head == "SESSIONS" {
 		groups[len(groups)-1].tail = ownRows
 	}
+	add("AGENTS", false, agents)
+	add("TO LAND", false, land)
+	add("COMMANDS", false, commands)
+	add("SKILL", false, skill)
 	for _, r := range it.myPRs {
 		if r.base != "" {
 			myPRs = append(myPRs, sideRow{lines: []string{dimStyle.Render(ellipsize(stackBaseGlyph+" "+r.base, width))}})
