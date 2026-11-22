@@ -49,8 +49,8 @@ func finishing(t *testing.T, state subagent.State) (*Model, func(time.Duration))
 
 func TestAFinishedSubagentStaysABeatThenLeavesTheBox(t *testing.T) {
 	m, advance := finishing(t, subagent.Done)
-	if _, foot := runRows(m); !strings.Contains(foot, runCrop(m.snap.Runs[0]).art[1]) {
-		t.Fatalf("a run that just finished shows %q, want its crop", foot)
+	if head, foot := runRows(m); !showsCrop(head, foot, runCrop(m.snap.Runs[0])) {
+		t.Fatalf("a run that just finished shows %q over %q, want its ripe crop", head, foot)
 	}
 	top := m.transcriptTop()
 
@@ -102,7 +102,11 @@ func TestAFinishedSubagentShowsNoCrop(t *testing.T) {
 }
 
 func TestEveryCropRowIsOneWidthAndMasked(t *testing.T) {
-	for _, c := range append([]crop{cropSeed, cropSprout, cropWilted}, crops...) {
+	all := []crop{cropSeed, cropSprout, cropWilted}
+	for _, c := range crops {
+		all = append(all, c, c.unripened())
+	}
+	for _, c := range all {
 		for row := range 2 {
 			if w := ansi.StringWidth(c.art[row]); w != aluxWide {
 				t.Errorf("%s row %d %q is %d cells wide", c.name, row, c.art[row], w)
@@ -114,7 +118,11 @@ func TestEveryCropRowIsOneWidthAndMasked(t *testing.T) {
 	}
 }
 
-func TestANewRunGrowsFromSeedToItsCrop(t *testing.T) {
+func showsCrop(head, foot string, c crop) bool {
+	return strings.Contains(head, c.art[0]) && strings.Contains(foot, c.art[1])
+}
+
+func TestANewRunGrowsFromSeedToItsUnripeCrop(t *testing.T) {
 	m, s := harness(t, 100, 24)
 	now := time.Now()
 	m.now = func() time.Time { return now }
@@ -123,10 +131,10 @@ func TestANewRunGrowsFromSeedToItsCrop(t *testing.T) {
 	s.ShowRunForTest(roster.AddForTest(subagent.Run{Agent: "research", Name: "code read", State: subagent.Running, Started: now}))
 	m.sidebarOpen = true
 	settle(m)
-	ripe := runCrop(m.snap.Runs[0])
-	for _, stage := range []crop{cropSeed, cropSprout, ripe} {
-		if _, foot := runRows(m); !strings.Contains(foot, stage.art[1]) {
-			t.Errorf("at %s the run's foot reads %q, want %q", now.Sub(m.snap.Runs[0].Started), foot, stage.art[1])
+	unripe := runCrop(m.snap.Runs[0]).unripened()
+	for _, stage := range []crop{cropSeed, cropSprout, unripe} {
+		if head, foot := runRows(m); !showsCrop(head, foot, stage) {
+			t.Errorf("at %s the run reads %q over %q, want %q over %q", now.Sub(m.snap.Runs[0].Started), head, foot, stage.art[0], stage.art[1])
 		}
 		now = now.Add(cropStage)
 		tick(m)
@@ -135,7 +143,7 @@ func TestANewRunGrowsFromSeedToItsCrop(t *testing.T) {
 
 func TestTheCropSitsBetweenTheDotAndTheNameWithTheKindBesideItsFoot(t *testing.T) {
 	m := agentHarness(t, 100, subagent.Running)
-	c := runCrop(m.snap.Runs[0])
+	c := runCrop(m.snap.Runs[0]).unripened()
 	head, foot := runRows(m)
 	if !strings.Contains(head, "● "+c.art[0]+" code read") {
 		t.Errorf("the first row reads %q, want the %s's top between the dot and the name", head, c.name)

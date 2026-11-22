@@ -9,13 +9,15 @@ import (
 	"github.com/alexbieg/alux/internal/subagent"
 )
 
-// A subagent run is drawn as a crop two rows tall: it grows from seed when the run starts, a sweep
-// lights it while it runs, and it wilts if the run fails. Each art row pairs with a mask row whose
-// letters colour its cells: l leaf, f fruit, s soil, L leaf on fruit, F fruit on leaf.
+// A subagent run is drawn as a crop two rows tall: it grows from seed to unripe when the run starts,
+// a sweep lights it while it runs, and it ripens when the run finishes or wilts if it fails. Each art
+// row pairs with a mask row whose letters colour its cells: l leaf, f fruit, s soil, L leaf on
+// fruit, F fruit on leaf.
 
 type crop struct {
-	name, fruit string
-	art, mask   [2]string
+	name, fruit        string
+	art, mask          [2]string
+	unripe, unripeMask [2]string
 }
 
 var (
@@ -23,24 +25,27 @@ var (
 	cropSoil = lipgloss.Color("#875f3a")
 )
 
+type rows = [2]string
+
+// Each crop is its ripe art and mask, then its unripe art and mask.
 var crops = []crop{
-	{"carrot", "#d78700", [2]string{"  ▚┃▞  ", "  ▜█▛  "}, [2]string{"  lll  ", "  fff  "}},
-	{"radish", "#ff5f87", [2]string{" ▗▞┃▚▖ ", "  ▀█▀  "}, [2]string{" lllll ", "  fff  "}},
-	{"beet", "#af005f", [2]string{" ▝▚┃▞▘ ", "  ▜█▛  "}, [2]string{" lllll ", "  fff  "}},
-	{"corn", "#d7af00", [2]string{" ▝▐█▌▘ ", " ▀▚┃▞▀ "}, [2]string{" lfffl ", " lllll "}},
-	{"wheat", "#d7af87", [2]string{" ▚ █ ▞ ", "  ▚┃▞  "}, [2]string{" f f f ", "  fff  "}},
-	{"tomato", "#ff5f5f", [2]string{" ▗▄▀▄▖ ", " ▝▀▀▀▘ "}, [2]string{" ffLff ", " fffff "}},
-	{"pumpkin", "#d75f00", [2]string{" ▗▄┃▄▖ ", " ▜█▀█▛ "}, [2]string{" fflff ", " fffff "}},
-	{"eggplant", "#af87ff", [2]string{"   ▄▛  ", "  ▝██▘ "}, [2]string{"   fl  ", "  ffff "}},
-	{"strawberry", "#ff0087", [2]string{"  ▄▀▄  ", "  ▝█▘  "}, [2]string{"  fLf  ", "  fff  "}},
-	{"blueberry", "#5f87d7", [2]string{" ▗▚█▞▖ ", "  ▀┃▀  "}, [2]string{" lFlFl ", "  lll  "}},
-	{"grapes", "#875fd7", [2]string{" ▀▜█▛  ", "  ▝█▘  "}, [2]string{" lfff  ", "  fff  "}},
-	{"sunflower", "#ffd700", [2]string{" ▗▟▀▙▖ ", "  ▚┃▞  "}, [2]string{" ffLff ", "  lll  "}},
-	{"cabbage", "#87d787", [2]string{" ▗▄█▄▖ ", " ▝▀▀▀▘ "}, [2]string{" ffFff ", " fffff "}},
-	{"pea pod", "#87d700", [2]string{"  ╻    ", " ▝▀▀▀▘ "}, [2]string{"  l    ", " fffff "}},
-	{"chili", "#d70000", [2]string{"  ▖┃   ", "   ▜▄▖ "}, [2]string{"  ll   ", "   fff "}},
-	{"onion", "#d7af5f", [2]string{"   ┃┃  ", "  ▐█▌  "}, [2]string{"   ll  ", "  fff  "}},
-	{"watermelon", "#ff5f87", [2]string{" ▗▄▄▄▖ ", " ▝▀▀▀▘ "}, [2]string{" LLLLL ", " lllll "}},
+	{"carrot", "#d78700", rows{"  ▚┃▞  ", "  ▜█▛  "}, rows{"  lll  ", "  fff  "}, rows{"  ▚┃▞  ", "  ▝█▘  "}, rows{"  lll  ", "  fff  "}},
+	{"radish", "#ff5f87", rows{" ▗▞┃▚▖ ", "  ▀█▀  "}, rows{" lllll ", "  fff  "}, rows{"  ▚┃▞  ", "   ▀   "}, rows{"  lll  ", "   f   "}},
+	{"beet", "#af005f", rows{" ▝▚┃▞▘ ", "  ▜█▛  "}, rows{" lllll ", "  fff  "}, rows{"  ▝┃▘  ", "   ▀   "}, rows{"  lll  ", "   f   "}},
+	{"corn", "#d7af00", rows{" ▝▐█▌▘ ", " ▀▚┃▞▀ "}, rows{" lfffl ", " lllll "}, rows{"  ▗█▖  ", " ▀▚┃▞▀ "}, rows{"  lll  ", " lllll "}},
+	{"wheat", "#d7af87", rows{" ▚ █ ▞ ", "  ▚┃▞  "}, rows{" f f f ", "  fff  "}, rows{" ▗ ▄ ▖ ", "  ▚┃▞  "}, rows{" l l l ", "  lll  "}},
+	{"tomato", "#ff5f5f", rows{" ▗▄▀▄▖ ", " ▝▀▀▀▘ "}, rows{" ffLff ", " fffff "}, rows{"  ▄▀▄  ", "  ▀▀▀  "}, rows{"  lll  ", "  lll  "}},
+	{"pumpkin", "#d75f00", rows{" ▗▄┃▄▖ ", " ▜█▀█▛ "}, rows{" fflff ", " fffff "}, rows{"   ┃   ", "  ▐█▌  "}, rows{"   l   ", "  fff  "}},
+	{"eggplant", "#af87ff", rows{"   ▄▛  ", "  ▝██▘ "}, rows{"   fl  ", "  ffff "}, rows{"    ▛  ", "   ▜▘  "}, rows{"    l  ", "   ff  "}},
+	{"strawberry", "#ff0087", rows{"  ▄▀▄  ", "  ▝█▘  "}, rows{"  fLf  ", "  fff  "}, rows{"   ┃   ", "  ▝█▘  "}, rows{"   l   ", "  lll  "}},
+	{"blueberry", "#5f87d7", rows{" ▗▚█▞▖ ", "  ▀┃▀  "}, rows{" lFlFl ", "  lll  "}, rows{" ▗▚┃▞▖ ", "  ▘┃▝  "}, rows{" lllll ", "  flf  "}},
+	{"grapes", "#875fd7", rows{" ▀▜█▛  ", "  ▝█▘  "}, rows{" lfff  ", "  fff  "}, rows{" ▀▜▄▖  ", "   ▀   "}, rows{" llll  ", "   l   "}},
+	{"sunflower", "#ffd700", rows{" ▗▟▀▙▖ ", "  ▚┃▞  "}, rows{" ffLff ", "  lll  "}, rows{"  ▗▄▖  ", "  ▚┃▞  "}, rows{"  lfl  ", "  lll  "}},
+	{"cabbage", "#87d787", rows{" ▗▄█▄▖ ", " ▝▀▀▀▘ "}, rows{" ffFff ", " fffff "}, rows{"  ▗█▖  ", "  ▝▀▘  "}, rows{"  fFf  ", "  fff  "}},
+	{"pea pod", "#87d700", rows{"  ╻    ", " ▝▀▀▀▘ "}, rows{"  l    ", " fffff "}, rows{"  ╻    ", "  ▝▀▘  "}, rows{"  l    ", "  fff  "}},
+	{"chili", "#d70000", rows{"  ▖┃   ", "   ▜▄▖ "}, rows{"  ll   ", "   fff "}, rows{"   ┃   ", "   ▜▖  "}, rows{"   l   ", "   ll  "}},
+	{"onion", "#d7af5f", rows{"   ┃┃  ", "  ▐█▌  "}, rows{"   ll  ", "  fff  "}, rows{"   ┃┃  ", "   ▐▌  "}, rows{"   ll  ", "   ff  "}},
+	{"watermelon", "#ff5f87", rows{" ▗▄▄▄▖ ", " ▝▀▀▀▘ "}, rows{" LLLLL ", " lllll "}, rows{"  ▗▄▖  ", "  ▝▀▘  "}, rows{"  LLL  ", "  lll  "}},
 }
 
 var (
@@ -50,14 +55,20 @@ var (
 )
 
 const (
-	// Each growth stage shows this long before the next, so a new run is ripe in two seconds.
-	cropStage = time.Second
+	// Each growth stage shows this long before the next, so a new run is grown in ten seconds.
+	cropStage = 5 * time.Second
 	// cropLift is how far the sweep's centre lifts a cell's colour towards white.
 	cropLift = 0.65
 )
 
 func runCrop(run subagent.Run) crop {
 	return crops[mix(uint32(run.ID))%uint32(len(crops))]
+}
+
+// unripened is the crop drawn in its unripe art.
+func (c crop) unripened() crop {
+	c.art, c.mask = c.unripe, c.unripeMask
+	return c
 }
 
 // runCropRows is a run's crop as its two rows and a one-row stand-in, nil when the run shows none.
@@ -76,6 +87,8 @@ func (m *Model) runCropRows(run subagent.Run, dim bool) []string {
 			c = cropSeed
 		case age < 2*cropStage:
 			c = cropSprout
+		default:
+			c = c.unripened()
 		}
 	}
 	head := -shimmerReach - 1

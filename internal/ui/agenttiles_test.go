@@ -81,7 +81,7 @@ func TestAnAgentIsItsCropBesideItsNameKindAndAge(t *testing.T) {
 	} {
 		_, row := boxLine(t, m, sideTarget{run: ids[i]})
 		head, under := box[row+1], box[row+2]
-		if !strings.Contains(head, "● "+runCrop(m.snap.Runs[i]).art[0]+" "+want.head) {
+		if !strings.Contains(head, "● "+runCrop(m.snap.Runs[i]).unripened().art[0]+" "+want.head) {
 			t.Errorf("run %d's first line reads %q", i, head)
 		}
 		if !strings.Contains(under, " "+want.kind+" ") || !strings.HasSuffix(under, " 2m │") {
