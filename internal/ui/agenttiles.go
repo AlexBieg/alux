@@ -33,7 +33,7 @@ func (m *Model) tileRuns() []subagent.Run {
 	return out
 }
 
-// runInk is a run row's dot colour, name paint and pose (hat, face, one-line face): muted while
+// runInk is a run row's dot colour, name paint and pose (face, one-line face): muted while
 // another run is viewed, bold while it is.
 func (m *Model) runInk(run subagent.Run) (tone color.Color, pose []string, paint func(...string) string, dim bool) {
 	dim = m.runView != nil && !m.viewing(run)
@@ -51,12 +51,12 @@ func (m *Model) runInk(run subagent.Run) (tone color.Color, pose []string, paint
 			return shimmer(strings.Join(name, ""), m.poseTick, headShimmerSpeed, text, rowShimmer)
 		}
 	}
-	if rows := m.runPose(run); rows != nil {
-		hat, face := runHatStyle(run.ID), aluxFace
+	if f := m.runFace(run); f != "" {
+		face := aluxFace
 		if dim {
-			hat, face = text, text
+			face = text
 		}
-		pose = []string{hat.Render(rows[0]), face.Render(rows[1]), face.Render(strings.TrimPrefix(rows[1], " "))}
+		pose = []string{face.Render(f), face.Render(strings.TrimPrefix(f, " "))}
 	}
 	return tone, pose, paint, dim
 }

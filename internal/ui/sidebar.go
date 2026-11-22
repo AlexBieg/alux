@@ -788,14 +788,14 @@ func (m *Model) agentSideRow(run subagent.Run, width int) sideRow {
 	if family := modelFamily(run.Model); family != "" {
 		kind += "·" + family
 	}
-	hat, face, short := "", strings.Repeat(" ", aluxWide), ""
+	face, short := strings.Repeat(" ", aluxWide), ""
 	if pose != nil {
-		hat, face, short = pose[0], pose[1], pose[2]
+		face, short = pose[0], pose[1]
 	}
 	left := "  " + face + " " + dimStyle.Render(kind)
 	second := left + strings.Repeat(" ", max(1, width-ansi.StringWidth(left)-ansi.StringWidth(age))) + age
 	return sideRow{
-		lines:   []string{statusRow(tone, hat, name, paint, width), second},
+		lines:   []string{statusRow(tone, "", name, paint, width), second},
 		compact: statusRow(tone, short, title, paint, width, age),
 		target:  sideTarget{run: run.ID},
 	}

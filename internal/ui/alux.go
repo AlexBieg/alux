@@ -60,8 +60,7 @@ var (
 
 const (
 	// The hats stop short of the cell top, so runs stacked in the sidebar do not touch.
-	aluxHatRow    = " ▁▃▅▃▁ "
-	aluxHatLifted = " ▔▀▀▀▔ "
+	aluxHatRow = " ▁▃▅▃▁ "
 	// Two question marks take turns hopping over his head while he waits on the user.
 	aluxAskLeft  = "  ?    "
 	aluxAskRight = "    ?  "
@@ -93,9 +92,9 @@ const (
 
 var aluxBlank = strings.Repeat(" ", aluxWide)
 
-// runHats and hatColors dress each subagent run, and the same pools plus his own dress each session's
-// alux, picked by a hash of the id so every pane showing it agrees. The colours stay clear of the
-// state dot's green, yellow and red. Every hat leaves its end cells blank for the question marks.
+// runHats and hatColors, plus his own hat and colour, dress each session's alux, picked by a hash
+// of the id so every pane showing it agrees. The colours stay clear of the state dot's green,
+// yellow and red. Every hat leaves its end cells blank for the question marks.
 var (
 	runHats       = []string{" ▄▄▄▄▄ ", " ▃▅▅▅▃ ", " ▁▅▁▅▁ ", " ▅▂▅▂▅ ", " ▁▅▅▅▁ ", " ▅▅▃▁▁ ", " ▂▄▄▃▁ "}
 	hatColors     = []string{"#af87ff", "#d78700", "#ff87af", "#00afaf", "#87afd7", "#d7af87", "#d7afd7"}
@@ -135,15 +134,6 @@ func askHat(hat string, n int) string {
 		cells[0] = '?'
 	}
 	return string(cells)
-}
-
-func runHat(run int) string {
-	return runHats[mix(uint32(run))%uint32(len(runHats))]
-}
-
-func runHatStyle(run int) lipgloss.Style {
-	hex := hatColors[mix(mix(uint32(run)))%uint32(len(hatColors))]
-	return lipgloss.NewStyle().Foreground(lipgloss.Color(hex))
 }
 
 // tipHat slides a hat by n cells, right for n > 0, keeping it aluxWide cells.

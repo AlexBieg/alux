@@ -24,9 +24,6 @@ func agentHarness(t *testing.T, width int, state subagent.State) *Model {
 
 const runHead = "code read · research"
 
-// ownHat is the hat the harness's one run wears.
-func ownHat(m *Model) string { return runHat(m.snap.Runs[0].ID) }
-
 // runRows is the run's two rows in the running box, empty when the run has none.
 func runRows(m *Model) (string, string) {
 	box, targets := m.sidebar()
@@ -50,15 +47,10 @@ func finishing(t *testing.T, state subagent.State) (*Model, func(time.Duration))
 	return m, func(d time.Duration) { now = now.Add(d) }
 }
 
-func TestAFinishedSubagentLiftsItsHatAndLeavesTheBox(t *testing.T) {
+func TestAFinishedSubagentStaysABeatThenLeavesTheBox(t *testing.T) {
 	m, advance := finishing(t, subagent.Done)
-	if hat, _ := runRows(m); !strings.Contains(hat, ownHat(m)) {
-		t.Fatalf("a run that just finished shows %q, want its hat", hat)
-	}
-	advance(flourishStep)
-	tick(m)
-	if hat, _ := runRows(m); !strings.Contains(hat, aluxHatLifted) {
-		t.Errorf("a beat after finishing the hat reads %q, want it lifted", hat)
+	if _, face := runRows(m); !strings.Contains(face, aluxEyesUp) {
+		t.Fatalf("a run that just finished shows %q, want its face", face)
 	}
 	top := m.transcriptTop()
 
@@ -74,15 +66,14 @@ func TestAFinishedSubagentLiftsItsHatAndLeavesTheBox(t *testing.T) {
 
 func TestAFailedSubagentLooksKnockedBriefly(t *testing.T) {
 	m, advance := finishing(t, subagent.Failed)
-	hat, face := runRows(m)
-	if !strings.Contains(hat, tipHat(ownHat(m), -1)) || !strings.Contains(face, aluxEyesSad) {
-		t.Fatalf("a run that just failed shows %q over %q, want the knocked hat and sad eyes", hat, face)
+	if _, face := runRows(m); !strings.Contains(face, aluxEyesSad) {
+		t.Fatalf("a run that just failed shows %q, want sad eyes", face)
 	}
 
 	advance(flourishFor)
 	tick(m)
-	if hat, face := runRows(m); strings.Contains(hat, tipHat(ownHat(m), -1)) || strings.Contains(face, aluxEyesSad) {
-		t.Errorf("after the window the row still shows %q over %q", hat, face)
+	if _, face := runRows(m); strings.Contains(face, aluxEyesSad) {
+		t.Errorf("after the window the row still shows %q", face)
 	}
 }
 
@@ -90,7 +81,7 @@ func TestTheTranscriptHeadShowsNoAlux(t *testing.T) {
 	for _, state := range []subagent.State{subagent.Running, subagent.Idle, subagent.Waiting} {
 		m := agentHarness(t, 80, state)
 		head := ansi.Cut(ansi.Strip(rowWith(t, m, runHead)), 0, m.mainWidth())
-		if strings.Contains(head, ownHat(m)) {
+		if strings.ContainsAny(head, "▝▘") {
 			t.Errorf("%s: the transcript head %q shows him, who belongs in the running box", state, head)
 		}
 	}
@@ -103,10 +94,7 @@ func TestARunningSubagentLooksAround(t *testing.T) {
 	prev := ""
 	for range 10 * gazeHold {
 		tick(m)
-		hat, face := runRows(m)
-		if !strings.Contains(hat, ownHat(m)) {
-			t.Fatalf("a running subagent wears %q, want its hat upright", hat)
-		}
+		_, face := runRows(m)
 		gazes[face] = true
 		if face == prev {
 			held++
@@ -142,15 +130,12 @@ func TestAFinishedSubagentShowsNoAlux(t *testing.T) {
 	}
 }
 
-func TestAnIdleSubagentDozesUnderATippedHat(t *testing.T) {
+func TestAnIdleSubagentDozes(t *testing.T) {
 	m := agentHarness(t, 100, subagent.Idle)
 	faces := map[string]bool{}
 	for range 4 * aluxHold {
 		tick(m)
-		hat, face := runRows(m)
-		if !strings.Contains(hat, tipHat(ownHat(m), 1)) {
-			t.Fatalf("an idle run wears %q, want the tipped hat", hat)
-		}
+		_, face := runRows(m)
 		faces[face] = true
 	}
 	if len(faces) < 2 {
@@ -175,7 +160,7 @@ func TestAWaitingSubagentWaves(t *testing.T) {
 	}
 }
 
-func TestEveryRunPoseIsTwoRowsOfOneWidth(t *testing.T) {
+func TestEveryRunFaceIsOneWidth(t *testing.T) {
 	m := agentHarness(t, 100, subagent.Running)
 	run := m.snap.Runs[0]
 	m.finished[run.ID] = m.now()
@@ -183,38 +168,23 @@ func TestEveryRunPoseIsTwoRowsOfOneWidth(t *testing.T) {
 		run.State = state
 		for f := range 4 * aluxHold {
 			m.poseTick = f
-			rows := m.runPose(run)
-			if len(rows) != 2 {
-				t.Fatalf("%s frame %d has %d rows", state, f, len(rows))
-			}
-			for _, r := range rows {
-				if w := ansi.StringWidth(r); w != aluxWide {
-					t.Fatalf("%s frame %d has a row %q %d cells wide", state, f, r, w)
-				}
+			if face := m.runFace(run); ansi.StringWidth(face) != aluxWide {
+				t.Fatalf("%s frame %d has a face %q %d cells wide", state, f, face, ansi.StringWidth(face))
 			}
 		}
 	}
 }
 
-func TestTheHatSitsBetweenTheDotAndTheNameAndTheKindBesideTheFace(t *testing.T) {
+func TestTheNameFollowsTheDotAndTheKindSitsBesideTheFace(t *testing.T) {
 	m := agentHarness(t, 100, subagent.Running)
-	hat, face := runRows(m)
-	if !strings.Contains(hat, "● "+ownHat(m)+" ") {
-		t.Errorf("the first row reads %q", hat)
+	head, face := runRows(m)
+	if !strings.Contains(head, "● code read") {
+		t.Errorf("the first row reads %q", head)
 	}
 	if strings.Contains(face, stepCount(m.snap.Runs[0])) {
 		t.Errorf("the second row still counts steps: %q", face)
 	}
 	if !strings.Contains(face, "▘  research") {
 		t.Errorf("the second row does not put the kind beside his face: %q", face)
-	}
-}
-
-func TestTheAluxMutesWithItsRow(t *testing.T) {
-	m, ids := tiledHarness(t, 100, running("first", 20, 40), running("second", 20, 40))
-	m.openRun(ids[1])
-	row := agentLine(t, m, ids[0])
-	if hat, name := cellOf(t, row, strings.TrimSpace(runHat(ids[0]))), cellOf(t, row, "first"); !sameColor(hat.Style.Fg, name.Style.Fg) {
-		t.Errorf("a muted row's hat is not drawn like its name")
 	}
 }

@@ -70,18 +70,18 @@ func cellOf(t *testing.T, row []uv.Cell, text string) uv.Cell {
 	return row[len([]rune(plain.String()[:at]))]
 }
 
-func TestAnAgentIsItsHatAndNameOverItsKindAndAge(t *testing.T) {
+func TestAnAgentIsItsNameOverItsFaceKindAndAge(t *testing.T) {
 	coder := running("a long task name here", 37, 40)
 	coder.Agent = "coder"
 	m, ids := tiledHarness(t, 140, running("btop style", 14, 40), coder)
 	box := strings.Split(plainBox(m), "\n")
 	for i, want := range []struct{ head, kind string }{
-		{runHat(ids[0]) + " btop style", "research"},
-		{runHat(ids[1]) + " a long task name", "coder"},
+		{"● btop style", "research"},
+		{"● a long task name", "coder"},
 	} {
 		_, row := boxLine(t, m, sideTarget{run: ids[i]})
 		head, under := box[row+1], box[row+2]
-		if !strings.Contains(head, "● ") || !strings.Contains(head, want.head) {
+		if !strings.Contains(head, want.head) {
 			t.Errorf("run %d's first line reads %q", i, head)
 		}
 		if !strings.Contains(under, " "+want.kind+" ") || !strings.HasSuffix(under, " 2m │") {
@@ -99,7 +99,7 @@ func TestEveryHatFitsAndNoneIsTheAluxsOwn(t *testing.T) {
 			t.Errorf("hat %q is %d cells wide", hat, w)
 		}
 		if hat == aluxHatRow {
-			t.Errorf("a run wears the main alux's hat")
+			t.Errorf("the pool repeats the main alux's hat")
 		}
 	}
 }
@@ -109,17 +109,6 @@ func TestEveryHatTheAluxCanWearLeavesRoomForHisQuestionMarks(t *testing.T) {
 		if cells := []rune(hat); cells[0] != ' ' || cells[len(cells)-1] != ' ' {
 			t.Errorf("hat %q fills an end cell the question marks need", hat)
 		}
-	}
-}
-
-func TestRunsSideBySideGetMixedHatsAndColours(t *testing.T) {
-	hats, colours := map[string]bool{}, map[string]bool{}
-	for id := 1; id <= 6; id++ {
-		hats[runHat(id)] = true
-		colours[runHatStyle(id).Render("x")] = true
-	}
-	if len(hats) < 3 || len(colours) < 3 {
-		t.Errorf("six runs drew only %d hats and %d colours", len(hats), len(colours))
 	}
 }
 
@@ -250,8 +239,8 @@ func TestARunningNameShimmersAndNothingButTheFaceMoves(t *testing.T) {
 }
 
 func TestAnUnnamedRunIsTitledByItsAgent(t *testing.T) {
-	m, ids := tiledHarness(t, 140, subagent.Run{Agent: "research", State: subagent.Running, MaxSteps: 25})
-	if box := plainBox(m); !strings.Contains(box, runHat(ids[0])+" research ") {
+	m, _ := tiledHarness(t, 140, subagent.Run{Agent: "research", State: subagent.Running, MaxSteps: 25})
+	if box := plainBox(m); !strings.Contains(box, "● research ") {
 		t.Errorf("an unnamed run's row should read its agent alone: %q", box)
 	}
 }

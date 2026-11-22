@@ -495,47 +495,38 @@ func (m *Model) flourishing(id int) (time.Duration, bool) {
 }
 
 const (
-	flourishFor  = 1800 * time.Millisecond
-	flourishStep = 300 * time.Millisecond
+	flourishFor = 1800 * time.Millisecond
 	// gazeHold is a second and a half of MiniDot's twelve ticks a second.
 	gazeHold = 18
 )
 
 var runGazes = []string{aluxEyesUp, aluxEyesUpLeft, aluxEyesUpRight}
 
-// runPose is a run's hat and face rows, nil when the run has none to show.
-func (m *Model) runPose(run subagent.Run) []string {
-	hat, eyes := runHat(run.ID), aluxEyesUp
+// runFace is a run's face, empty when the run has none to show.
+func (m *Model) runFace(run subagent.Run) string {
 	switch run.State {
 	case subagent.Running:
-		eyes = gaze(run.ID, m.poseTick)
+		return gaze(run.ID, m.poseTick)
 	case subagent.Waiting:
-		eyes = aluxWaveUp
 		if (m.poseTick/aluxBeat)%2 == 1 {
-			eyes = aluxWaveDown
+			return aluxWaveDown
 		}
+		return aluxWaveUp
 	case subagent.Idle:
-		hat, eyes = tipHat(hat, 1), aluxEyesShut
 		if (m.poseTick/(2*aluxHold))%2 == 1 {
-			eyes = aluxEyesDoze
+			return aluxEyesDoze
 		}
+		return aluxEyesShut
 	case subagent.Done:
-		elapsed, ok := m.flourishing(run.ID)
-		if !ok {
-			return nil
-		}
-		if int(elapsed/flourishStep)%2 == 1 {
-			hat = aluxHatLifted
+		if _, ok := m.flourishing(run.ID); ok {
+			return aluxEyesUp
 		}
 	case subagent.Failed:
-		if _, ok := m.flourishing(run.ID); !ok {
-			return nil
+		if _, ok := m.flourishing(run.ID); ok {
+			return aluxEyesSad
 		}
-		hat, eyes = tipHat(hat, -1), aluxEyesSad
-	default:
-		return nil
 	}
-	return []string{hat, eyes}
+	return ""
 }
 
 // gaze offsets each run's hold by a hash of the run, so runs side by side never glance in step.
