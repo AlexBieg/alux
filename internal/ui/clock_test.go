@@ -9,7 +9,7 @@ func TestAnIdlePaneStopsTickingUntilItsNextBlink(t *testing.T) {
 	if m.ticking {
 		t.Fatal("an idle pane kept the twelve-a-second tick going")
 	}
-	if want := nextTick(1001, aluxBlinkGap, 0); m.wakeAt != want {
+	if want := nextBlinkChange(1001); m.wakeAt != want {
 		t.Errorf("idle wake set for tick %d, want the blink at %d", m.wakeAt, want)
 	}
 

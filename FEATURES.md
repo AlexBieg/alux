@@ -736,8 +736,10 @@ The larger skills are flows built from sub-skills (`dev-*`, `pr-review-*`,
   - poll logs in aligned columns.
 - Background commands show a live tail; thinking shows while in flight.
 - A pinned prompt header when scrolled back, and an "↓ N lines below" pill.
-- An animated mascot with moods (think, work, wait, web, delegate, need,
-  done, doze) that speaks in-app notices.
+- An animated mascot that speaks in-app notices. While a turn runs he plays
+  at random (walks, thinks, hammers, taps a foot, tips or doffs his hat); he
+  signals a question, an error, a cancel, the turn's end and a nearly full
+  context, and dozes when idle.
 
 ### Input
 

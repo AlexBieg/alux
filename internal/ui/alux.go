@@ -6,11 +6,11 @@ import (
 	"time"
 
 	"charm.land/lipgloss/v2"
-	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/session"
 )
 
-// The alux stands at the empty foot of the open sidebar and poses for whatever the turn is doing.
+// The alux stands at the empty foot of the open sidebar. While a turn runs he amuses himself; he
+// signals only what needs you: a question, an error, a cancel, the turn's end.
 
 const (
 	aluxWide      = 7
@@ -20,8 +20,8 @@ const (
 	aluxBeat      = 6
 	// aluxHold is the least a pose stays up, 1.5s, so a burst of calls does not flicker.
 	aluxHold = 18
-	// aluxGrace keeps a finished call's pose through the gap before the next call.
-	aluxGrace     = 24
+	// aluxPlayEvery is how long he keeps at one thing while a turn runs, 3s.
+	aluxPlayEvery = 36
 	aluxDozeAfter = 5 * time.Minute
 )
 
@@ -38,6 +38,7 @@ const (
 	moodDelegate
 	moodNeed
 	moodOops
+	moodCancel
 	moodDone
 	moodDoze
 )
@@ -46,9 +47,6 @@ type aluxState struct {
 	x, dir int
 	mood   aluxMood
 	at     int // tick the mood began
-	// cue is the pose the latest tool call asked for, and cueAt its tick; moodStand is none.
-	cue    aluxMood
-	cueAt  int
 	unseen int // lowest item id not yet reacted to
 	primed bool
 	idle   time.Time
@@ -87,6 +85,12 @@ const (
 	aluxFeetLeft    = "  ▔    "
 	aluxFeetRight   = "    ▔  "
 	aluxFeetSit     = "  ▔▔▔  "
+	aluxArmsUp      = "▀▝███▘▀"
+	aluxThought     = "  ·    "
+	aluxSweat       = "     ' "
+	aluxSweatDrip   = "      ."
+	// At this share of the context window he sweats, matching where the status line turns red.
+	aluxSweatFrom = 0.9
 )
 
 var aluxBlank = strings.Repeat(" ", aluxWide)
@@ -121,7 +125,7 @@ func holdFor(mood aluxMood) int {
 	switch mood {
 	case moodStand, moodTalk, moodDoze:
 		return 0
-	case moodOops:
+	case moodOops, moodCancel:
 		return 2 * aluxBeat
 	case moodDone, moodDelegate:
 		return 3 * aluxBeat
@@ -129,31 +133,39 @@ func holdFor(mood aluxMood) int {
 	return aluxHold
 }
 
-// toolMood is the pose a tool box asks for, false for one that asks for none.
-func toolMood(item session.Item) (aluxMood, bool) {
-	switch item.Tool {
-	case agent.KindEdit:
-		if strings.HasPrefix(item.Text, "view ") {
-			return moodLook, true
-		}
-		return moodWork, true
-	case agent.KindBash, agent.KindPoll:
-		return moodWait, true
-	case agent.KindWeb:
-		return moodWeb, true
-	case agent.KindAgent:
-		return moodDelegate, true
-	case agent.KindSearch, agent.KindVault, agent.KindRecord, agent.KindMCP, agent.KindCalendar, agent.KindSkill:
-		return moodLook, true
-	}
-	return moodStand, false
+// aluxBlinkAt is the tick his blink starts in the blink window w, and whether it is a double blink.
+// A hash places it, so it wanders within the window yet stays a function of the tick alone.
+func aluxBlinkAt(w int) (int, bool) {
+	h := mix(uint32(w))
+	return w*aluxBlinkGap + int(h%uint32(aluxBlinkGap-6)), h%8 == 0
 }
 
-// noteAlux reacts to new items: a tool call cues a pose; an error or a turn's end cuts in.
+func aluxBlinking(tick int) bool {
+	at, double := aluxBlinkAt(tick / aluxBlinkGap)
+	d := tick - at
+	return d >= 0 && d < 2 || double && d >= 4 && d < 6
+}
+
+// nextBlinkChange is the first tick after t at which his eyes shut or open.
+func nextBlinkChange(t int) int {
+	for w := t / aluxBlinkGap; ; w++ {
+		at, double := aluxBlinkAt(w)
+		edges := []int{at, at + 2}
+		if double {
+			edges = append(edges, at+4, at+6)
+		}
+		for _, e := range edges {
+			if e > t {
+				return e
+			}
+		}
+	}
+}
+
+// noteAlux reacts to new items: an error or a turn's end cuts in.
 func (m *Model) noteAlux(wasBusy, wasCancelling bool) {
 	a := &m.alux
 	next := a.unseen
-	cued := false
 	for i := len(m.snap.Items) - 1; i >= 0; i-- {
 		it := m.snap.Items[i]
 		if it.ID < a.unseen {
@@ -166,13 +178,10 @@ func (m *Model) noteAlux(wasBusy, wasCancelling bool) {
 		if it.Kind == session.KindError {
 			a.mood, a.at = moodOops, m.poseTick
 		}
-		if mood, ok := toolMood(it); ok && it.Kind == session.KindTool && !cued {
-			a.cue, a.cueAt, cued = mood, m.poseTick, true
-		}
 	}
 	a.unseen, a.primed = next, true
 	if wasBusy && !m.snap.Busy {
-		a.idle, a.cue = m.now(), moodStand
+		a.idle = m.now()
 		if !wasCancelling && a.mood != moodOops {
 			a.mood, a.at = moodDone, m.poseTick
 		}
@@ -193,49 +202,21 @@ func (m *Model) aluxWant() aluxMood {
 			return moodDoze
 		}
 		return moodStand
-	}
-	if mood, ok := m.runningMood(); ok {
-		a.cue, a.cueAt = mood, m.poseTick
-		return mood
-	}
-	if a.cue != moodStand && m.poseTick-a.cueAt < aluxGrace {
-		return a.cue
-	}
-	if m.snap.LiveThinking != nil {
-		return moodThink
+	case m.snap.Cancelling:
+		return moodCancel
 	}
 	if m.speaking() {
 		return moodStand
 	}
-	return moodTalk
+	return aluxBusyPose(m.poseTick / aluxPlayEvery)
 }
 
-// runningMood is the pose for the calls still running, the busiest kind winning a parallel batch.
-func (m *Model) runningMood() (aluxMood, bool) {
-	best, found := moodStand, false
-	for _, it := range m.snap.Items {
-		if !it.Running || it.Kind != session.KindTool {
-			continue
-		}
-		if mood, ok := toolMood(it); ok && (!found || aluxRank(mood) > aluxRank(best)) {
-			best, found = mood, true
-		}
-	}
-	return best, found
-}
+// aluxPlay is what he gets up to while a turn runs, unrelated to what the agent is doing; walking
+// is listed twice so he roams more than he does anything else.
+var aluxPlay = []aluxMood{moodTalk, moodTalk, moodThink, moodLook, moodWork, moodWait, moodWeb, moodDelegate}
 
-func aluxRank(mood aluxMood) int {
-	switch mood {
-	case moodWork:
-		return 4
-	case moodWait:
-		return 3
-	case moodWeb:
-		return 2
-	case moodDelegate:
-		return 1
-	}
-	return 0
+func aluxBusyPose(window int) aluxMood {
+	return aluxPlay[mix(uint32(window))%uint32(len(aluxPlay))]
 }
 
 // poseAlux settles his pose for this tick and walks him if the pose walks.
@@ -251,7 +232,7 @@ func (m *Model) poseAlux() {
 // stepAlux moves him one cell along the sidebar's foot, turning at either end.
 func (m *Model) stepAlux() {
 	a := &m.alux
-	if a.mood != moodTalk || m.poseTick%aluxStepEvery != 0 {
+	if a.mood != moodTalk || (m.poseTick-a.at)%aluxStepEvery != 0 {
 		return
 	}
 	span := sidebarWide - aluxWide
@@ -362,16 +343,16 @@ func (m *Model) aluxRows() []string {
 		if a.dir < 0 {
 			eyes = aluxEyesUpLeft
 		}
-		if (m.poseTick/aluxStepEvery)%2 == 1 {
+		if (t/aluxStepEvery)%2 == 1 {
 			feet = aluxFeetShut
 		}
 	case moodLook:
 		eyes = aluxEyesUpLeft
-		if (m.poseTick/(2*aluxStepEvery))%2 == 1 {
+		if (t/(2*aluxStepEvery))%2 == 1 {
 			eyes = aluxEyesUpRight
 		}
 	case moodThink:
-		eyes = aluxEyesUpLeft
+		eyes, top = aluxEyesUpLeft, aluxThought
 		blinks = false
 		if m.poseTick%(2*aluxBlinkGap) < 3 {
 			eyes = aluxEyesShut
@@ -379,16 +360,16 @@ func (m *Model) aluxRows() []string {
 	case moodWork:
 		blinks = false
 		eyes = aluxHammerUp
-		if (m.poseTick/aluxStepEvery)%2 == 1 {
+		if (t/aluxStepEvery)%2 == 1 {
 			eyes = aluxHammerDown
 		}
 	case moodWait:
 		eyes, feet = aluxEyesUpRight, aluxFeetLeft
-		if (m.poseTick/aluxTapEvery)%2 == 1 {
+		if (t/aluxTapEvery)%2 == 1 {
 			feet = aluxFeetRight
 		}
 	case moodWeb:
-		hat, eyes = tipHat(aluxHatRow, 1), aluxEyesUpRight
+		hat, eyes, feet = tipHat(aluxHatRow, 1), aluxEyesUpRight, aluxFeetRight
 	case moodDelegate:
 		if t >= aluxBeat && t < 2*aluxBeat {
 			top, topStyle, hat = aluxHatRow, aluxHat, aluxBlank
@@ -401,18 +382,30 @@ func (m *Model) aluxRows() []string {
 		}
 	case moodOops:
 		hat, eyes, feet, blinks = tipHat(aluxHatRow, -1), aluxEyesShut, aluxFeetShut, false
+	case moodCancel:
+		eyes, feet, blinks = aluxArmsUp, aluxFeetShut, false
 	case moodDone:
 		blinks = false
-		airborne = t >= aluxBeat && t < 2*aluxBeat
+		// He crouches before the hop and again as he lands.
+		if t == aluxBeat-2 || t == aluxBeat-1 || t == 2*aluxBeat-1 {
+			eyes, feet = aluxEyesShut, aluxFeetSit
+		}
+		airborne = t >= aluxBeat && t < 2*aluxBeat-1
 	case moodDoze:
 		hat, eyes, feet, blinks = tipHat(aluxHatRow, 1), aluxEyesShut, aluxFeetSit, false
 		top = "     z "
-		if (m.poseTick/(2*aluxHold))%2 == 1 {
+		if (t/(2*aluxHold))%2 == 1 {
 			top = "      z"
 		}
 	}
-	if blinks && m.poseTick%aluxBlinkGap < 2 {
+	if blinks && aluxBlinking(m.poseTick) {
 		eyes = aluxEyesShut
+	}
+	if top == aluxBlank && m.snap.Busy && m.snap.Usage.Known() && m.snap.Usage.Fraction() >= aluxSweatFrom {
+		top = aluxSweat
+		if (m.poseTick/aluxBeat)%2 == 1 {
+			top = aluxSweatDrip
+		}
 	}
 	if wave, ok := m.greetingEyes(); ok && a.mood == moodStand {
 		eyes = wave

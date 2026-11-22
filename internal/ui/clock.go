@@ -94,10 +94,9 @@ func (m *Model) nextIdleFrame() int {
 	}
 	switch m.alux.mood {
 	case moodStand:
-		soonest(nextTick(t, aluxBlinkGap, 0))
-		soonest(nextTick(t, aluxBlinkGap, 2))
+		soonest(nextBlinkChange(t))
 	case moodDoze:
-		soonest(nextTick(t, 2*aluxHold, 0))
+		soonest(nextTick(t, 2*aluxHold, m.alux.at%(2*aluxHold)))
 	}
 	for _, run := range m.tileRuns() {
 		if run.State == subagent.Idle {

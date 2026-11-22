@@ -98,9 +98,12 @@ func TestTheAluxWalksWithinTheSidebarOnlyWhileATurnRuns(t *testing.T) {
 	}
 	m.snap.Busy = true
 	seen := map[int]bool{}
-	for range 4 * aluxStepEvery * sidebarWide {
+	for range 100 * aluxPlayEvery {
 		tick(m)
 		x := aluxAt(m)
+		if x < 0 {
+			continue // a tipped or lifted hat hides him from aluxAt
+		}
 		if x < m.mainWidth() || x+aluxWide > m.width {
 			t.Fatalf("he walked out of the sidebar to column %d", x)
 		}
@@ -130,48 +133,22 @@ func ticks(m *Model, n int) {
 	}
 }
 
-func TestACallTooQuickToSeeRunningStillPosesHim(t *testing.T) {
-	m, call := busyAlux(t)
-	call("1", "$ jj status", agent.KindBash)
-	tick(m)
-	if m.alux.mood != moodWait {
-		t.Fatalf("after a bash call he is %v, want waiting", m.alux.mood)
+func TestWhileBusyHePlaysThroughEveryPastimeAndNoSignal(t *testing.T) {
+	m, _ := busyAlux(t)
+	seen := map[aluxMood]bool{}
+	for range 100 * aluxPlayEvery {
+		tick(m)
+		seen[m.alux.mood] = true
 	}
-	ticks(m, aluxGrace-2)
-	if m.alux.mood != moodWait {
-		t.Errorf("he dropped the pose %d ticks into the gap between calls", aluxGrace-2)
+	for _, mood := range aluxPlay {
+		if !seen[mood] {
+			t.Errorf("in a long turn he never did %v", mood)
+		}
 	}
-	ticks(m, aluxHold)
-	if m.alux.mood != moodTalk {
-		t.Errorf("long after the call he is still %v, want walking", m.alux.mood)
-	}
-}
-
-func TestAPoseHoldsThroughABurstOfOtherCalls(t *testing.T) {
-	m, call := busyAlux(t)
-	call("1", "view a.go", agent.KindEdit)
-	tick(m)
-	call("2", "edit a.go", agent.KindEdit)
-	ticks(m, aluxHold-2)
-	if m.alux.mood != moodLook {
-		t.Fatalf("he switched to %v before holding the first pose", m.alux.mood)
-	}
-	ticks(m, 2)
-	if m.alux.mood != moodWork {
-		t.Errorf("after the hold he is %v, want working", m.alux.mood)
-	}
-}
-
-func TestTheBusiestRunningCallWinsABatch(t *testing.T) {
-	m, s := harness(t, 120, 30)
-	s.SetBusyForTest(true)
-	s.StartToolForTest("1", "grep foo", agent.KindSearch)
-	s.StartToolForTest("2", "edit a.go", agent.KindEdit)
-	s.StartToolForTest("3", "view b.go", agent.KindEdit)
-	settle(m)
-	tick(m)
-	if m.alux.mood != moodWork {
-		t.Errorf("with an edit among reads running he is %v, want working", m.alux.mood)
+	for _, signal := range []aluxMood{moodNeed, moodOops, moodCancel, moodDone, moodDoze} {
+		if seen[signal] {
+			t.Errorf("with nothing to signal he struck the %v pose", signal)
+		}
 	}
 }
 
@@ -226,6 +203,51 @@ func TestAnErrorFlinchesAndAFinishedTurnHops(t *testing.T) {
 	ticks(m, holdFor(moodDone))
 	if m.alux.mood != moodStand {
 		t.Errorf("after the hop he is %v, want standing", m.alux.mood)
+	}
+}
+
+func TestACancelThrowsUpHisArmsOverARunningCall(t *testing.T) {
+	m, s := harness(t, 120, 30)
+	s.SetBusyForTest(true)
+	s.StartToolForTest("1", "edit a.go", agent.KindEdit)
+	settle(m)
+	ticks(m, aluxHold)
+	m.snap.Cancelling = true
+	ticks(m, aluxHold)
+	if m.alux.mood != moodCancel {
+		t.Errorf("while cancelling he is %v, want arms up", m.alux.mood)
+	}
+}
+
+func TestTheIdleWakeLandsOnEveryBlinkEdgeAndNoOther(t *testing.T) {
+	for tick := range 50 * aluxBlinkGap {
+		next := nextBlinkChange(tick)
+		for between := tick + 1; between < next; between++ {
+			if aluxBlinking(between) != aluxBlinking(tick) {
+				t.Fatalf("from tick %d the wake is at %d, missing the change at %d", tick, next, between)
+			}
+		}
+		if aluxBlinking(next) == aluxBlinking(next-1) {
+			t.Fatalf("from tick %d the wake is at %d, where his eyes do not change", tick, next)
+		}
+	}
+}
+
+func TestHeSweatsOnlyWhileBusyNearTheEndOfTheContext(t *testing.T) {
+	m, _ := harness(t, 120, 30)
+	m.alux.mood = moodTalk
+	sweating := func() bool { return strings.TrimSpace(ansi.Strip(m.aluxRows()[0])) != "" }
+	m.snap.Busy, m.snap.Usage = true, agent.Usage{Prompt: 80, Window: 100}
+	if sweating() {
+		t.Error("he sweats at 80% of the context")
+	}
+	m.snap.Usage.Prompt = 95
+	if !sweating() {
+		t.Error("he does not sweat at 95% of the context")
+	}
+	m.snap.Busy = false
+	if sweating() {
+		t.Error("he sweats at rest")
 	}
 }
 
