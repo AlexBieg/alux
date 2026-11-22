@@ -8,12 +8,27 @@ import (
 	"time"
 
 	"github.com/alexbieg/alux/internal/agent"
+	"github.com/alexbieg/alux/internal/claims"
 )
 
 func claimsPoller(cache *Cache, session string) *Poller {
 	p := authorPoller(&fakeGitHub{}, &fakeGh{out: "https://github.com/o/r/pull/9\n"}, "h264")
 	p.cache, p.Session, p.now = cache, session, func() time.Time { return now }
 	return p
+}
+
+// holders maps each claimed PR to its holder.
+func holders(t *testing.T, cache *Cache) map[string]string {
+	t.Helper()
+	all, err := claimsPoller(cache, "").ledger().All()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]string{}
+	for _, c := range all {
+		out[c.Key.ID] = c.Holder
+	}
+	return out
 }
 
 func TestCreateClaimsTheNewPR(t *testing.T) {
@@ -23,9 +38,9 @@ func TestCreateClaimsTheNewPR(t *testing.T) {
 	if isError(res) {
 		t.Fatal("pr_create failed")
 	}
-	claims, err := cache.readClaims()
-	if c := claims["o/r#9"]; err != nil || c.Session != "s1" || !c.ClaimedAt.Equal(now) {
-		t.Fatalf("claims = %v, %v; want o/r#9 owned by s1", claims, err)
+	c, ok, err := claimsPoller(cache, "").ledger().Get(prKey("o/r#9"))
+	if !ok || err != nil || c.Holder != "s1" || !c.Since.Equal(now) {
+		t.Fatalf("claim = %+v, %v, %v; want o/r#9 owned by s1", c, ok, err)
 	}
 }
 
@@ -34,7 +49,7 @@ func TestClaimToolClaimsThePRInTheConfiguredRepo(t *testing.T) {
 	if res := claimsPoller(cache, "s1").runClaim(context.Background(), call(`{"number":9}`), agent.Callbacks{}); isError(res) {
 		t.Fatal("pr_claim failed")
 	}
-	if claims, _ := cache.readClaims(); claims["o/r#9"].Session != "s1" {
+	if claims := holders(t, cache); claims["o/r#9"] != "s1" {
 		t.Errorf("claims = %v; want o/r#9 owned by s1", claims)
 	}
 }
@@ -52,13 +67,13 @@ func TestClaimToolAsksBeforeTakingAnotherSessionsPR(t *testing.T) {
 	if res := b.runClaim(context.Background(), call(`{"number":9}`), answer(false)); !isError(res) {
 		t.Fatal("a declined claim reported success")
 	}
-	if claims, _ := cache.readClaims(); claims["o/r#9"].Session != "s1" {
+	if claims := holders(t, cache); claims["o/r#9"] != "s1" {
 		t.Fatalf("a declined claim moved the PR: %v", claims)
 	}
 	if res := b.runClaim(context.Background(), call(`{"number":9}`), answer(true)); isError(res) || asked != 2 {
 		t.Fatalf("approved claim failed or asked %d times, want 2", asked)
 	}
-	if claims, _ := cache.readClaims(); claims["o/r#9"].Session != "s2" {
+	if claims := holders(t, cache); claims["o/r#9"] != "s2" {
 		t.Errorf("an approved claim left the PR with %v", claims)
 	}
 }
@@ -74,7 +89,7 @@ func TestReleaseToolGivesUpOnlyThisSessionsPR(t *testing.T) {
 	if res := claimsPoller(cache, "s1").runRelease(context.Background(), call(`{"number":9}`), agent.Callbacks{}); isError(res) {
 		t.Fatal("pr_release failed for the owning session")
 	}
-	if claims, _ := cache.readClaims(); len(claims) != 0 {
+	if claims := holders(t, cache); len(claims) != 0 {
 		t.Errorf("claims after pr_release = %v", claims)
 	}
 }
@@ -89,7 +104,7 @@ func TestDropClaimsRemovesOnlyExitedSessions(t *testing.T) {
 	if err := claimsPoller(cache, "me").DropClaims(map[string]bool{"live": true}); err != nil {
 		t.Fatal(err)
 	}
-	claims, _ := cache.readClaims()
+	claims := holders(t, cache)
 	if _, ok := claims["o/r#3"]; ok || len(claims) != 2 {
 		t.Errorf("claims after the sweep = %v; want only the exited session's dropped", claims)
 	}
@@ -97,10 +112,7 @@ func TestDropClaimsRemovesOnlyExitedSessions(t *testing.T) {
 
 func TestSyncNeverShowsAnExitedSessionsClaim(t *testing.T) {
 	cache := &Cache{dir: t.TempDir()}
-	if err := cache.editClaims(func(m map[string]claim) bool {
-		m[claimKey(testRepo.Slug(), 3)] = claim{Session: "gone"}
-		return true
-	}); err != nil {
+	if _, err := claimsPoller(cache, "").ledger().Claim(prKey(claimKey(testRepo.Slug(), 3)), "gone", nil); err != nil {
 		t.Fatal(err)
 	}
 	p := session(&github{}, cache, &clock{t: now}, testRepo)
@@ -123,7 +135,7 @@ func TestReleaseAllDropsOnlyThisSessionsClaims(t *testing.T) {
 	if err != nil || !slices.Equal(released, []string{"o/r#1", "o/r#2"}) {
 		t.Fatalf("released %v, %v; want o/r#1 and o/r#2", released, err)
 	}
-	if claims, _ := cache.readClaims(); len(claims) != 1 || claims["o/r#3"].Session != "other" {
+	if claims := holders(t, cache); len(claims) != 1 || claims["o/r#3"] != "other" {
 		t.Errorf("claims after ReleaseAll = %v; want only the other session's", claims)
 	}
 }
@@ -142,14 +154,19 @@ func TestHandOffGivesTheParentTheWorkersClaimsAndTellsItOnce(t *testing.T) {
 	if owned, _ := parent.Owned(); len(owned) != 2 {
 		t.Fatalf("parent owns %v; want both handed PRs", owned)
 	}
-	lines, err := parent.TakeHanded()
-	if err != nil || len(lines) != 1 || !strings.Contains(lines[0], "W-1") || !strings.Contains(lines[0], "o/r#1, o/r#2") {
-		t.Fatalf("TakeHanded = %q, %v; want one line naming W-1 and both PRs", lines, err)
+	var lines []string
+	wakes := 0
+	w := &claims.Watcher{Ledger: parent.Ledger(), Holder: "parent", Handed: Handed,
+		Note: func(s string) { lines = append(lines, s) }, Wake: func() { wakes++ }}
+	w.Tick(context.Background())
+	if len(lines) != 1 || !strings.Contains(lines[0], "W-1") || !strings.Contains(lines[0], "o/r#1, o/r#2") || wakes != 0 {
+		t.Fatalf("handed lines = %q, %d wakes; want one line naming W-1 and both PRs, and no wake", lines, wakes)
 	}
-	if again, _ := parent.TakeHanded(); len(again) != 0 {
-		t.Errorf("a second TakeHanded = %q; want nothing", again)
+	lines = nil
+	if w.Tick(context.Background()); len(lines) != 0 {
+		t.Errorf("a second tick said %q; want nothing", lines)
 	}
-	if claims, _ := cache.readClaims(); claims["o/r#3"].Session != "other" {
+	if claims := holders(t, cache); claims["o/r#3"] != "other" {
 		t.Errorf("another session's claim moved: %v", claims)
 	}
 }
@@ -198,7 +215,7 @@ func TestClaimMovesAndReleaseRemoves(t *testing.T) {
 	if _, err := b.ReleaseCommand("9"); err != nil {
 		t.Fatal(err)
 	}
-	if claims, _ := cache.readClaims(); len(claims) != 0 {
+	if claims := holders(t, cache); len(claims) != 0 {
 		t.Errorf("claims after release = %v", claims)
 	}
 }

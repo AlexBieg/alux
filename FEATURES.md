@@ -530,7 +530,8 @@ The larger skills are flows built from sub-skills (`dev-*`, `pr-review-*`,
 - **Ownership**: `pr_create`, `/claim` and `pr_claim` (the agent's, when
   asked) make a session a PR's owner (`claims.json` beside the cache); a new
   review from someone else, more unresolved threads, or a moved base on an
-  owned PR wakes that session to act on it. Workers included. `/release` and
+  owned PR wakes that session to act on it, once, even across a restart or a
+  worker handing its claims to its parent. Workers included. `/release` and
   `pr_release` give one up; `/new` releases them all, a fork keeps them. A
   claim is dropped once its session exits. The sidebar's MY PRS marks a claimed PR ▣,
   dim when another session holds it.

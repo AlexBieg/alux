@@ -382,7 +382,7 @@ func (p *Poller) claimCreated(slug, url string) string {
 	if !ok || err != nil || p.cache == nil {
 		return " It is not claimed for this session, so its reviews will not wake you."
 	}
-	if _, err := p.cache.claim(claimKey(slug, n), p.Session, p.now()); err != nil {
+	if _, err := p.ledger().Claim(prKey(claimKey(slug, n)), p.Session, nil); err != nil {
 		return " Claiming it for this session failed (" + err.Error() + "); pr_claim it to hear of new reviews and base moves."
 	}
 	return " This session owns it: " + claimWakes + "."

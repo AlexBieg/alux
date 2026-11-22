@@ -21,6 +21,7 @@ import (
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/attach"
 	"github.com/alexbieg/alux/internal/awake"
+	"github.com/alexbieg/alux/internal/claims"
 	"github.com/alexbieg/alux/internal/classify"
 	"github.com/alexbieg/alux/internal/commands"
 	"github.com/alexbieg/alux/internal/events"
@@ -741,7 +742,15 @@ func run() error {
 		ctx, stop := context.WithCancel(context.Background())
 		defer stop()
 		poller.Live = registry.RunningSessions
-		poller.OnUpdate = wakeOnReviews(poller, s, poller.OnUpdate)
+		if ledger := poller.Ledger(); ledger != nil {
+			watcher := &claims.Watcher{Ledger: ledger, Sources: []claims.Source{poller.Source()}, Holder: sessionID,
+				Note: s.NotePRs, Wake: s.Wake, Changed: poller.NoteClaims, Handed: prs.Handed}
+			next := poller.OnUpdate
+			poller.OnUpdate = func() {
+				next()
+				watcher.Tick(ctx)
+			}
+		}
 		poller.Start(ctx)
 	}
 
@@ -847,42 +856,6 @@ func handOffClaims(poller *prs.Poller, reg *registry.Registry) {
 		fmt.Fprintf(os.Stderr, "alux: PR claims not handed to the parent: %v\n", err)
 	} else if len(moved) > 0 {
 		fmt.Fprintf(os.Stderr, "alux: handed PR claims %s to parent session %s\n", strings.Join(moved, ", "), own.ParentSession)
-	}
-}
-
-// wakeOnReviews runs next, then wakes s on new review activity on a PR it owns, its checks settling,
-// or its merging or closing; the poller's Sync lock serialises calls.
-func wakeOnReviews(poller *prs.Poller, s *session.Session, next func()) func() {
-	var seen map[string]prs.PR
-	var rounds map[string]prs.CIRound
-	return func() {
-		next()
-		if handed, err := poller.TakeHanded(); err == nil {
-			for _, line := range handed {
-				s.NotePRs(line)
-			}
-		}
-		owned, err := poller.Owned()
-		if err != nil {
-			return
-		}
-		prev := seen
-		notice, snap := prs.Activity(prev, poller.Snapshot(), owned)
-		var red string
-		red, rounds = poller.CI(rounds, snap)
-		ended, keep := poller.Ended(prs.Gone(prev, snap, owned))
-		maps.Copy(snap, keep)
-		seen = snap
-		woke := false
-		for _, n := range []string{notice, red, ended} {
-			if n != "" {
-				s.NotePRs(n)
-				woke = true
-			}
-		}
-		if woke {
-			s.Wake()
-		}
 	}
 }
 

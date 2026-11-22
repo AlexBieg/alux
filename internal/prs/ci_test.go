@@ -93,7 +93,7 @@ func TestAGreenRollupWakesOnlyAfterAWatchedRoundOrANewHead(t *testing.T) {
 
 func TestChecksWaitOnTheHeadJustPushedNotTheStaleSnapshot(t *testing.T) {
 	p := &Poller{now: func() time.Time { return time.Unix(0, 0) }, cache: &Cache{dir: t.TempDir()}, Session: "s1"}
-	if _, err := p.cache.claim("o/r#1", "s1", time.Unix(0, 0)); err != nil {
+	if _, err := p.ledger().Claim(prKey("o/r#1"), "s1", nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := p.ChecksWaiting(""); len(got) != 1 || !strings.Contains(got[0], "not been read") {
