@@ -122,8 +122,8 @@ func TestThisSessionNamesTheBoxAndClosesTheSessionsListWithItsWorkersUnderIt(t *
 	if targets[at("fix the sidebar")-1].session != "me" {
 		t.Errorf("this session's row is not a stop for this session: %+v", targets[at("fix the sidebar")-1])
 	}
-	if self := at("fix the sidebar"); !strings.Contains(lines[self-1], "── you ─") || !strings.Contains(lines[self], ownBar+"●") || strings.Contains(lines[at("pane")], ownBar) {
-		t.Errorf("only this session's row should sit under the you rule behind its own bar:\n%s", ansi.Strip(box))
+	if self := at("fix the sidebar"); !strings.Contains(lines[self-1], "── you ─") || !strings.Contains(lines[self], attachedBar+"●") {
+		t.Errorf("this session's row should sit under the you rule behind the attached bar:\n%s", ansi.Strip(box))
 	}
 }
 
@@ -142,7 +142,7 @@ func TestAnAttachedWorkerSitsNestedUnderItsParentBelowTheYouRule(t *testing.T) {
 		return slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, s) })
 	}
 	rule, top, me := at("── you ─"), at("plan the release"), at("ABC-1")
-	if rule < 0 || at("other") > rule || top != rule+1 || me <= top || !strings.Contains(lines[me], ownBar+"╰") {
+	if rule < 0 || at("other") > rule || top != rule+1 || me <= top || !strings.Contains(lines[me], attachedBar+"╰") {
 		t.Errorf("the parent does not open the you section with this worker nested under it:\n%s", strings.Join(lines, "\n"))
 	}
 }
@@ -266,6 +266,25 @@ func TestAnIdleSessionWithTasksRunningSaysHowManyInsteadOfIdle(t *testing.T) {
 	for _, row := range strings.Split(ansi.Strip(box), "\n") {
 		if strings.Contains(row, "other") && (!strings.Contains(row, "2 tasks") || strings.Contains(row, "idle")) {
 			t.Errorf("the running box shows an idle session with two tasks as %q", row)
+		}
+	}
+}
+
+func TestEverySessionWorkerAndAgentRowNamesItsModelFamily(t *testing.T) {
+	agent := running("probe", 1, 40)
+	agent.Model = "claude-haiku-5-5"
+	m, _ := tiledHarness(t, 140, agent)
+	m.Registry = registry.New(t.TempDir(), "here", "/tmp/here")
+	own := "claude-opus-5-5"
+	m.Registry.Publish(registry.Patch{Model: &own})
+	send(m, SessionsMsg{Sessions: []registry.Info{
+		{PID: 4242, Name: "other", State: registry.Idle, Model: "claude-opus-5-5"},
+		{PID: 4343, Name: "headless", Worker: "ABC-1", State: registry.Working, Model: "claude-sonnet-5-5"},
+	}})
+	box := plainBox(m)
+	for _, want := range []string{"other         idle · opus", "here          idle · opus", "working · sonnet", "research·haiku"} {
+		if !strings.Contains(box, want) {
+			t.Errorf("the running box has no %q:\n%s", want, box)
 		}
 	}
 }

@@ -41,7 +41,6 @@ const (
 	claimGlyph = "▣"
 	// Drawn down every line of a session a TUI is attached to.
 	attachedBar = "▎"
-	ownBar      = "║"
 )
 
 // sidebarWidth is the running box's columns: the rail unless it is open and the screen is wide enough.
@@ -718,6 +717,9 @@ func (m *Model) agentSideRow(run subagent.Run, width int) sideRow {
 		name, kind, title = run.Agent, navigatorWord(run.State), run.Agent
 		age = dimStyle.Render(stepCount(run))
 	}
+	if family := modelFamily(run.Model); family != "" {
+		kind += "·" + family
+	}
 	hat, face, short := "", strings.Repeat(" ", aluxWide), ""
 	if pose != nil {
 		hat, face, short = pose[0], pose[1], pose[2]
@@ -751,7 +753,7 @@ func (m *Model) sessionSideRow(s registry.Info, width int) sideRow {
 	if s.Topic != "" {
 		name, place = s.Topic, dimStyle.Render(s.Name)
 	}
-	word := dimStyle.Render(sessionWord(s))
+	word := dimStyle.Render(withModel(s.Model, sessionWord(s)))
 	head := inkedGlyphRow(glyph, name, ink, word, width)
 	var under []string
 	if place != "" {
@@ -783,9 +785,7 @@ func (m *Model) paneSideRows(it sideItems, list []registry.Info, width int) []si
 		bar := " "
 		switch {
 		// An attached TUI's own entry is read before the server marks it watched, so it can still say detached.
-		case s.PID == m.Registry.OwnPID():
-			bar = userStyle.Render(ownBar)
-		case !s.Detached:
+		case s.PID == m.Registry.OwnPID(), !s.Detached:
 			bar = userStyle.Render(attachedBar)
 		}
 		for j := range row.lines {
@@ -848,7 +848,7 @@ func (m *Model) workerSideRow(s registry.Info, width int) sideRow {
 	if s.PID == m.Registry.OwnPID() {
 		ink = thisSessionStyle
 	}
-	head := inkedGlyphRow(glyph, s.Worker, ink, dimStyle.Render(word), width)
+	head := inkedGlyphRow(glyph, s.Worker, ink, dimStyle.Render(withModel(s.Model, word)), width)
 	var under []string
 	if s.Stage != "" {
 		under = append(under, s.Stage)
@@ -874,6 +874,20 @@ func (m *Model) sessionTone(s registry.Info) color.Color {
 	default:
 		return stateColor[s.State]
 	}
+}
+
+// modelFamily is the family a model id names, as claude-opus-5-5 reads opus.
+func modelFamily(model string) string {
+	family, _, _ := strings.Cut(strings.TrimPrefix(model, "claude-"), "-")
+	return family
+}
+
+// withModel puts the model's family after word; an unknown model leaves word alone.
+func withModel(model, word string) string {
+	if family := modelFamily(model); family != "" {
+		return word + " · " + family
+	}
+	return word
 }
 
 func sessionWord(s registry.Info) string {

@@ -578,8 +578,8 @@ func run() error {
 	if lander == nil {
 		commands.Unconfigured["land"], commands.Unconfigured["resume"] = true, true
 	}
-	workspace, transcript := project.Workspace(), s.Transcript.Path()
-	reg.Publish(registry.Patch{Session: &sessionID, Workspace: &workspace, Transcript: &transcript})
+	workspace, transcript, modelID := project.Workspace(), s.Transcript.Path(), a.ModelID()
+	reg.Publish(registry.Patch{Session: &sessionID, Workspace: &workspace, Transcript: &transcript, Model: &modelID})
 	defer func() {
 		reg.Remove()
 		usage.End()
