@@ -162,11 +162,14 @@ var readRuleParam = anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{
 	},
 }}
 
-// tools is Tools plus read_rule when the prompt carries a topic index.
+// tools is Tools plus todo when the agent keeps a list, and read_rule when the prompt carries a topic index.
 func (a *Agent) tools() []anthropic.ToolUnionParam {
 	var tools []anthropic.ToolUnionParam
 	if a.Tools != nil {
 		tools = a.Tools()
+	}
+	if a.Todos != nil {
+		tools = append(slices.Clone(tools), todoParam)
 	}
 	if a.Standing != nil && a.Standing.hasIndex() {
 		tools = append(slices.Clone(tools), readRuleParam)

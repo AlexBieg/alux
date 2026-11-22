@@ -293,6 +293,8 @@ type Agent struct {
 	System   string
 	Tools    func() []anthropic.ToolUnionParam
 	Handlers map[string]Handler
+	// Todos is this agent's checklist, offered as the todo tool; nil offers none.
+	Todos *Todos
 	// Fallback runs when no handler matches; it is how MCP tools and bash are reached.
 	Fallback Handler
 	// BeforeTurn runs once before each request, for waiting on MCP startup.
@@ -846,6 +848,9 @@ func (a *Agent) runTool(ctx context.Context, call Call, cb Callbacks) (res anthr
 	}
 	if call.Name == Compose {
 		return a.compose(ctx, call, cb)
+	}
+	if call.Name == TodoTool && a.Todos != nil {
+		return a.todo(call)
 	}
 	// Ahead of the gate, so the person is never asked to approve a call the agent may withdraw.
 	if held := a.holdForRules(ctx, call, cb); held != nil {

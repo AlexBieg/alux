@@ -186,6 +186,7 @@ type Snapshot struct {
 	Steerable bool
 	// Skill is the open skill run, nil when none is.
 	Skill *SkillView
+	Todos []agent.TodoItem
 	// Awake is whether alux is keeping the Mac from idle-sleeping, read live like Procs.
 	Awake awake.State
 	// Draft is text for the input box, put there once per ID so the user can edit it before sending.
@@ -361,6 +362,7 @@ func New(a *agent.Agent, notify func()) *Session {
 	}
 	s.skill = s.newSkillHost()
 	s.wireRecall()
+	a.Todos = &agent.Todos{Changed: func(items []agent.TodoItem) { s.update(func(snap *Snapshot) { snap.Todos = items }) }}
 	if notify != nil {
 		go s.notifyPump()
 	}
@@ -1100,6 +1102,10 @@ func (s *Session) reset(fork bool) {
 		s.agent.Standing.Reset()
 	}
 	s.skill.Drop()
+	// A compacted fork carries on the same work, so it keeps the list.
+	if !fork {
+		s.agent.Todos.Clear()
+	}
 	s.update(func(snap *Snapshot) {
 		snap.Skill = nil
 		snap.Items = nil
@@ -1227,7 +1233,11 @@ func (s *Session) resume() {
 func (s *Session) turn(prompt string) agent.Result {
 	s.mu.Lock()
 	history := append([]anthropic.MessageParam(nil), s.history...)
-	history = append(history, anthropic.NewUserMessage(anthropic.NewTextBlock(prompt)))
+	msg := anthropic.NewUserMessage(anthropic.NewTextBlock(prompt))
+	if list := s.agent.Todos.Reminder(); list != "" {
+		msg.Content = append(msg.Content, anthropic.NewTextBlock(list))
+	}
+	history = append(history, msg)
 	ctx, cancel := context.WithCancel(agent.WithRecordSession(context.Background(), s.ID))
 	sh := s.Shell
 	if sh != nil {

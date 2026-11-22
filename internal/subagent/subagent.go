@@ -875,6 +875,7 @@ func (m *Manager) loop(ctx, work context.Context, def *Definition, task, extra s
 		Tools:    def.Tools,
 		Handlers: m.wrap(def, h),
 		Fallback: announce(def.Fallback, h),
+		Todos:    &agent.Todos{},
 		MaxSteps: def.steps(),
 		Policy:   def.Policy,
 		Screen:   m.screen(def, h.detached),
