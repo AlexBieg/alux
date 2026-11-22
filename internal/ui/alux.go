@@ -36,7 +36,6 @@ const (
 	moodWork
 	moodWait
 	moodWeb
-	moodDelegate
 	moodNeed
 	moodOops
 	moodCancel
@@ -152,7 +151,7 @@ func holdFor(mood aluxMood) int {
 		return 0
 	case moodOops, moodCancel:
 		return 2 * aluxBeat
-	case moodDone, moodDelegate:
+	case moodDone:
 		return 3 * aluxBeat
 	}
 	return aluxHold
@@ -238,7 +237,7 @@ func (m *Model) aluxWant() aluxMood {
 
 // aluxPlay is what he gets up to while a turn runs, unrelated to what the agent is doing; walking
 // is listed twice so he roams more than he does anything else.
-var aluxPlay = []aluxMood{moodTalk, moodTalk, moodThink, moodLook, moodWork, moodWait, moodWeb, moodDelegate}
+var aluxPlay = []aluxMood{moodTalk, moodTalk, moodThink, moodLook, moodWork, moodWait, moodWeb}
 
 func aluxBusyPose(window int) aluxMood {
 	return aluxPlay[mix(uint32(window))%uint32(len(aluxPlay))]
@@ -285,7 +284,7 @@ func (m *Model) aluxTop() (int, bool) {
 	if commands := m.renderCommands(); commands != "" {
 		feet += lipgloss.Height(commands)
 	}
-	// He needs one clear row between his hat and the box, which hops and the lifted hat use.
+	// He needs one clear row between his hat and the box, which hops use.
 	if feet-2 <= m.sidebarTop()+lipgloss.Height(box) {
 		return 0, false
 	}
@@ -396,10 +395,6 @@ func (m *Model) aluxRows() []string {
 		}
 	case moodWeb:
 		hat, eyes, feet = tipHat(worn, 1), aluxEyesUpRight, aluxFeetRight
-	case moodDelegate:
-		if t >= aluxBeat && t < 2*aluxBeat {
-			top, topStyle, hat = worn, hatStyle, aluxBlank
-		}
 	case moodNeed:
 		eyes, blinks, topStyle = aluxEyesUp, false, hatStyle
 		top, hat = aluxAskLeft, askHat(worn, 1)

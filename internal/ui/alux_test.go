@@ -102,7 +102,7 @@ func TestTheAluxWalksWithinTheSidebarOnlyWhileATurnRuns(t *testing.T) {
 		tick(m)
 		x := aluxAt(m)
 		if x < 0 {
-			continue // a tipped or lifted hat hides him from aluxAt
+			continue // a tipped hat hides him from aluxAt
 		}
 		if x < m.mainWidth() || x+aluxWide > m.width {
 			t.Fatalf("he walked out of the sidebar to column %d", x)
