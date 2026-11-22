@@ -866,6 +866,32 @@ func TestAClaimedPRShowsTheClaimGlyphAtTheRowsEnd(t *testing.T) {
 	}
 }
 
+func TestAPRRowAfterATreeStillReachesTheBoxsEdge(t *testing.T) {
+	m, _ := harness(t, 140, 30)
+	m.sidebarOpen = true
+	on := func(n int, title, head, base string) prs.Item {
+		it := pr(n, title)
+		it.Head, it.Base = head, base
+		return it
+	}
+	mine := []prs.Item{on(1, "lone", "c", "main"), on(2, "lower", "a", "main"), on(3, "upper", "b", "a")}
+	send(m, PRsMsg{States: []prs.RepoState{{Repo: "acme/web", Queue: prs.Queue{Mine: mine},
+		Claims: map[int]bool{1: true, 3: true}}}})
+	box := plainBox(m)
+	glyphAt := func(title string) int {
+		for _, line := range strings.Split(box, "\n") {
+			if strings.Contains(line, title) {
+				return ansi.StringWidth(line[:strings.LastIndex(line, claimGlyph)])
+			}
+		}
+		t.Fatalf("no row for %q:\n%s", title, box)
+		return 0
+	}
+	if treed, bare := glyphAt("lone"), glyphAt("upper"); treed != bare {
+		t.Errorf("the claim glyph after a tree is at column %d, without one at %d:\n%s", treed, bare, box)
+	}
+}
+
 func TestTheCursorOnASessionColoursTheClaimGlyphOfOnlyThePRsItHolds(t *testing.T) {
 	m, _ := harness(t, 140, 30)
 	m.Registry = registry.New(t.TempDir(), "here", "/tmp/here")

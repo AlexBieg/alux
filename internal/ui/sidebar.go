@@ -653,7 +653,7 @@ func (m *Model) openRows(it sideItems, width, room int) ([]string, []sideTarget)
 			glyph, style, ink = stackGhostGlyph, dimStyle, dimStyle
 		}
 		lead := dimStyle.Render(r.tree) + style.Render(glyph)
-		line := inkedGlyphRow(lead, r.item.Title, ink, claimMark(r, it.held), width-lipgloss.Width(r.tree))
+		line := inkedGlyphRow(lead, r.item.Title, ink, claimMark(r, it.held), width)
 		myPRs = append(myPRs, sideRow{lines: []string{line}, target: sideTarget{url: r.item.URL}})
 	}
 	add("MY PRS", false, myPRs)
