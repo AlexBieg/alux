@@ -2822,7 +2822,7 @@ func TestAnotherSessionsRowWearsTheHatItsOwnPaneDoes(t *testing.T) {
 	for i := 0; sessionHat(other) == sessionHat(m.ownSession()); i++ {
 		other = fmt.Sprintf("s-other-%d", i)
 	}
-	m.others = []registry.Info{{PID: 1, Name: "there", Session: other, State: registry.Working}}
+	m.others = []registry.Info{{PID: 1, Name: "repo", Topic: "there", Session: other, State: registry.Working}}
 	m.sidebarOpen = true
 	settle(m)
 	box := plainBox(m)

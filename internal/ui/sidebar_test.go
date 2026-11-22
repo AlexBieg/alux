@@ -107,7 +107,7 @@ func TestAWorkerRowIsDrawnIndentedStraightAfterItsParentsRow(t *testing.T) {
 	m.setSidebar(true)
 	send(m, SessionsMsg{Sessions: []registry.Info{
 		{PID: 2, Name: "headless", Worker: "ABC-1", ParentSession: "p1", State: registry.Working},
-		{PID: 1, Name: "pane", Session: "p1", State: registry.Working},
+		{PID: 1, Name: "repo", Topic: "pane", Session: "p1", State: registry.Working},
 	}})
 	box := plainBox(m)
 	lines := strings.Split(box, "\n")
@@ -124,7 +124,7 @@ func TestAWaitingWorkerStaysUnderItsParentAndOutOfNeedsYou(t *testing.T) {
 	m.setSidebar(true)
 	send(m, SessionsMsg{Sessions: []registry.Info{
 		{PID: 2, Name: "headless", Worker: "ABC-1", ParentSession: "p1", State: registry.Waiting},
-		{PID: 1, Name: "pane", Session: "p1", State: registry.Working},
+		{PID: 1, Name: "repo", Topic: "pane", Session: "p1", State: registry.Working},
 	}})
 	box := plainBox(m)
 	lines := strings.Split(box, "\n")
@@ -194,7 +194,7 @@ func TestAWorkerOfAWaitingParentNestsUnderItInNeedsYou(t *testing.T) {
 	m.setSidebar(true)
 	send(m, SessionsMsg{Sessions: []registry.Info{
 		{PID: 2, Name: "headless", Worker: "ABC-1", ParentSession: "p1", State: registry.Working},
-		{PID: 1, Name: "pane", Session: "p1", State: registry.Waiting},
+		{PID: 1, Name: "repo", Topic: "pane", Session: "p1", State: registry.Waiting},
 	}})
 	lines := strings.Split(plainBox(m), "\n")
 	parent := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "pane") })
@@ -243,8 +243,8 @@ func TestAPlainChildRowIsDrawnStraightAfterItsParentsRow(t *testing.T) {
 	m.Registry = registry.New(t.TempDir(), "here", "/tmp/here")
 	m.setSidebar(true)
 	send(m, SessionsMsg{Sessions: []registry.Info{
-		{PID: 2, Name: "kid", ParentSession: "p1", State: registry.Working},
-		{PID: 1, Name: "pane", Session: "p1", State: registry.Working},
+		{PID: 2, Name: "repo", Topic: "kid", ParentSession: "p1", State: registry.Working},
+		{PID: 1, Name: "repo", Topic: "pane", Session: "p1", State: registry.Working},
 	}})
 	lines := strings.Split(plainBox(m), "\n")
 	parent := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "pane") })
@@ -259,7 +259,7 @@ func TestAChildOfAWorkerNestsUnderTheWorkersRow(t *testing.T) {
 	m.Registry = registry.New(t.TempDir(), "here", "/tmp/here")
 	m.setSidebar(true)
 	send(m, SessionsMsg{Sessions: []registry.Info{
-		{PID: 2, Name: "kid", ParentSession: "w1", State: registry.Working},
+		{PID: 2, Name: "repo", Topic: "kid", ParentSession: "w1", State: registry.Working},
 		{PID: 1, Name: "headless", Worker: "ABC-1", Session: "w1", State: registry.Working},
 	}})
 	lines := strings.Split(plainBox(m), "\n")
@@ -267,6 +267,18 @@ func TestAChildOfAWorkerNestsUnderTheWorkersRow(t *testing.T) {
 	child := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "kid") })
 	if parent < 0 || child != parent+2 || !strings.HasPrefix(strings.TrimLeft(lines[child], "│ "+attachedBar), "╰") {
 		t.Errorf("the child row does not follow its worker parent's row behind a bracket:\n%s", strings.Join(lines, "\n"))
+	}
+}
+
+func TestAnUntitledSessionShowsTheDefaultTitleOverItsRepoName(t *testing.T) {
+	m, _ := harness(t, 140, 30)
+	m.Registry = registry.New(t.TempDir(), "here", "/tmp/here")
+	m.setSidebar(true)
+	send(m, SessionsMsg{Sessions: []registry.Info{{PID: 1, Name: "myrepo", Session: "p1", State: registry.Working}}})
+	lines := strings.Split(plainBox(m), "\n")
+	title := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, untitledSession) })
+	if title < 0 || !strings.Contains(lines[title+1], "myrepo") {
+		t.Errorf("the untitled session's row is not the default title over its repo name:\n%s", strings.Join(lines, "\n"))
 	}
 }
 

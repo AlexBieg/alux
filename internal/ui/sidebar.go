@@ -27,6 +27,7 @@ const (
 	sideCountMax     = 99
 	sessionTitleRows = 3
 	sideTitle        = "running"
+	untitledSession  = "new session"
 	tooNarrow        = "too narrow to open the running box; widen past 90 columns"
 	nothingToOpen    = "nothing running to open"
 	sideFocusHint    = "↑↓/jk move · enter opens · esc/q back"
@@ -844,14 +845,11 @@ func (m *Model) sessionSideRow(s registry.Info, width int) sideRow {
 	}
 	target.session = s.Session
 	glyph := lipgloss.NewStyle().Foreground(m.sessionTone(s)).Render(dot)
-	name, ink := s.Name, plainStyle
+	ink := plainStyle
 	if s.PID == m.Registry.OwnPID() {
 		ink = thisSessionStyle
 	}
-	place := ""
-	if s.Topic != "" {
-		name, place = s.Topic, dimStyle.Render(s.Name)
-	}
+	name, place := cmp.Or(s.Topic, untitledSession), dimStyle.Render(s.Name)
 	word := dimStyle.Render(withModel(s.Model, sessionWord(s)))
 	tile, short := m.sessionTile(s, glyph)
 	lines := tiledTitleRows(tile, name, ink, width, sessionTitleRows)
