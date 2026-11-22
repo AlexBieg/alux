@@ -366,6 +366,10 @@ Some tools are offered only when their feature is configured.
   subagent's context.
 - **Model routing** by task size (`routing` setting).
 - **Dispatch log and per-run transcripts**.
+- **Record writes**: research, coder, pair and verifier read the record store
+  and may add a claim or procedure, but not supersede or link. `verified_how`
+  is required, confidence is capped at medium, and reads mark the record
+  unreviewed until the main agent or the user supersedes it.
 
 | Agent | Powers |
 | --- | --- |

@@ -140,6 +140,7 @@ func scopedPair(root, cwd string, mcp *mcpclient.Manager) *Definition {
 	def.Policy = rules
 	def.Commands = &guardian.Criteria{Agent: "pair", Allowed: []guardian.Category{guardian.Read, guardian.Build, guardian.Edit}, Threshold: guardian.BuildThreshold}
 	def.Tools = func() []anthropic.ToolUnionParam { return coderTools(mcp, rules) }
+	def.Handlers = coderHandlers("pair")
 	def.At = func(dir string) *Definition { return scopedPair(dir, dir, mcp) }
 	def.System = func() string { return coderPrompt(root, cwd, mcp, rules, true) + "\n\n" + drivingPrompt() }
 	def.Seeded = nil

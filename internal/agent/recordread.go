@@ -388,11 +388,17 @@ func writeTitle(b *strings.Builder, r records.Row) {
 	if r.Confidence != "high" {
 		flags += ", " + r.Confidence + " confidence"
 	}
+	if unreviewed(r) {
+		flags += ", unreviewed"
+	}
 	if r.Sensitivity == "phi" {
 		flags += ", phi"
 	}
 	fmt.Fprintf(b, "%s [%s about %s%s] %s\n", r.ID, r.Kind, r.Subject, flags, r.Title)
 }
+
+// A subagent's record stays unreviewed until the main agent or the user supersedes it.
+func unreviewed(r records.Row) bool { return slices.Contains(unreviewedWriters, r.Agent) }
 
 func writeEpisode(b *strings.Builder, r records.Row) {
 	if r.Episode == "" {
@@ -440,6 +446,9 @@ func writeHead(b *strings.Builder, r records.Row) {
 	}
 	if r.Confidence != "high" {
 		fmt.Fprintf(b, ", %s confidence", r.Confidence)
+	}
+	if unreviewed(r) {
+		b.WriteString(", unreviewed")
 	}
 	if r.Sources > 1 {
 		fmt.Fprintf(b, ", %d sources", r.Sources)

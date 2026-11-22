@@ -33,6 +33,7 @@ type Row struct {
 	Slot        string
 	Session     string
 	Episode     string
+	Agent       string
 	Partial     bool
 	Linked      bool
 	Similar     bool
@@ -122,7 +123,8 @@ const rowColumns = `r.id, r.kind, r.status, e.name, r.title, coalesce(r.text, ''
 	coalesce(json_extract(r.attrs, '$.slot'), (SELECT sl.slot FROM record_slots sl WHERE sl.record_id = r.id), ''),
 	coalesce((SELECT t.session FROM txns t WHERE t.id = r.tx_id), ''),
 	coalesce((SELECT CASE WHEN ep.sensitivity = 'phi' THEN 'a gist marked phi' ELSE ep.title END
-		FROM txns t JOIN episodes ep ON ep.session = t.session WHERE t.id = r.tx_id), '')`
+		FROM txns t JOIN episodes ep ON ep.session = t.session WHERE t.id = r.tx_id), ''),
+	coalesce((SELECT t.agent FROM txns t WHERE t.id = r.tx_id), '')`
 
 // A record about a merged entity is shown under the entity it was merged into.
 const subjectJoin = `JOIN entity_head sh ON sh.id = r.subject_id JOIN entities e ON e.id = sh.head`
@@ -559,7 +561,7 @@ func (s *Store) rows(q string, args ...any) ([]Row, error) {
 	for rows.Next() {
 		var r Row
 		if err := rows.Scan(&r.ID, &r.Kind, &r.Status, &r.Subject, &r.Title, &r.Text, &r.Body, &r.Attrs,
-			&r.ValidFrom, &r.ValidUntil, &r.Supersedes, &r.Confidence, &r.Sensitivity, &r.Sources, &r.Slot, &r.Session, &r.Episode); err != nil {
+			&r.ValidFrom, &r.ValidUntil, &r.Supersedes, &r.Confidence, &r.Sensitivity, &r.Sources, &r.Slot, &r.Session, &r.Episode, &r.Agent); err != nil {
 			taint.Set()
 			return nil, err
 		}

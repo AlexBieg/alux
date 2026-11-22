@@ -55,6 +55,9 @@ func verifierPrompt(dir string) string {
 		parts = append(parts, "",
 			"Never quote a record or entry marked phi, the marking for sensitive personal data.")
 	}
+	if p := recordWritePrompt(); p != "" {
+		parts = append(parts, "", p)
+	}
 	parts = append(parts, "",
 		agent.BatchCalls,
 		"",
@@ -64,14 +67,13 @@ func verifierPrompt(dir string) string {
 
 func verifierTools() []anthropic.ToolUnionParam {
 	tools := append(readOnlyTools(), agent.RecordReadTools()...)
+	tools = append(tools, agent.SubagentRecordTools()...)
 	return append(tools, agent.BrowserTools()...)
 }
 
 func verifierHandlers() map[string]agent.Handler {
 	handlers := readOnlyHandlers()
-	for name, handler := range agent.RecordReadHandlers() {
-		handlers[name] = handler
-	}
+	addRecordHandlers(handlers, "verifier")
 	for name, handler := range agent.SubagentBrowserHandlers() {
 		handlers[name] = handler
 	}

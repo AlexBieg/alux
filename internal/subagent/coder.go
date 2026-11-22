@@ -59,7 +59,7 @@ func scopedCoder(root, cwd string, mcp *mcpclient.Manager) *Definition {
 		// Rebuilt per run, which is what lets a server that connected after startup show up: the
 		// tool list is the rules applied to whatever is connected at dispatch time.
 		Tools:    func() []anthropic.ToolUnionParam { return coderTools(mcp, rules) },
-		Handlers: coderHandlers(),
+		Handlers: coderHandlers("coder"),
 		// Strict, not the main agent's: an unmatched name becomes an error rather than a shell
 		// command. This is the only route to an MCP tool, whose name is unknown at construction.
 		Fallback: agent.McpHandler(mcp),
@@ -104,7 +104,7 @@ func CoderRules(root string) *agent.Rules {
 			{Pattern: filepath.Join(root, ".jj"), Verdict: agent.VerdictDeny, Reason: "the jj change graph is not a file to edit"},
 			{Pattern: filepath.Join(root, ".git"), Verdict: agent.VerdictDeny, Reason: "the git directory is not a file to edit"},
 		},
-		Tools:         append(agent.AllowTools("glob", "grep"), readOnlyMCP()...),
+		Tools:         append(agent.AllowTools(append([]string{"glob", "grep"}, recordToolNames()...)...), readOnlyMCP()...),
 		DefaultReason: "the coder may only edit this repository, build it, test it and inspect its own work",
 	}
 }
@@ -188,6 +188,7 @@ func coderPrompt(root, cwd string, mcp *mcpclient.Manager, rules *agent.Rules, r
 		"Delete what you made and no longer need. Writing something throwaway to find an answer is good practice — a test that prints a value, a script that probes a behaviour — but it is yours to remove when it has served its purpose: `rm <file>`, named, one at a time. Anything left behind lands in the user's working copy and reads as part of the change. You can delete a file you could have written; you cannot delete a directory tree, and you should not be trying to.",
 		"",
 		lookups(mcp, rules),
+		recordWritePrompt(),
 		"You cannot commit, push, open a pull request, or change anything outside this repository. Those are refusals, not prompts — nothing you can rephrase will get them approved, and there is nobody to ask. Leave the work in the working copy and report it; the user commits.",
 		"",
 		agent.BatchCalls,
@@ -249,14 +250,18 @@ func coderTools(mcp *mcpclient.Manager, rules *agent.Rules) []anthropic.ToolUnio
 		{OfTool: agent.DeclineSuggestionTool()},
 		{OfTool: agent.ComposeTool()},
 	}
+	tools = append(tools, agent.RecordReadTools()...)
+	tools = append(tools, agent.SubagentRecordTools()...)
 	return append(tools, agent.McpTools(mcp, rules)...)
 }
 
-func coderHandlers() map[string]agent.Handler {
-	return map[string]agent.Handler{
+func coderHandlers(name string) map[string]agent.Handler {
+	handlers := map[string]agent.Handler{
 		"str_replace_based_edit_tool": agent.RunEdit,
 		"bash":                        agent.RunBash,
 		"glob":                        agent.RunSearch,
 		"grep":                        agent.RunSearch,
 	}
+	addRecordHandlers(handlers, name)
+	return handlers
 }

@@ -60,6 +60,9 @@ func researchPrompt() string {
 		parts = append(parts, "",
 			"Never quote a record or entry marked phi, the marking for sensitive personal data.")
 	}
+	if p := recordWritePrompt(); p != "" {
+		parts = append(parts, "", p)
+	}
 	// Read off the tool list rather than the settings, so the paragraph cannot describe a tool the
 	// subagent was not given: web_fetch is offered always and web_search only with a provider.
 	offered := map[string]bool{}
@@ -120,14 +123,13 @@ const readOnlyShellPrompt = readWithView + " Shell commands are for what those c
 
 func researchTools() []anthropic.ToolUnionParam {
 	tools := append(readOnlyTools(), agent.RecordReadTools()...)
+	tools = append(tools, agent.SubagentRecordTools()...)
 	return append(tools, agent.WebTools()...)
 }
 
 func researchHandlers() map[string]agent.Handler {
 	handlers := readOnlyHandlers()
-	for name, handler := range agent.RecordReadHandlers() {
-		handlers[name] = handler
-	}
+	addRecordHandlers(handlers, "research")
 	for name, handler := range agent.WebHandlers() {
 		handlers[name] = handler
 	}
