@@ -1079,9 +1079,9 @@ func TestScrollingUpStopsFollowingUntilEnd(t *testing.T) {
 	}
 }
 
-// A fast flick must cost one redraw a frame, not one per wheel event, and still land where every event put it.
+// A fast flick must cost one redraw a frame, not one per wheel event, and, under the cap, still land where every event put it.
 func TestWheelBurstIsAppliedOnceAFrame(t *testing.T) {
-	m, s := harness(t, 80, 12)
+	m, s := harness(t, 80, 40)
 	for i := range 200 {
 		s.Show(fmt.Sprintf("line %d", i))
 	}
@@ -1096,7 +1096,7 @@ func TestWheelBurstIsAppliedOnceAFrame(t *testing.T) {
 		t.Fatalf("the first wheel event did not scroll at once: offset %d, want %d", m.viewport.YOffset(), start-wheelStep)
 	}
 
-	for range 10 {
+	for range 4 {
 		send(m, tea.MouseWheelMsg{Button: tea.MouseWheelUp})
 		if got := screen(m); got != first {
 			t.Fatal("a banked wheel event redrew the view")
@@ -1108,7 +1108,7 @@ func TestWheelBurstIsAppliedOnceAFrame(t *testing.T) {
 	}
 
 	send(m, wheelFrameMsg{})
-	if want := start - 10*wheelStep; m.viewport.YOffset() != want {
+	if want := start - 4*wheelStep; m.viewport.YOffset() != want {
 		t.Errorf("after the frame the offset is %d, want %d", m.viewport.YOffset(), want)
 	}
 	if screen(m) == first {
@@ -1117,8 +1117,31 @@ func TestWheelBurstIsAppliedOnceAFrame(t *testing.T) {
 
 	send(m, wheelFrameMsg{})
 	send(m, tea.MouseWheelMsg{Button: tea.MouseWheelUp})
-	if want := start - 11*wheelStep; m.viewport.YOffset() != want {
+	if want := start - 5*wheelStep; m.viewport.YOffset() != want {
 		t.Errorf("a wheel event after the burst settled was banked: offset %d, want %d", m.viewport.YOffset(), want)
+	}
+}
+
+func TestWheelBurstMovesAtMostHalfAScreenAFrame(t *testing.T) {
+	m, s := harness(t, 80, 40)
+	for i := range 400 {
+		s.Show(fmt.Sprintf("line %d", i))
+	}
+	settle(m)
+	start := m.viewport.YOffset()
+
+	for range 60 {
+		send(m, tea.MouseWheelMsg{Button: tea.MouseWheelUp})
+	}
+	send(m, wheelFrameMsg{})
+	if want := start - wheelStep - m.viewport.Height()/2; m.viewport.YOffset() != want {
+		t.Errorf("after the frame the offset is %d, want %d", m.viewport.YOffset(), want)
+	}
+
+	send(m, wheelFrameMsg{})
+	send(m, wheelFrameMsg{})
+	if want := start - wheelStep - m.viewport.Height()/2; m.viewport.YOffset() != want {
+		t.Errorf("the burst past the cap kept scrolling on later frames: offset %d, want %d", m.viewport.YOffset(), want)
 	}
 }
 

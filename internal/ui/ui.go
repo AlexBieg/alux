@@ -682,9 +682,18 @@ func (m *Model) onWheelFrame() tea.Cmd {
 		m.wheelArmed = false
 		return nil
 	}
-	m.scrollBy(m.wheelHeld)
+	// Capped so a slow render or trackpad momentum cannot bank a jump of many screens.
+	limit := max(wheelStep, m.scrollTarget().Height()/2)
+	m.scrollBy(min(max(m.wheelHeld, -limit), limit))
 	m.wheelHeld = 0
 	return wheelTick()
+}
+
+func (m *Model) scrollTarget() *viewport.Model {
+	if m.panelOpen() {
+		return &m.pane
+	}
+	return &m.viewport
 }
 
 func wheelTick() tea.Cmd {
@@ -692,10 +701,7 @@ func wheelTick() tea.Cmd {
 }
 
 func (m *Model) scrollBy(delta int) {
-	vp := &m.viewport
-	if m.panelOpen() {
-		vp = &m.pane
-	}
+	vp := m.scrollTarget()
 	switch {
 	case delta < 0:
 		vp.ScrollUp(-delta)
