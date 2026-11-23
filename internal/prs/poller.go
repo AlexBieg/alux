@@ -159,6 +159,7 @@ func (p *Poller) poll(ctx context.Context, repo Repo, prev entry) entry {
 	if err != nil {
 		stack = prev.Stack
 	}
+	queueBelow(q.Mine, stack)
 	return entry{FetchedAt: p.now(), Viewer: fetched.Viewer, Queue: q, Stack: stack, Partial: fetched.Partial}
 }
 

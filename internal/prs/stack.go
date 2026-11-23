@@ -57,6 +57,34 @@ func Stacked(ctx context.Context, gql GraphQL, slug string, listed []PR) ([]PR, 
 	return out, nil
 }
 
+// queueBelow marks each of mine that a queued PR sits on, directly or through stack, as queued, since it merges with it.
+func queueBelow(mine []Item, stack []PR) {
+	base := map[string]string{}
+	for _, p := range stack {
+		base[p.Head] = p.Base
+	}
+	for _, it := range mine {
+		base[it.Head] = it.Base
+	}
+	below := map[string]bool{}
+	for _, it := range mine {
+		if !it.Queued {
+			continue
+		}
+		for b := it.Base; b != "" && !below[b]; b = base[b] {
+			if _, ok := base[b]; !ok {
+				break
+			}
+			below[b] = true
+		}
+	}
+	for i := range mine {
+		if below[mine[i].Head] {
+			mine[i].Queued = true
+		}
+	}
+}
+
 func stackQuery(ctx context.Context, gql GraphQL, owner, name, slug string, lookups []stackLookup) ([]PR, error) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "query {\n  repository(owner: %q, name: %q) {\n", owner, name)

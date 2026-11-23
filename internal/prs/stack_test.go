@@ -47,3 +47,22 @@ func TestStackedFindsEveryUnlistedLevelAboveAndBelow(t *testing.T) {
 		t.Fatalf("found %v, want the base #1 and both PRs above, #3 and #4, but not the listed #2 or the unrelated #9", numbers)
 	}
 }
+
+func TestAQueuedPRQueuesMinesBelowItThroughOthersButNotAbove(t *testing.T) {
+	mine := []Item{
+		{PR: PR{Number: 1, Head: "a", Base: "main"}},
+		{PR: PR{Number: 3, Head: "c", Base: "b"}, Queued: true},
+		{PR: PR{Number: 4, Head: "d", Base: "c"}},
+		{PR: PR{Number: 5, Head: "e", Base: "main"}},
+	}
+	queueBelow(mine, []PR{{Number: 2, Head: "b", Base: "a"}})
+	var queued []int
+	for _, it := range mine {
+		if it.Queued {
+			queued = append(queued, it.Number)
+		}
+	}
+	if !slices.Equal(queued, []int{1, 3}) {
+		t.Errorf("queued %v, want [1 3]", queued)
+	}
+}
