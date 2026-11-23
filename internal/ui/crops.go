@@ -151,13 +151,21 @@ func (c crop) cells(row, head int, dim bool) []string {
 	return out
 }
 
-// fieldLayers are the crops of the running box's runs, side by side along the foot from column x,
-// their face and feet rows at y: one layer a filled cell, so he shows through the gaps.
+// cropSlot is the slot a run's crop prefers along the foot, picked by its id.
+func cropSlot(run subagent.Run) int {
+	// The high bits, since mix's low bits barely spread over a handful of slots.
+	return int((mix(uint32(run.ID)) >> 16) % uint32(sidebarWide/aluxWide))
+}
+
+// fieldLayers are the crops of the running box's runs along the foot from column x, each in the
+// first free slot from the one its id picks, their face and feet rows at y: one layer a filled
+// cell, so he shows through the gaps.
 func (m *Model) fieldLayers(x, y int) []*lipgloss.Layer {
 	var layers []*lipgloss.Layer
-	slot := 0
+	taken := make([]bool, sidebarWide/aluxWide)
+	free := len(taken)
 	for _, run := range m.tileRuns() {
-		if slot >= sidebarWide/aluxWide {
+		if free == 0 {
 			break
 		}
 		dim := m.runView != nil && !m.viewing(run)
@@ -165,6 +173,12 @@ func (m *Model) fieldLayers(x, y int) []*lipgloss.Layer {
 		if !ok {
 			continue
 		}
+		slot := cropSlot(run)
+		for taken[slot] {
+			slot = (slot + 1) % len(taken)
+		}
+		taken[slot] = true
+		free--
 		for row := range 2 {
 			art := []rune(c.art[row])
 			for i, cell := range c.cells(row, head-row, dim) {
@@ -173,7 +187,6 @@ func (m *Model) fieldLayers(x, y int) []*lipgloss.Layer {
 				}
 			}
 		}
-		slot++
 	}
 	return layers
 }

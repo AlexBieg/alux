@@ -156,12 +156,29 @@ func TestTheCropSitsBetweenTheDotAndTheNameWithTheKindBesideItsFoot(t *testing.T
 	}
 }
 
+func TestACropKeepsItsSlotWhenAnEarlierRunsCropGoesAway(t *testing.T) {
+	m, _ := tiledHarness(t, 140, running("first", 1, 40), running("second", 1, 40))
+	first, second := m.snap.Runs[0], m.snap.Runs[1]
+	if cropSlot(second) == 0 || cropSlot(second) == cropSlot(first) {
+		t.Fatalf("slots %d and %d cannot tell a kept slot from a packed one", cropSlot(first), cropSlot(second))
+	}
+	m.snap.Runs = m.snap.Runs[1:]
+	from := m.mainWidth() + cropSlot(second)*aluxWide
+	layers := m.fieldLayers(m.mainWidth(), 0)
+	if len(layers) == 0 {
+		t.Fatal("the second run shows no crop")
+	}
+	for _, layer := range layers {
+		if x := layer.GetX(); x < from || x >= from+aluxWide {
+			t.Fatalf("the second run's crop has a cell at column %d, want it to stay in %d..%d", x, from, from+aluxWide-1)
+		}
+	}
+}
+
 func TestARunsCropGrowsAtTheFootInFrontOfTheAlux(t *testing.T) {
 	m, _ := tiledHarness(t, 140, running("first", 1, 40))
-	x, y := aluxCell(m)
-	if x != m.mainWidth() {
-		t.Fatalf("he stands at column %d, want the first crop's slot at %d", x, m.mainWidth())
-	}
+	_, y := aluxCell(m)
+	x := m.mainWidth() + cropSlot(m.snap.Runs[0])*aluxWide
 	c := runCrop(m.snap.Runs[0]).unripened()
 	lines := strings.Split(ansi.Strip(screen(m)), "\n")
 	for row := range 2 {
