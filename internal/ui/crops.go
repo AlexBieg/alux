@@ -71,13 +71,14 @@ func (c crop) unripened() crop {
 	return c
 }
 
-// runCropRows is a run's crop as its two rows and a one-row stand-in, nil when the run shows none.
-func (m *Model) runCropRows(run subagent.Run, dim bool) []string {
+// runCropNow is the run's crop at its current stage and the column its sweep is centred on, false
+// when the run shows none.
+func (m *Model) runCropNow(run subagent.Run, dim bool) (crop, int, bool) {
 	c := runCrop(run)
 	switch run.State {
 	case subagent.Done:
 		if _, ok := m.flourishing(run.ID); !ok {
-			return nil
+			return crop{}, 0, false
 		}
 	case subagent.Failed:
 		c = cropWilted
@@ -95,6 +96,15 @@ func (m *Model) runCropRows(run subagent.Run, dim bool) []string {
 	if run.State == subagent.Running && !dim {
 		head = int(uint32(m.poseTick)+mix(uint32(run.ID))) % (aluxWide + shimmerGap)
 	}
+	return c, head, true
+}
+
+// runCropRows is a run's crop as its two rows and a one-row stand-in, nil when the run shows none.
+func (m *Model) runCropRows(run subagent.Run, dim bool) []string {
+	c, head, ok := m.runCropNow(run, dim)
+	if !ok {
+		return nil
+	}
 	// The lower row trails the upper by a cell, so the sweep slants across the crop.
 	return []string{
 		c.paint(0, 0, head, dim),
@@ -105,12 +115,17 @@ func (m *Model) runCropRows(run subagent.Run, dim bool) []string {
 
 // paint draws one row of the crop from column from on, with the sweep centred on column head.
 func (c crop) paint(row, from, head int, dim bool) string {
+	return strings.Join(c.cells(row, head, dim)[from:], "")
+}
+
+// cells is one row of the crop, a styled string per column, with the sweep centred on column head.
+func (c crop) cells(row, head int, dim bool) []string {
 	art, mask := []rune(c.art[row]), []rune(c.mask[row])
-	var b strings.Builder
-	for i := from; i < len(art); i++ {
+	out := make([]string, len(art))
+	for i := range art {
 		cell := string(art[i])
 		if dim || mask[i] == ' ' {
-			b.WriteString(dimStyle.Render(cell))
+			out[i] = dimStyle.Render(cell)
 			continue
 		}
 		t := 0.0
@@ -131,9 +146,36 @@ func (c crop) paint(row, from, head int, dim bool) string {
 		case 'F':
 			style = style.Foreground(fruit).Background(leaf)
 		}
-		b.WriteString(style.Render(cell))
+		out[i] = style.Render(cell)
 	}
-	return b.String()
+	return out
+}
+
+// fieldLayers are the crops of the running box's runs, side by side along the foot from column x,
+// their face and feet rows at y: one layer a filled cell, so he shows through the gaps.
+func (m *Model) fieldLayers(x, y int) []*lipgloss.Layer {
+	var layers []*lipgloss.Layer
+	slot := 0
+	for _, run := range m.tileRuns() {
+		if slot >= sidebarWide/aluxWide {
+			break
+		}
+		dim := m.runView != nil && !m.viewing(run)
+		c, head, ok := m.runCropNow(run, dim)
+		if !ok {
+			continue
+		}
+		for row := range 2 {
+			art := []rune(c.art[row])
+			for i, cell := range c.cells(row, head-row, dim) {
+				if art[i] != ' ' {
+					layers = append(layers, lipgloss.NewLayer(cell).X(x+slot*aluxWide+i).Y(y+row).Z(2))
+				}
+			}
+		}
+		slot++
+	}
+	return layers
 }
 
 // lift moves a colour t of the way towards white.

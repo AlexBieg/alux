@@ -155,3 +155,22 @@ func TestTheCropSitsBetweenTheDotAndTheNameWithTheKindBesideItsFoot(t *testing.T
 		t.Errorf("the second row does not put the kind beside the %s's foot: %q", c.name, foot)
 	}
 }
+
+func TestARunsCropGrowsAtTheFootInFrontOfTheAlux(t *testing.T) {
+	m, _ := tiledHarness(t, 140, running("first", 1, 40))
+	x, y := aluxCell(m)
+	if x != m.mainWidth() {
+		t.Fatalf("he stands at column %d, want the first crop's slot at %d", x, m.mainWidth())
+	}
+	c := runCrop(m.snap.Runs[0]).unripened()
+	lines := strings.Split(ansi.Strip(screen(m)), "\n")
+	for row := range 2 {
+		got := []rune(ansi.Cut(lines[y+1+row], x, x+aluxWide))
+		for i, cell := range []rune(c.art[row]) {
+			if cell != ' ' && got[i] != cell {
+				t.Errorf("row %d of his patch reads %q, want the %s's %q in front of him", row, string(got), c.name, c.art[row])
+				break
+			}
+		}
+	}
+}
