@@ -53,7 +53,7 @@ func TestPRRowSumsReposAndNamesWhatNeedsTheUser(t *testing.T) {
 
 // A glyph a terminal draws two cells wide would shift every column and the summary's click target.
 func TestStatusIconsAreOneCellWide(t *testing.T) {
-	for _, g := range []string{iconReady, iconConflict, iconChanges, iconFailing, iconRunning, iconWaiting, iconDraft, "⚑"} {
+	for _, g := range []string{iconReady, iconConflict, iconChanges, iconFailing, iconRunning, iconWaiting, iconDraft, iconQueued, "⚑"} {
 		if w := ansi.StringWidth(g); w != 1 {
 			t.Errorf("%q is %d cells wide", g, w)
 		}
@@ -79,6 +79,24 @@ func TestDraftAndWaitingGlyphsTakeTheirCIColour(t *testing.T) {
 		_, style := itemIcon(prs.Item{PR: prs.PR{Checks: c.checks, RequiredChecks: c.required}, Status: c.status})
 		if got := style.GetForeground(); got != c.want {
 			t.Errorf("%s with checks %q, required %q inked %v, want %v", c.status, c.checks, c.required, got, c.want)
+		}
+	}
+}
+
+func TestQueuedPRShowsTheMergeIconInItsCIColour(t *testing.T) {
+	cases := []struct {
+		status prs.Status
+		checks string
+		want   any
+	}{
+		{prs.StatusWaitingCI, "PENDING", lipgloss.Yellow},
+		{prs.StatusReady, "SUCCESS", readyColor},
+		{prs.StatusApprovedFailing, "FAILURE", errorColor},
+	}
+	for _, c := range cases {
+		glyph, style := itemIcon(prs.Item{PR: prs.PR{Checks: c.checks}, Status: c.status, Queued: true})
+		if glyph != iconQueued || style.GetForeground() != c.want {
+			t.Errorf("queued %s drew %q in %v, want %q in %v", c.status, glyph, style.GetForeground(), iconQueued, c.want)
 		}
 	}
 }

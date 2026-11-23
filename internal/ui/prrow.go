@@ -80,9 +80,10 @@ const (
 	iconRunning  = "↻"
 	iconWaiting  = "●"
 	iconDraft    = "○"
+	iconQueued   = "\uf419" // Nerd Font octicon git-merge
 )
 
-const iconLegend = "✓ ready (red: required check failing) · ≠ conflict · ✗ changes asked · ● red: CI failing · ↻ CI running · ● awaiting review (coloured by required CI; magenta: approved, required review missing) · ○ draft (coloured by CI) · R reviewed (dim: PR moved since) · ┬├└ stack (dim rows: not in your lists) · time idle"
+const iconLegend = "✓ ready (red: required check failing) · ≠ conflict · ✗ changes asked · ● red: CI failing · ↻ CI running · ● awaiting review (coloured by required CI; magenta: approved, required review missing) · ○ draft (coloured by CI) · \uf419 in the merge queue (coloured by CI) · R reviewed (dim: PR moved since) · ┬├└ stack (dim rows: not in your lists) · time idle"
 
 func statusIcon(s prs.Status) (string, lipgloss.Style) {
 	switch s {
@@ -106,10 +107,13 @@ func statusIcon(s prs.Status) (string, lipgloss.Style) {
 	return iconWaiting, dimStyle
 }
 
-// itemIcon is statusIcon, with a draft's or waiting PR's glyph inked by its CI state, required checks only where they were read.
+// itemIcon is statusIcon, with a queued, draft or waiting PR's glyph inked by its CI state, required checks only where they were read.
 func itemIcon(it prs.Item) (string, lipgloss.Style) {
 	glyph, style := statusIcon(it.Status)
-	if it.Status == prs.StatusDraft || it.Status == prs.StatusWaiting {
+	if it.Queued {
+		glyph, style = iconQueued, dimStyle
+	}
+	if it.Queued || it.Status == prs.StatusDraft || it.Status == prs.StatusWaiting {
 		gate := it.PR
 		gate.Checks = gate.GateChecks()
 		if ci, ciStyle := checksIcon(gate); ci != " " {

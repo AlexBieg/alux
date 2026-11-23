@@ -147,6 +147,19 @@ func TestClassifyMineByNextAction(t *testing.T) {
 	}
 }
 
+func TestClassifyMarksMineCarryingTheMergeLabelQueued(t *testing.T) {
+	mine := [][]PR{{{Number: 1, Labels: []string{"merge-queue"}}, {Number: 2, Labels: []string{"other"}}}}
+	q := Classify(Fetched{Repo: Repo{MergeLabel: "merge-queue"}, Viewer: "me", Mine: mine})
+	for _, it := range q.Mine {
+		if it.Queued != (it.Number == 1) {
+			t.Errorf("#%d queued = %v", it.Number, it.Queued)
+		}
+	}
+	if q := Classify(Fetched{Viewer: "me", Mine: mine}); q.Mine[0].Queued {
+		t.Error("a repo with no merge label queued a PR")
+	}
+}
+
 func TestFlagsSeePRsTheQueueExcluded(t *testing.T) {
 	repo := Repo{
 		Team:   "acme/core",

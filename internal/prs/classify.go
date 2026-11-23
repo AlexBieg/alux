@@ -92,6 +92,8 @@ var StatusOrder = []Status{StatusReady, StatusConflict, StatusChangesRequested, 
 type Item struct {
 	PR
 	Status Status `json:",omitempty"`
+	// Queued is a PR carrying the repo's merge label.
+	Queued bool `json:",omitempty"`
 }
 
 func (it Item) Age(now time.Time) time.Duration { return now.Sub(it.CreatedAt) }
@@ -138,7 +140,8 @@ func Classify(f Fetched) Queue {
 		if excluded(p, f.Repo.Mine.Exclude, f) {
 			continue
 		}
-		q.Mine = append(q.Mine, Item{PR: p, Status: status(p)})
+		queued := f.Repo.MergeLabel != "" && p.HasLabel(f.Repo.MergeLabel)
+		q.Mine = append(q.Mine, Item{PR: p, Status: status(p), Queued: queued})
 	}
 	slices.SortStableFunc(q.Mine, func(a, b Item) int {
 		return cmp.Or(cmp.Compare(slices.Index(StatusOrder, a.Status), slices.Index(StatusOrder, b.Status)),
