@@ -639,7 +639,11 @@ func (m *Model) openRows(it sideItems, width, room int) ([]string, []sideTarget)
 	add("COMMANDS", false, commands)
 	add("SKILL", false, skill)
 	add("TODO", false, todoSideRows(it.todos, width))
-	for _, r := range it.myPRs {
+	manyRepos := slices.ContainsFunc(it.myPRs, func(r pickerRow) bool { return r.repo != it.myPRs[0].repo })
+	for i, r := range it.myPRs {
+		if manyRepos && (i == 0 || r.repo != it.myPRs[i-1].repo) {
+			myPRs = append(myPRs, sideRow{lines: []string{dimStyle.Render(ellipsize("── "+r.repo+" "+strings.Repeat("─", max(0, width-4-ansi.StringWidth(r.repo))), width))}})
+		}
 		if r.base != "" {
 			myPRs = append(myPRs, sideRow{lines: []string{dimStyle.Render(ellipsize(stackBaseGlyph+" "+r.base, width))}})
 			continue

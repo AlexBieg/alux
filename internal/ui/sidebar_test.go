@@ -858,6 +858,29 @@ func TestMyStacksAndLonePRsHangInLanesOffOneNodeForTheirBranch(t *testing.T) {
 	}
 }
 
+func TestMyPRsFromSeveralReposAreHeadedByTheirRepo(t *testing.T) {
+	m, _ := harness(t, 140, 30)
+	m.sidebarOpen = true
+	send(m, PRsMsg{States: []prs.RepoState{
+		{Repo: "acme/web", Queue: prs.Queue{Mine: []prs.Item{pr(1, "webpr")}}},
+		{Repo: "acme/api", Queue: prs.Queue{Mine: []prs.Item{pr(2, "apipr")}}},
+	}})
+	box := plainBox(m)
+	at := strings.Index(box, "MY PRS")
+	for _, w := range []string{"── acme/web ─", "webpr", "── acme/api ─", "apipr"} {
+		i := strings.Index(box[at:], w)
+		if at < 0 || i < 0 {
+			t.Fatalf("%q is missing or out of order:\n%s", w, box)
+		}
+		at += i + len(w)
+	}
+
+	send(m, PRsMsg{States: []prs.RepoState{{Repo: "acme/web", Queue: prs.Queue{Mine: []prs.Item{pr(1, "webpr")}}}}})
+	if box := plainBox(m); strings.Contains(box, "acme/web") {
+		t.Errorf("one repo needs no heading:\n%s", box)
+	}
+}
+
 func TestAClaimedPRShowsTheClaimGlyphAtTheRowsEnd(t *testing.T) {
 	m, _ := harness(t, 140, 30)
 	m.sidebarOpen = true

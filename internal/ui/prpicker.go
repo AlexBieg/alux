@@ -38,6 +38,7 @@ const e2eSkill = "e2e-verify"
 
 type pickerRow struct {
 	section string
+	repo    string
 	item    prs.Item
 	// ghost is a stacked PR this section does not list, or a stack row that is no PR; the cursor skips it.
 	ghost bool
@@ -124,6 +125,7 @@ func pickerRows(states []prs.RepoState) []pickerRow {
 		rows = append(rows, stackRows("review", s.Queue.Review, pool, false)...)
 		rows = append(rows, stackRows("mine", s.Queue.Mine, pool, true)...)
 		for i := from; i < len(rows); i++ {
+			rows[i].repo = s.Repo
 			if r := &rows[i]; r.item.Number != 0 {
 				r.mine, r.claimed = s.Claims[r.item.Number]
 				r.holder = s.Holders[r.item.Number]
