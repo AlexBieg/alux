@@ -60,7 +60,7 @@ func TestAReplyPostsToTheThreadsFirstCommentAndResolvesAfterApproval(t *testing.
 	cb := agent.Callbacks{Require: func(_ context.Context, _, body, _ string) bool { shown = body; return true }}
 	res := poller(f).runThreadReply(context.Background(), call(`{"number":1,"comment_id":10,"body":"Not a bug: guarded above.","resolve":true}`), cb)
 	if isError(res) {
-		t.Fatalf("failed: %+v", res.OfToolResult)
+		t.Fatalf("failed: %+v", res)
 	}
 	for _, want := range []string{"possible nil", "Not a bug: guarded above.", "resolve the thread"} {
 		if !strings.Contains(shown, want) {

@@ -19,12 +19,12 @@ import (
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/ask"
 	"github.com/alexbieg/alux/internal/attach"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/orchestrator"
 	"github.com/alexbieg/alux/internal/paths"
 	"github.com/alexbieg/alux/internal/project"
 	"github.com/alexbieg/alux/internal/registry"
 	"github.com/alexbieg/alux/internal/workers"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 const (
@@ -35,23 +35,23 @@ const (
 	workerMessageTool = "worker_message"
 )
 
-func workersParam() anthropic.ToolUnionParam {
-	return anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{
+func workersParam() llm.ToolSpec {
+	return llm.ToolSpec{
 		Name: workersTool,
-		Description: anthropic.String("This repo's headless workers, one line each: key · stage · state · ⚑ when it waits on " +
+		Description: "This repo's headless workers, one line each: key · stage · state · ⚑ when it waits on " +
 			"a prompt · mode · time since its last activity · workspace · audit log path. State is running, waiting, " +
 			"stalled (idle with a skill run open), idle (finished its turn with no skill run, still live), crashed (its process is gone with a prompt still parked), done or " +
 			"failed: <reason> (only from an older build, whose worker exited when its skill run closed), or failed alone (it exited before it got going; its log says why).\n\n" +
-			"Read-only, quick, and no approval is asked for it."),
-		InputSchema: anthropic.ToolInputSchemaParam{
-			Properties:  map[string]any{},
-			ExtraFields: map[string]any{"additionalProperties": false},
+			"Read-only, quick, and no approval is asked for it.",
+		Schema: map[string]any{
+			"properties":           map[string]any{},
+			"additionalProperties": false,
 		},
-	}}
+	}
 }
 
 func workersHandler(origin string) agent.Handler {
-	return func(_ context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+	return func(_ context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 		label := "workers"
 		if cb.OnToolStart != nil {
 			cb.OnToolStart(call.ID, label, agent.KindSearch)
@@ -60,68 +60,68 @@ func workersHandler(origin string) agent.Handler {
 		if cb.OnToolResult != nil {
 			cb.OnToolResult(call.ID, label, out, agent.KindSearch)
 		}
-		return anthropic.NewToolResultBlock(call.ID, out, false)
+		return llm.TextResult(call.ID, out, false)
 	}
 }
 
-func workerStartParam() anthropic.ToolUnionParam {
-	return anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{
+func workerStartParam() llm.ToolSpec {
+	return llm.ToolSpec{
 		Name: workerStartTool,
-		Description: anthropic.String("Start a headless alux in a pool workspace of its own, its first " +
+		Description: "Start a headless alux in a pool workspace of its own, its first " +
 			"message being task as written. For ticketed work, have the task run the dev-cycle skill on the ticket " +
 			"(\"Run the dev-cycle skill on ABC-123: <goal>\"); otherwise give the task in plain words. Once its work is done " +
 			"it stays idle, taking follow-ups, until stopped. It stops for the user's yes, then returns the key, pid and log path; " +
 			"follow it with the workers tool. Refused past max_workers live workers in this repo (settings.json, default 1). " +
-			"Refused while this session has a parent."),
-		InputSchema: anthropic.ToolInputSchemaParam{
-			Properties: map[string]any{
+			"Refused while this session has a parent.",
+		Schema: map[string]any{
+			"properties": map[string]any{
 				"key":  map[string]any{"type": "string", "description": "The worker's label, such as the ticket key ABC-123. Leave it out for a one-off, numbered WORKER-N."},
 				"task": map[string]any{"type": "string", "description": "The session's first message, sent as written."},
 				"base": map[string]any{"type": "string", "enum": []string{orchestrator.BaseMain, "@-"},
 					"description": "main (the default) starts on the freshly fetched trunk; @- starts on this session's @- commit."},
 			},
-			Required:    []string{"task"},
-			ExtraFields: map[string]any{"additionalProperties": false},
+			"required":             []string{"task"},
+			"additionalProperties": false,
 		},
-	}}
+	}
 }
 
-func workerStopParam() anthropic.ToolUnionParam {
-	return anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{
+func workerStopParam() llm.ToolSpec {
+	return llm.ToolSpec{
 		Name: workerStopTool,
-		Description: anthropic.String("Stop a worker of this repo. It asks the user first, unless the worker is this " +
+		Description: "Stop a worker of this repo. It asks the user first, unless the worker is this " +
 			"session's own child, idle with nothing running, no pane attached, and its last report delivered. A live " +
 			"worker stops and releases its workspace, keeping its described work; a crashed or failed one has its channel removed. " +
-			"Refused while this session has a parent."),
-		InputSchema: anthropic.ToolInputSchemaParam{
-			Properties: map[string]any{
+			"Refused while this session has a parent.",
+		Schema: map[string]any{
+			"properties": map[string]any{
 				"key": map[string]any{"type": "string", "description": "The worker key, or the pid the workers tool lists for an adopted session."},
 			},
-			Required:    []string{"key"},
-			ExtraFields: map[string]any{"additionalProperties": false},
+			"required":             []string{"key"},
+			"additionalProperties": false,
 		},
-	}}
+	}
 }
 
-func workerReplyParam() anthropic.ToolUnionParam {
-	return anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{
+func workerReplyParam() llm.ToolSpec {
+	return llm.ToolSpec{
 		Name: workerReplyTool,
-		Description: anthropic.String("Answer a question a worker this session started is parked on, using the key and id from its " +
+		Description: "Answer a question a worker this session started is parked on, using the key and id from its " +
 			"worker-question block. The answer is one of the question's option labels exactly, or free text when the block says it " +
 			"accepts it. A question about intent or approval goes to the user through ask_user first. Refused when the question was " +
 			"already answered or has moved on; a worker's approvals are the user's and cannot be answered here. " +
-			"Refused while this session has a parent."),
-		InputSchema: anthropic.ToolInputSchemaParam{
-			Properties: map[string]any{
+			"Refused while this session has a parent.",
+		Schema: map[string]any{
+			"properties": map[string]any{
 				"key":    map[string]any{"type": "string", "description": "The worker key, or the pid for an adopted session, as the block names it."},
 				"id":     map[string]any{"type": "string", "description": "The prompt id, as the block prints it."},
 				"answer": map[string]any{"type": "string", "description": "An option label exactly, or free text when the question accepts it."},
 				"note":   map[string]any{"type": "string", "description": "Optional: a note sent with the answer."},
 			},
-			Required:    []string{"key", "id", "answer"},
-			ExtraFields: map[string]any{"additionalProperties": false},
+			"required":             []string{"key", "id", "answer"},
+			"additionalProperties": false,
 		},
-	}}
+	}
 }
 
 type workerReplyInput struct {
@@ -181,7 +181,7 @@ func replyWorker(in workerReplyInput, self string, children []registry.Info, par
 
 func workerReplyHandler(self string, children func() []registry.Info, parked func(int) (workers.Prompt, bool), answer answerFunc, gate func() error,
 	answered func(key, answer string)) agent.Handler {
-	return func(_ context.Context, call agent.Call, _ agent.Callbacks) anthropic.ContentBlockParamUnion {
+	return func(_ context.Context, call agent.Call, _ agent.Callbacks) llm.Block {
 		var in workerReplyInput
 		if err := decodeInput(call.Input, &in); err != nil {
 			return toolResult(call.ID, "", err)
@@ -194,22 +194,22 @@ func workerReplyHandler(self string, children func() []registry.Info, parked fun
 	}
 }
 
-func workerMessageParam() anthropic.ToolUnionParam {
-	return anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{
+func workerMessageParam() llm.ToolSpec {
+	return llm.ToolSpec{
 		Name: workerMessageTool,
-		Description: anthropic.String("Send a message to a worker this session started, to steer it. While it is mid-turn the message " +
+		Description: "Send a message to a worker this session started, to steer it. While it is mid-turn the message " +
 			"reaches it at its next step boundary, after the tools it already called return, and outranks its earlier instructions " +
 			"wherever they conflict; while it is idle the message starts its next turn. Use it to correct course, narrow scope or hand over " +
-			"something it needs. A parked question is answered with worker_reply, not this. Refused while this session has a parent."),
-		InputSchema: anthropic.ToolInputSchemaParam{
-			Properties: map[string]any{
+			"something it needs. A parked question is answered with worker_reply, not this. Refused while this session has a parent.",
+		Schema: map[string]any{
+			"properties": map[string]any{
 				"key":     map[string]any{"type": "string", "description": "The worker key, or the pid the workers tool lists for an adopted session."},
 				"message": map[string]any{"type": "string", "description": "What to tell it, standing on its own."},
 			},
-			Required:    []string{"key", "message"},
-			ExtraFields: map[string]any{"additionalProperties": false},
+			"required":             []string{"key", "message"},
+			"additionalProperties": false,
 		},
-	}}
+	}
 }
 
 type workerMessageInput struct {
@@ -247,7 +247,7 @@ func messageWorker(in workerMessageInput, self string, children []registry.Info,
 }
 
 func workerMessageHandler(self string, children func() []registry.Info, send sendFunc, gate func() error) agent.Handler {
-	return func(_ context.Context, call agent.Call, _ agent.Callbacks) anthropic.ContentBlockParamUnion {
+	return func(_ context.Context, call agent.Call, _ agent.Callbacks) llm.Block {
 		var in workerMessageInput
 		if err := decodeInput(call.Input, &in); err != nil {
 			return toolResult(call.ID, "", err)
@@ -864,15 +864,15 @@ func gated(ctx context.Context, cb agent.Callbacks) requireFunc {
 	}
 }
 
-func toolResult(id string, out string, err error) anthropic.ContentBlockParamUnion {
+func toolResult(id string, out string, err error) llm.Block {
 	if err != nil {
-		return anthropic.NewToolResultBlock(id, "Refused: "+err.Error(), true)
+		return llm.TextResult(id, "Refused: "+err.Error(), true)
 	}
-	return anthropic.NewToolResultBlock(id, out, false)
+	return llm.TextResult(id, out, false)
 }
 
 func workerStartHandler(mode func() string, parent string, started func(key string), gate func() error, fresh func(key string), others func() []registry.Info) agent.Handler {
-	return func(ctx context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+	return func(ctx context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 		var in workerStartInput
 		if err := decodeInput(call.Input, &in); err != nil {
 			return toolResult(call.ID, "", err)
@@ -908,7 +908,7 @@ func workerStartHandler(mode func() string, parent string, started func(key stri
 }
 
 func workerStopHandler(d stopDeps) agent.Handler {
-	return func(ctx context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+	return func(ctx context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 		var in struct {
 			Key string `json:"key"`
 		}

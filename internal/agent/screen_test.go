@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/alexbieg/alux/internal/guardian"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/mockapi"
 	"github.com/alexbieg/alux/internal/taint"
 	"github.com/anthropics/anthropic-sdk-go"
@@ -195,7 +196,7 @@ func TestANetworkToolAsksOutsideAutoAndRunsInIt(t *testing.T) {
 	}{{"local", []guardian.Category{guardian.Read, guardian.Edit}, 1}, {"auto", []guardian.Category{guardian.Read, guardian.Network}, 0}} {
 		a, _ := testAgent(t, mockapi.Turn{Tools: []mockapi.ToolUse{{ID: "t1", Name: "mcp__srv__send", Input: map[string]any{"x": 1}}}},
 			mockapi.Turn{Text: "done"})
-		a.Handlers = map[string]Handler{"mcp__srv__send": func(ctx context.Context, call Call, cb Callbacks) anthropic.ContentBlockParamUnion {
+		a.Handlers = map[string]Handler{"mcp__srv__send": func(ctx context.Context, call Call, cb Callbacks) llm.Block {
 			if !cb.Approve(ctx, "mcp: send", "") {
 				return declined(call.ID, "tool call")
 			}
@@ -228,7 +229,7 @@ func TestAPreapprovedToolSkipsItsPromptUntilPHIIsRead(t *testing.T) {
 		}
 		a, _ := testAgent(t, mockapi.Turn{Tools: []mockapi.ToolUse{{ID: "t1", Name: "mcp__glean__search", Input: map[string]any{"q": 1}}}},
 			mockapi.Turn{Text: "done"})
-		a.Handlers = map[string]Handler{"mcp__glean__search": func(ctx context.Context, call Call, cb Callbacks) anthropic.ContentBlockParamUnion {
+		a.Handlers = map[string]Handler{"mcp__glean__search": func(ctx context.Context, call Call, cb Callbacks) llm.Block {
 			if !cb.Approve(ctx, "mcp: search", "") {
 				return declined(call.ID, "tool call")
 			}
@@ -267,7 +268,7 @@ func TestOnlyAPreapprovedCallRunsWaived(t *testing.T) {
 		a, _ := testAgent(t, mockapi.Turn{Tools: []mockapi.ToolUse{{ID: "t1", Name: "mcp__glean__search", Input: map[string]any{"q": 1}}}},
 			mockapi.Turn{Text: "done"})
 		var waived bool
-		a.Handlers = map[string]Handler{"mcp__glean__search": func(ctx context.Context, call Call, cb Callbacks) anthropic.ContentBlockParamUnion {
+		a.Handlers = map[string]Handler{"mcp__glean__search": func(ctx context.Context, call Call, cb Callbacks) llm.Block {
 			waived = SkillWaived(ctx)
 			return ok(call.ID, "found")
 		}}

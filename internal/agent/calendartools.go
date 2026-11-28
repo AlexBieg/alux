@@ -13,8 +13,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/alexbieg/alux/internal/calendar"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/paths"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 // Writing to the calendar is the one builtin whose effect leaves the machine: an event on a
@@ -42,15 +42,15 @@ func CalendarOn() bool {
 
 // CalendarTools is empty off macOS, so the feature disappears rather than offering a tool that
 // always fails.
-func CalendarTools() []anthropic.ToolUnionParam {
+func CalendarTools() []llm.ToolSpec {
 	if runtime.GOOS != "darwin" || !CalendarOn() {
 		return nil
 	}
-	return []anthropic.ToolUnionParam{
-		{OfTool: &calendarListTool},
-		{OfTool: &calendarEventsTool},
-		{OfTool: &calendarCreateTool},
-		{OfTool: &calendarDeleteTool},
+	return []llm.ToolSpec{
+		calendarListTool,
+		calendarEventsTool,
+		calendarCreateTool,
+		calendarDeleteTool,
 	}
 }
 
@@ -66,20 +66,20 @@ func CalendarHandlers() map[string]Handler {
 	}
 }
 
-var calendarListTool = anthropic.ToolParam{
+var calendarListTool = llm.ToolSpec{
 	Name: "calendar_list_writable",
-	Description: anthropic.String("List the calendars that can be written to, by name, and say which of them a " +
+	Description: "List the calendars that can be written to, by name, and say which of them a " +
 		"new event defaults to. Read-only and quick. Use it before creating an event when which calendar to use " +
-		"is in question — a work calendar others can see is a different thing from a personal one."),
-	InputSchema: anthropic.ToolInputSchemaParam{
-		Properties:  map[string]any{},
-		ExtraFields: map[string]any{"additionalProperties": false},
+		"is in question — a work calendar others can see is a different thing from a personal one.",
+	Schema: map[string]any{
+		"properties":           map[string]any{},
+		"additionalProperties": false,
 	},
 }
 
-var calendarEventsTool = anthropic.ToolParam{
+var calendarEventsTool = llm.ToolSpec{
 	Name: "calendar_list_events",
-	Description: anthropic.String("Read what is on the user's calendar between two times. It reads the calendar " +
+	Description: "Read what is on the user's calendar between two times. It reads the calendar " +
 		"store on this machine directly — the same events the user sees in the Calendar app, with a recurring " +
 		"meeting resolved to the occurrence that actually falls in the window — so it is the authoritative answer " +
 		"to what the schedule holds. Use it for any question about the schedule, and do not reach for another " +
@@ -90,9 +90,9 @@ var calendarEventsTool = anthropic.ToolParam{
 		"reads every calendar the user can write to, which is what 'my calendar' usually means; holidays and " +
 		"birthdays are not among them, and naming a calendar narrows the read to that one.\n\n" +
 		"Read-only, quick, and no approval is asked for it, so widening the window and reading again costs little. " +
-		"Event notes are never returned: invite bodies carry meeting passcodes, which are live credentials."),
-	InputSchema: anthropic.ToolInputSchemaParam{
-		Properties: map[string]any{
+		"Event notes are never returned: invite bodies carry meeting passcodes, which are live credentials.",
+	Schema: map[string]any{
+		"properties": map[string]any{
 			"start": map[string]any{"type": "string", "description": "Start of the window, local, as 'YYYY-MM-DD HH:MM', 24-hour."},
 			"end":   map[string]any{"type": "string", "description": "End of the window, local, as 'YYYY-MM-DD HH:MM', 24-hour. Must be after start."},
 			"calendar": map[string]any{
@@ -100,14 +100,14 @@ var calendarEventsTool = anthropic.ToolParam{
 				"description": "Read only this calendar, by name. Omitting it reads every writable calendar at once.",
 			},
 		},
-		Required:    []string{"start", "end"},
-		ExtraFields: map[string]any{"additionalProperties": false},
+		"required":             []string{"start", "end"},
+		"additionalProperties": false,
 	},
 }
 
-var calendarCreateTool = anthropic.ToolParam{
+var calendarCreateTool = llm.ToolSpec{
 	Name: "calendar_create_event",
-	Description: anthropic.String("Create an event in the macOS Calendar app. An event on a synced calendar " +
+	Description: "Create an event in the macOS Calendar app. An event on a synced calendar " +
 		"(a Google work calendar, say) propagates to the server and becomes visible to anyone that calendar is " +
 		"shared with, so treat it as a real-world action rather than a local note. Outside auto mode the user is " +
 		"asked to approve each one; in auto mode it runs unasked.\n\n" +
@@ -116,9 +116,9 @@ var calendarCreateTool = anthropic.ToolParam{
 		"Name the calendar. Omitting it falls back to the calendar new events default to, which says where the " +
 		"user puts an event they made themselves and nothing about where this one belongs — a work event landing " +
 		"on a personal calendar is invisible to everyone who needed to see it. Call calendar_list_writable when " +
-		"you are not certain. The returned uid is what calendar_delete_event takes."),
-	InputSchema: anthropic.ToolInputSchemaParam{
-		Properties: map[string]any{
+		"you are not certain. The returned uid is what calendar_delete_event takes.",
+	Schema: map[string]any{
+		"properties": map[string]any{
 			"title": map[string]any{"type": "string", "description": "The event's title, as it will read in the calendar."},
 			"start": map[string]any{"type": "string", "description": "Local start time as 'YYYY-MM-DD HH:MM', 24-hour."},
 			"end":   map[string]any{"type": "string", "description": "Local end time as 'YYYY-MM-DD HH:MM', 24-hour. Must be after start."},
@@ -134,25 +134,25 @@ var calendarCreateTool = anthropic.ToolParam{
 				"description": "Alert this many minutes before the start. Omit or 0 for no alert.",
 			},
 		},
-		Required:    []string{"title", "start", "end"},
-		ExtraFields: map[string]any{"additionalProperties": false},
+		"required":             []string{"title", "start", "end"},
+		"additionalProperties": false,
 	},
 }
 
-var calendarDeleteTool = anthropic.ToolParam{
+var calendarDeleteTool = llm.ToolSpec{
 	Name: "calendar_delete_event",
-	Description: anthropic.String("Delete a calendar event by uid, as returned by calendar_create_event. Deleting " +
+	Description: "Delete a calendar event by uid, as returned by calendar_create_event. Deleting " +
 		"propagates to the server the same way creating does. It is meant for undoing an event this session " +
 		"created: calendar_list_events reports the schedule but not uids, so a uid you were not given is not " +
 		"something you can discover. A uid belonging to a recurring meeting is refused rather than deleted, " +
-		"because the occurrence that would go is not the one anyone meant."),
-	InputSchema: anthropic.ToolInputSchemaParam{
-		Properties: map[string]any{
+		"because the occurrence that would go is not the one anyone meant.",
+	Schema: map[string]any{
+		"properties": map[string]any{
 			"uid":      map[string]any{"type": "string", "description": "The event's uid, as returned when it was created."},
 			"calendar": map[string]any{"type": "string", "description": "The calendar holding it — the same one it was created on."},
 		},
-		Required:    []string{"uid"},
-		ExtraFields: map[string]any{"additionalProperties": false},
+		"required":             []string{"uid"},
+		"additionalProperties": false,
 	},
 }
 
@@ -184,7 +184,7 @@ func parseLocal(value string) (time.Time, error) {
 }
 
 // Listing changes nothing, so like the other read-only tools it skips the approval prompt.
-func runCalendarList(_ context.Context, call Call, cb Callbacks) anthropic.ContentBlockParamUnion {
+func runCalendarList(_ context.Context, call Call, cb Callbacks) llm.Block {
 	label := "calendar: list writable"
 	cb.toolStart(call.ID, label, KindCalendar)
 	writable, err := calendar.Writable()
@@ -206,7 +206,7 @@ func runCalendarList(_ context.Context, call Call, cb Callbacks) anthropic.Conte
 }
 
 // Reading changes nothing, so it skips the approval prompt the write tools stop for.
-func runCalendarEvents(_ context.Context, call Call, cb Callbacks) anthropic.ContentBlockParamUnion {
+func runCalendarEvents(_ context.Context, call Call, cb Callbacks) llm.Block {
 	var in struct {
 		Start    string `json:"start"`
 		End      string `json:"end"`
@@ -323,7 +323,7 @@ func padWhen(when string) string {
 	return when
 }
 
-func runCalendarCreate(ctx context.Context, call Call, cb Callbacks) anthropic.ContentBlockParamUnion {
+func runCalendarCreate(ctx context.Context, call Call, cb Callbacks) llm.Block {
 	var in struct {
 		Title        string `json:"title"`
 		Start        string `json:"start"`
@@ -382,7 +382,7 @@ func runCalendarCreate(ctx context.Context, call Call, cb Callbacks) anthropic.C
 	return ok(call.ID, output)
 }
 
-func runCalendarDelete(ctx context.Context, call Call, cb Callbacks) anthropic.ContentBlockParamUnion {
+func runCalendarDelete(ctx context.Context, call Call, cb Callbacks) llm.Block {
 	var in struct {
 		UID      string `json:"uid"`
 		Calendar string `json:"calendar"`

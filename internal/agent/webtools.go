@@ -15,12 +15,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/paths"
 	"github.com/alexbieg/alux/internal/project"
 	"github.com/alexbieg/alux/internal/taint"
 	"github.com/alexbieg/alux/internal/tools"
 	"github.com/alexbieg/alux/internal/web"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 // The two web tools live here rather than in the web package so that package stays free of the
@@ -63,19 +63,19 @@ func WebSystemNote() string {
 // WebTools always offers web_fetch and offers web_search only with a provider behind it. A fetcher
 // with no engine is not half a research tool: the user pasting a link and asking about it is the
 // other way a URL becomes one that may be followed, and it needs nothing configured.
-func WebTools() []anthropic.ToolUnionParam {
-	strict := func(name, description string, properties map[string]any, required []string) anthropic.ToolUnionParam {
-		return anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{
+func WebTools() []llm.ToolSpec {
+	strict := func(name, description string, properties map[string]any, required []string) llm.ToolSpec {
+		return llm.ToolSpec{
 			Name:        name,
-			Description: anthropic.String(description),
-			InputSchema: anthropic.ToolInputSchemaParam{
-				Properties:  properties,
-				Required:    required,
-				ExtraFields: map[string]any{"additionalProperties": false},
+			Description: description,
+			Schema: map[string]any{
+				"properties":           properties,
+				"required":             required,
+				"additionalProperties": false,
 			},
-		}}
+		}
 	}
-	var tools []anthropic.ToolUnionParam
+	var tools []llm.ToolSpec
 	if _, ok := webConfig(); ok {
 		tools = append(tools, strict(webSearchTool, "Search the web and get back a ranked list of results: title, URL and a short snippet each. "+
 			"This is how you find what to read; it does not return page content. Follow it with web_fetch on the URLs worth reading.",
@@ -243,7 +243,7 @@ func canonicalURL(raw string) string {
 // Neither tool stops for approval: they are bounded by the fetcher's address guard and by the
 // taint latch rather than by a prompt, and not stopping is the precondition for running several
 // of them at once.
-func (w *webTools) runSearch(ctx context.Context, call Call, cb Callbacks) anthropic.ContentBlockParamUnion {
+func (w *webTools) runSearch(ctx context.Context, call Call, cb Callbacks) llm.Block {
 	var in struct {
 		Query string `json:"query"`
 		Count int    `json:"count"`
@@ -281,7 +281,7 @@ func (w *webTools) runSearch(ctx context.Context, call Call, cb Callbacks) anthr
 	if err != nil {
 		output := webFailure(err)
 		cb.toolResult(call.ID, label, output, KindWeb)
-		return anthropic.NewToolResultBlock(call.ID, output, true)
+		return llm.TextResult(call.ID, output, true)
 	}
 	for _, r := range results {
 		permitURL(r.URL)
@@ -291,7 +291,7 @@ func (w *webTools) runSearch(ctx context.Context, call Call, cb Callbacks) anthr
 	return ok(call.ID, output)
 }
 
-func (w *webTools) runFetch(ctx context.Context, call Call, cb Callbacks) anthropic.ContentBlockParamUnion {
+func (w *webTools) runFetch(ctx context.Context, call Call, cb Callbacks) llm.Block {
 	var in struct {
 		URL     string `json:"url"`
 		Refresh bool   `json:"refresh"`
@@ -320,7 +320,7 @@ func (w *webTools) runFetch(ctx context.Context, call Call, cb Callbacks) anthro
 	if err != nil {
 		output := webFailure(err)
 		cb.toolResult(call.ID, label, output, KindWeb)
-		return anthropic.NewToolResultBlock(call.ID, output, true)
+		return llm.TextResult(call.ID, output, true)
 	}
 	// The box shows the path as the user keeps it and the model is sent the real one: view joins a
 	// relative path to the working directory, so a ~ would reach it as a path that does not exist.

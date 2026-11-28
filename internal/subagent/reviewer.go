@@ -6,8 +6,8 @@ import (
 
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/guardian"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/project"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 const (
@@ -16,7 +16,7 @@ const (
 )
 
 // Reviewer has no MCP; guardian reading `gh pr comment` or `gh pr review` as network is what keeps its shell from posting.
-func Reviewer(prTools []anthropic.ToolUnionParam, prHandlers map[string]agent.Handler) *Definition {
+func Reviewer(prTools []llm.ToolSpec, prHandlers map[string]agent.Handler) *Definition {
 	if len(prTools) == 0 {
 		return nil
 	}
@@ -30,7 +30,7 @@ func Reviewer(prTools []anthropic.ToolUnionParam, prHandlers map[string]agent.Ha
 			"It can run commands that only look, but cannot post, comment or approve — the review stays local.",
 		System: reviewerPrompt,
 		Model:  func() string { return reviewerModel },
-		Tools: func() []anthropic.ToolUnionParam {
+		Tools: func() []llm.ToolSpec {
 			return append(readOnlyTools(), prTools...)
 		},
 		Handlers:   handlers,

@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/alexbieg/alux/internal/agent"
-	"github.com/anthropics/anthropic-sdk-go"
+	"github.com/alexbieg/alux/internal/llm"
 )
 
 const LandTool = "land_run"
@@ -73,7 +73,7 @@ func (r *Roster) setKept(id int, files []string) {
 	}
 }
 
-func (m *Manager) landTool() anthropic.ToolUnionParam {
+func (m *Manager) landTool() llm.ToolSpec {
 	return strict(LandTool,
 		"Bring a finished coder run's change into the user's working copy, or drop it. A coder runs in its own workspace "+
 			"and its edits wait as a separate change until you call this; the harness does the jj steps itself. Land at a "+
@@ -91,7 +91,7 @@ func (m *Manager) landTool() anthropic.ToolUnionParam {
 		}, []string{"run"})
 }
 
-func (m *Manager) runLand(ctx context.Context, call agent.Call, _ agent.Callbacks) anthropic.ContentBlockParamUnion {
+func (m *Manager) runLand(ctx context.Context, call agent.Call, _ agent.Callbacks) llm.Block {
 	var in struct {
 		Run      *int   `json:"run"`
 		Drop     bool   `json:"drop"`
@@ -99,23 +99,23 @@ func (m *Manager) runLand(ctx context.Context, call agent.Call, _ agent.Callback
 		Bookmark string `json:"bookmark"`
 	}
 	if err := json.Unmarshal(call.Input, &in); err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
 	if in.Run == nil {
-		return anthropic.NewToolResultBlock(call.ID, "run is required", true)
+		return llm.TextResult(call.ID, "run is required", true)
 	}
 	in.Base, in.Bookmark = strings.TrimSpace(in.Base), strings.TrimSpace(in.Bookmark)
 	onBase := in.Base != "" || in.Bookmark != ""
 	switch {
 	case onBase && (in.Base == "" || in.Bookmark == ""):
-		return anthropic.NewToolResultBlock(call.ID, "base and bookmark go together: give both to land the change as its own, or neither to squash it into @", true)
+		return llm.TextResult(call.ID, "base and bookmark go together: give both to land the change as its own, or neither to squash it into @", true)
 	case onBase && in.Drop:
-		return anthropic.NewToolResultBlock(call.ID, "drop takes no base or bookmark", true)
+		return llm.TextResult(call.ID, "drop takes no base or bookmark", true)
 	case strings.HasPrefix(in.Bookmark, "-"):
-		return anthropic.NewToolResultBlock(call.ID, fmt.Sprintf("bookmark %q starts with -, which jj would read as a flag", in.Bookmark), true)
+		return llm.TextResult(call.ID, fmt.Sprintf("bookmark %q starts with -, which jj would read as a flag", in.Bookmark), true)
 	}
 	if w := m.Roster.keptWork(*in.Run); !in.Drop && !onBase && onTrunk(w) {
-		return anthropic.NewToolResultBlock(call.ID, trunkKept(*in.Run, w.Change()), true)
+		return llm.TextResult(call.ID, trunkKept(*in.Run, w.Change()), true)
 	}
 	work, kept := m.Roster.claim(*in.Run)
 	if work == nil {
@@ -123,28 +123,28 @@ func (m *Manager) runLand(ctx context.Context, call agent.Call, _ agent.Callback
 		if len(kept) > 0 {
 			text += fmt.Sprintf("; runs with one: %v", kept)
 		}
-		return anthropic.NewToolResultBlock(call.ID, text, true)
+		return llm.TextResult(call.ID, text, true)
 	}
 	if in.Drop {
 		if err := work.Drop(ctx); err != nil {
 			m.Roster.keep(*in.Run, work)
-			return anthropic.NewToolResultBlock(call.ID, "dropping it failed, so it is still kept: "+err.Error(), true)
+			return llm.TextResult(call.ID, "dropping it failed, so it is still kept: "+err.Error(), true)
 		}
-		return anthropic.NewToolResultBlock(call.ID, fmt.Sprintf("Dropped change %s (%s).", work.Change(), strings.Join(work.Files(), ", ")), false)
+		return llm.TextResult(call.ID, fmt.Sprintf("Dropped change %s (%s).", work.Change(), strings.Join(work.Files(), ", ")), false)
 	}
 	land := work.Land
 	if onBase {
 		b, ok := work.(bookmarking)
 		if !ok {
 			m.Roster.keep(*in.Run, work)
-			return anthropic.NewToolResultBlock(call.ID, fmt.Sprintf("run %d's change cannot be landed onto a base, so it is still kept", *in.Run), true)
+			return llm.TextResult(call.ID, fmt.Sprintf("run %d's change cannot be landed onto a base, so it is still kept", *in.Run), true)
 		}
 		land = func(ctx context.Context) (string, error) { return b.LandOn(ctx, in.Base, in.Bookmark) }
 	}
 	text, err := land(ctx)
 	if err != nil {
 		m.Roster.keep(*in.Run, work)
-		return anthropic.NewToolResultBlock(call.ID, "landing it failed, so it is still kept: "+err.Error(), true)
+		return llm.TextResult(call.ID, "landing it failed, so it is still kept: "+err.Error(), true)
 	}
-	return anthropic.NewToolResultBlock(call.ID, text, false)
+	return llm.TextResult(call.ID, text, false)
 }

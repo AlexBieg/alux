@@ -13,8 +13,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/skills"
-	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/google/jsonschema-go/jsonschema"
 )
 
@@ -903,22 +903,22 @@ func fits(schema map[string]any, v any) error {
 }
 
 // Param is finish_stage, offered for the whole session so the tool list never changes as stages open and close.
-func Param() anthropic.ToolUnionParam {
-	return anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{
+func Param() llm.ToolSpec {
+	return llm.ToolSpec{
 		Name: Tool,
-		Description: anthropic.String("End the open stage of a skill flow and move to the next. Make it the only tool call in its message. " +
+		Description: "End the open stage of a skill flow and move to the next. Make it the only tool call in its message. " +
 			"alux refuses while a required step of the stage has no evidence from calls made since the stage opened, or while out " +
 			"does not fit the stage's out schema. alux then runs the stages it does itself and returns their output with the next " +
 			"stage's steps. A step or failed stage whose check is too strict for the case at hand can be waived in waive with a reason, " +
 			"which alux records and reports; waiving a stage whose fields later stages read needs out giving those fields. " +
-			"Call it only while a flow is open; with none open it returns an error."),
-		InputSchema: anthropic.ToolInputSchemaParam{
-			Properties: map[string]any{
+			"Call it only while a flow is open; with none open it returns an error.",
+		Schema: map[string]any{
+			"properties": map[string]any{
 				"out":   map[string]any{"type": "object", "description": "The stage's output, matching the out schema its steps gave. Leave it out for a stage with none."},
 				"waive": WaiveParam(),
 			},
 		},
-	}}
+	}
 }
 
 // WaiveParam is the waive input finish_skill and finish_stage take.

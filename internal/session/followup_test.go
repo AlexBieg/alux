@@ -10,6 +10,7 @@ import (
 
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/guardian"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/mockapi"
 	"github.com/alexbieg/alux/internal/subagent"
 	"github.com/anthropics/anthropic-sdk-go"
@@ -31,7 +32,7 @@ func following(t *testing.T, mainTurns []mockapi.Turn, subTurns ...mockapi.Turn)
 		Name:        "research",
 		Description: "test agent",
 		System:      func() string { return "be a test" },
-		Tools:       func() []anthropic.ToolUnionParam { return nil },
+		Tools:       func() []llm.ToolSpec { return nil },
 		Model:       func() string { return "mock" },
 		MaxSteps:    5,
 		Commands:    &guardian.Criteria{Agent: "research", Allowed: []guardian.Category{guardian.Read}, Threshold: 0.5},
@@ -41,13 +42,13 @@ func following(t *testing.T, mainTurns []mockapi.Turn, subTurns ...mockapi.Turn)
 	}
 	m.Client = &client
 	maps.Copy(s.agent.Handlers, m.Handlers())
-	s.agent.Handlers["probe"] = func(_ context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+	s.agent.Handlers["probe"] = func(_ context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 		var in struct {
 			Fail bool `json:"fail"`
 		}
 		_ = json.Unmarshal(call.Input, &in)
 		cb.OnToolResult(call.ID, "probe the thing", "probed", agent.KindBash)
-		return anthropic.NewToolResultBlock(call.ID, "probed", in.Fail)
+		return llm.TextResult(call.ID, "probed", in.Fail)
 	}
 
 	var mu sync.Mutex

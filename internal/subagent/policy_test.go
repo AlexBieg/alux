@@ -11,16 +11,16 @@ import (
 
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/guardian"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/mockapi"
 	"github.com/alexbieg/alux/internal/paths"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 // approveInHandler makes the definition's one tool take an approval before it runs, which is what
 // an editing subagent's handlers do and what the test definition otherwise never exercises.
 func approveInHandler(def *Definition) {
 	inner := def.Handlers["note"]
-	def.Handlers["note"] = func(ctx context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+	def.Handlers["note"] = func(ctx context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 		cb.Approve(ctx, "write a file", "")
 		return inner(ctx, call, cb)
 	}
@@ -135,9 +135,9 @@ func TestTheDefinitionsPolicyReachesTheInnerAgent(t *testing.T) {
 func TestTheDefinitionsFallbackReachesTheInnerAgent(t *testing.T) {
 	def := echo(false)
 	reached := make(chan string, 1)
-	def.Fallback = func(_ context.Context, call agent.Call, _ agent.Callbacks) anthropic.ContentBlockParamUnion {
+	def.Fallback = func(_ context.Context, call agent.Call, _ agent.Callbacks) llm.Block {
 		reached <- call.Name
-		return anthropic.NewToolResultBlock(call.ID, "handled", false)
+		return llm.TextResult(call.ID, "handled", false)
 	}
 
 	m, _ := manager(t, def,
@@ -335,12 +335,7 @@ func TestNoSubagentHoldsBothAWebToolAndAWayToAct(t *testing.T) {
 	for _, def := range defs {
 		var reading, acting []string
 		for _, tool := range def.Tools() {
-			name := ""
-			// The editor and bash are server-side tool types rather than plain tools, so the name
-			// is read off whichever variant the union holds.
-			if n := tool.GetName(); n != nil {
-				name = *n
-			}
+			name := tool.Name
 			switch {
 			case strings.HasPrefix(name, "web_"):
 				reading = append(reading, name)

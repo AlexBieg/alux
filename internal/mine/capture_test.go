@@ -6,14 +6,14 @@ import (
 	"testing"
 
 	"github.com/alexbieg/alux/internal/agent"
-	"github.com/anthropics/anthropic-sdk-go"
+	"github.com/alexbieg/alux/internal/llm"
 )
 
 func runTurn(r *Recorder, prompt string, calls ...agent.Call) {
 	var cb agent.Callbacks
 	end := r.Watch(prompt, "claude-test", "abc123", &cb)
 	for _, c := range calls {
-		cb.OnCall(c, anthropic.ContentBlockParamUnion{})
+		cb.OnCall(c, llm.Block{})
 	}
 	end()
 }
@@ -67,9 +67,9 @@ func TestAnAbandonedTurnStartingASkillDoesNotLabelLaterTurns(t *testing.T) {
 	endStale := r.Watch("first", "", "", &stale)
 	var cb agent.Callbacks
 	end := r.Watch("second", "", "", &cb)
-	stale.OnCall(call("start_skill", map[string]string{"skill": "pr-review"}), anthropic.ContentBlockParamUnion{})
+	stale.OnCall(call("start_skill", map[string]string{"skill": "pr-review"}), llm.Block{})
 	endStale()
-	cb.OnCall(call("pr_detail", nil), anthropic.ContentBlockParamUnion{})
+	cb.OnCall(call("pr_detail", nil), llm.Block{})
 	end()
 
 	turns, _ := ReadLog(SequencesFile(dir))

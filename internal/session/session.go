@@ -687,7 +687,7 @@ func (s *Session) dropRunningTool(id string) {
 }
 
 // called gives a decline that ran nothing a box of its own; one whose command ran is shown by that command's box.
-func (s *Session) called(call agent.Call, res anthropic.ContentBlockParamUnion) {
+func (s *Session) called(call agent.Call, res llm.Block) {
 	s.skillBox(call, res)
 	s.skill.Observe(call, res)
 	if call.Name != agent.DeclineSuggestion || s.hasBox(call.ID) {
@@ -699,10 +699,10 @@ func (s *Session) called(call agent.Call, res anthropic.ContentBlockParamUnion) 
 	}
 	_ = json.Unmarshal(call.Input, &in)
 	body := strings.TrimSpace(in.Reason)
-	if r := res.OfToolResult; r != nil && r.IsError.Or(false) {
-		for _, c := range r.Content {
-			if c.OfText != nil {
-				body = strings.TrimSpace(body + "\n\n" + c.OfText.Text)
+	if res.Kind == llm.BlockToolResult && res.IsError {
+		for _, c := range res.Content {
+			if c.Kind == llm.BlockText {
+				body = strings.TrimSpace(body + "\n\n" + c.Text)
 			}
 		}
 	}
@@ -2043,7 +2043,7 @@ func (s *Session) callbacks(isLive func() bool, hold *awake.Hold) agent.Callback
 				s.pushRules(rules)
 			}
 		},
-		OnCall: func(call agent.Call, res anthropic.ContentBlockParamUnion) {
+		OnCall: func(call agent.Call, res llm.Block) {
 			if isLive() {
 				s.called(call, res)
 			}
@@ -2097,7 +2097,7 @@ func (s *Session) PushToolForTest(label, body string, tool agent.ToolKind) {
 }
 
 // CalledForTest reports an answered call the way a turn does, without running one.
-func (s *Session) CalledForTest(call agent.Call, res anthropic.ContentBlockParamUnion) {
+func (s *Session) CalledForTest(call agent.Call, res llm.Block) {
 	s.called(call, res)
 }
 

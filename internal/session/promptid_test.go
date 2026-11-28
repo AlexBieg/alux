@@ -6,8 +6,8 @@ import (
 
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/ask"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/mockapi"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 func TestEverySettledPromptReachesOnPromptWithItsReasonAndOutcome(t *testing.T) {
@@ -18,13 +18,13 @@ func TestEverySettledPromptReachesOnPromptWithItsReasonAndOutcome(t *testing.T) 
 	var got []PromptRecord
 	s.OnPrompt = func(r PromptRecord) { got = append(got, r) }
 	cancels := make(chan context.CancelFunc)
-	s.agent.Handlers["asks"] = func(ctx context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+	s.agent.Handlers["asks"] = func(ctx context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 		cb.Require(ctx, "$ a", "", "it pushes")
 		q, cancelQ := context.WithCancel(ctx)
 		cancels <- cancelQ
 		cb.Ask(q, ask.Question{Question: "gone?"})
 		cb.Ask(ctx, ask.Question{Question: "b?"})
-		return anthropic.NewToolResultBlock(call.ID, "done", false)
+		return llm.TextResult(call.ID, "done", false)
 	}
 
 	s.Submit("go")
@@ -61,7 +61,7 @@ func TestApproveIDAndAnswerIDResolveOnlyTheCurrentPrompt(t *testing.T) {
 	cancels := make(chan context.CancelFunc)
 	approved := make(chan bool)
 	answered := make(chan *ask.Answer)
-	s.agent.Handlers["asks"] = func(ctx context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+	s.agent.Handlers["asks"] = func(ctx context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 		a, cancelA := context.WithCancel(ctx)
 		cancels <- cancelA
 		cb.Require(a, "$ a", "", "")
@@ -71,7 +71,7 @@ func TestApproveIDAndAnswerIDResolveOnlyTheCurrentPrompt(t *testing.T) {
 		cancels <- cancelQ
 		cb.Ask(q, ask.Question{Question: "a?"})
 		answered <- cb.Ask(ctx, ask.Question{Question: "b?"})
-		return anthropic.NewToolResultBlock(call.ID, "done", false)
+		return llm.TextResult(call.ID, "done", false)
 	}
 
 	s.Submit("go")

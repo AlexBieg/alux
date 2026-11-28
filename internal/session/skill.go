@@ -6,10 +6,10 @@ import (
 	"strings"
 
 	"github.com/alexbieg/alux/internal/agent"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/procs"
 	"github.com/alexbieg/alux/internal/skillrun"
 	"github.com/alexbieg/alux/internal/skills"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 // SkillView is the open skill run as the pane draws it.
@@ -105,7 +105,7 @@ func (s *Session) endSkill() {
 }
 
 // skillBox gives the skill tools a transcript box, since a plain handler tool gets none of its own.
-func (s *Session) skillBox(call agent.Call, res anthropic.ContentBlockParamUnion) {
+func (s *Session) skillBox(call agent.Call, res llm.Block) {
 	var in struct {
 		Skill  string `json:"skill"`
 		Reason string `json:"reason"`
@@ -122,10 +122,10 @@ func (s *Session) skillBox(call agent.Call, res anthropic.ContentBlockParamUnion
 		return
 	}
 	var body []string
-	if r := res.OfToolResult; r != nil {
-		for _, c := range r.Content {
-			if c.OfText != nil {
-				body = append(body, c.OfText.Text)
+	if res.Kind == llm.BlockToolResult {
+		for _, c := range res.Content {
+			if c.Kind == llm.BlockText {
+				body = append(body, c.Text)
 			}
 		}
 	}

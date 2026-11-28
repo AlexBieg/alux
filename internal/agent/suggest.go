@@ -11,8 +11,8 @@ import (
 	"sync"
 
 	"github.com/alexbieg/alux/internal/guardian"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/tools"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 // pendingSuggestion is a blocked command held until the model takes the suggested tool, declines it, or the turn ends.
@@ -98,12 +98,11 @@ func (a *Agent) suggestionMenu() []string {
 	}
 	var menu []string
 	for _, t := range a.Tools() {
-		switch name := t.GetName(); {
-		case name == nil:
-		case *name == editorTool:
+		switch t.Name {
+		case editorTool:
 			menu = append(menu, "view")
-		case *name == "grep", *name == "glob":
-			menu = append(menu, *name)
+		case "grep", "glob":
+			menu = append(menu, t.Name)
 		}
 	}
 	return menu
@@ -133,7 +132,7 @@ func suggestedTool(ctx context.Context, call Call) (tool, target string) {
 }
 
 // suggest holds a flagged command back when guardian thinks one of the agent's file tools can do its work.
-func (a *Agent) suggest(ctx context.Context, call Call, cb Callbacks, in Intent, command, reason string, v guardian.Verdict) (*anthropic.ContentBlockParamUnion, guardian.Suggestion) {
+func (a *Agent) suggest(ctx context.Context, call Call, cb Callbacks, in Intent, command, reason string, v guardian.Verdict) (*llm.Block, guardian.Suggestion) {
 	menu := a.suggestionMenu()
 	if cb.suggestions == nil || len(menu) == 0 {
 		return nil, guardian.Suggestion{}
@@ -155,14 +154,14 @@ func (a *Agent) suggest(ctx context.Context, call Call, cb Callbacks, in Intent,
 		callable = append(callable, t)
 	}
 	named := strings.Join(callable, " or ")
-	return block(anthropic.NewToolResultBlock(call.ID, fmt.Sprintf("Not run: %s. guardian thinks %s can do this. "+
+	return block(llm.TextResult(call.ID, fmt.Sprintf("Not run: %s. guardian thinks %s can do this. "+
 		"You have three options: call %s yourself; call decline_suggestion with id %q and a reason, which puts this exact "+
 		"command to the user to approve (or refuses it when nobody can be asked); or do neither, if the command is not "+
 		"needed or no tool fits, and carry on another way.", reason, named, named, id), true)), s
 }
 
 // decline puts a held command to the person exactly as it was first written; the model's reason only explains it.
-func (a *Agent) decline(ctx context.Context, call Call, cb Callbacks) anthropic.ContentBlockParamUnion {
+func (a *Agent) decline(ctx context.Context, call Call, cb Callbacks) llm.Block {
 	var in struct {
 		ID     string `json:"id"`
 		Reason string `json:"reason"`
@@ -207,7 +206,7 @@ func (a *Agent) decline(ctx context.Context, call Call, cb Callbacks) anthropic.
 	return res
 }
 
-func lapsed(id string) anthropic.ContentBlockParamUnion {
-	return anthropic.NewToolResultBlock(id,
+func lapsed(id string) llm.Block {
+	return llm.TextResult(id,
 		"No such suggestion. Suggestions lapse when the turn ends, and each id can be declined once.", true)
 }

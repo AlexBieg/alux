@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/mockapi"
 	"github.com/alexbieg/alux/internal/shell"
 	"github.com/alexbieg/alux/internal/tools"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 // A rule set shaped the way a code-editing subagent's would be: the build and test verbs it needs
@@ -497,7 +497,7 @@ func TestADenyIsNotBypassedByAutoApproval(t *testing.T) {
 	ran := false
 	a := &Agent{
 		Policy: rules,
-		Handlers: map[string]Handler{"bash": func(context.Context, Call, Callbacks) anthropic.ContentBlockParamUnion {
+		Handlers: map[string]Handler{"bash": func(context.Context, Call, Callbacks) llm.Block {
 			ran = true
 			return ok("t1", "")
 		}},
@@ -518,7 +518,7 @@ func TestADenyIsNotBypassedByAutoApproval(t *testing.T) {
 	if asked {
 		t.Error("a deny was put to the user, who could then approve it")
 	}
-	if result.OfToolResult == nil || !result.OfToolResult.IsError.Or(false) {
+	if result.Kind != llm.BlockToolResult || !result.IsError {
 		t.Fatal("a deny did not answer the call with an error result")
 	}
 }
@@ -530,7 +530,7 @@ func TestAnAskGoesToRequireNotApprove(t *testing.T) {
 	ran := false
 	a := &Agent{
 		Policy: rules,
-		Handlers: map[string]Handler{"bash": func(context.Context, Call, Callbacks) anthropic.ContentBlockParamUnion {
+		Handlers: map[string]Handler{"bash": func(context.Context, Call, Callbacks) llm.Block {
 			ran = true
 			return ok("t1", "")
 		}},
@@ -566,7 +566,7 @@ func TestAnAskGoesToRequireNotApprove(t *testing.T) {
 // A nil policy is the main loop: the policy adds nothing to what its screen decides.
 func TestANilPolicyGatesNothing(t *testing.T) {
 	ran := false
-	a := &Agent{Handlers: map[string]Handler{"bash": func(context.Context, Call, Callbacks) anthropic.ContentBlockParamUnion {
+	a := &Agent{Handlers: map[string]Handler{"bash": func(context.Context, Call, Callbacks) llm.Block {
 		ran = true
 		return ok("t1", "")
 	}}, Screen: &fakeScreen{verdict: passing}}
@@ -585,7 +585,7 @@ func TestThePolicyCoversTheFallbackPath(t *testing.T) {
 	ran := false
 	a := &Agent{
 		Policy: &Rules{},
-		Fallback: func(context.Context, Call, Callbacks) anthropic.ContentBlockParamUnion {
+		Fallback: func(context.Context, Call, Callbacks) llm.Block {
 			ran = true
 			return ok("t1", "")
 		},
@@ -647,7 +647,7 @@ func TestASummaryOfAnAllowingDefaultDoesNotClaimEverythingIsRefused(t *testing.T
 // A peer runs with no approval path, and its bash must still run rather than crash the pair.
 func TestRunBashRunsWithNoApprovalPath(t *testing.T) {
 	res := RunBash(context.Background(), Call{ID: "c", Name: "bash", Input: json.RawMessage(`{"command":"echo hi"}`)}, Callbacks{})
-	if res.OfToolResult == nil || res.OfToolResult.IsError.Or(false) {
+	if res.Kind != llm.BlockToolResult || res.IsError {
 		t.Fatalf("bash with no approval path did not run: %+v", res)
 	}
 }

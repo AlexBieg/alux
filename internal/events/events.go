@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/alexbieg/alux/internal/agent"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/paths"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 // Event kinds.
@@ -147,12 +147,12 @@ func (l *Log) Watch(cb *agent.Callbacks, who Who) {
 			onStart(id, label, kind)
 		}
 	}
-	cb.OnCall = func(call agent.Call, res anthropic.ContentBlockParamUnion) {
+	cb.OnCall = func(call agent.Call, res llm.Block) {
 		mu.Lock()
 		at, ok := started[call.ID]
 		delete(started, call.ID)
 		mu.Unlock()
-		e := Event{Kind: KindTool, Tool: call.Name, Failed: res.OfToolResult != nil && res.OfToolResult.IsError.Or(false)}
+		e := Event{Kind: KindTool, Tool: call.Name, Failed: res.Kind == llm.BlockToolResult && res.IsError}
 		if ok {
 			e.DurationMS = time.Since(at).Milliseconds()
 		}

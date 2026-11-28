@@ -10,8 +10,8 @@ import (
 	"strings"
 
 	"github.com/alexbieg/alux/internal/agent"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/taint"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 const (
@@ -191,7 +191,7 @@ func addToPending(ctx context.Context, send Send, owner, name string, number int
 }
 
 // DraftTools are kept apart from Tools so that a read-only agent handed Tools cannot write.
-func (p *Poller) DraftTools() []anthropic.ToolUnionParam {
+func (p *Poller) DraftTools() []llm.ToolSpec {
 	target := map[string]any{
 		"number": map[string]any{"type": "integer", "description": "The PR number."},
 		"repo":   map[string]any{"type": "string", "description": "owner/name. Optional when only one repo is configured."},
@@ -207,9 +207,9 @@ func (p *Poller) DraftTools() []anthropic.ToolUnionParam {
 	if p.conf.ReviewBot() {
 		unaskedReply = ", except on a thread the review bot opened when the reply @-mentions nobody"
 	}
-	tools := []anthropic.ToolUnionParam{{OfTool: &anthropic.ToolParam{
+	tools := []llm.ToolSpec{{
 		Name: pendingReviewTool,
-		Description: anthropic.String("Leave review comments on a pull request as a PENDING review: a draft only the user " +
+		Description: "Leave review comments on a pull request as a PENDING review: a draft only the user " +
 			"can see, which they read, edit and submit on GitHub themselves. It cannot submit, approve or request changes, " +
 			"and it takes no review body — the top-level body stays empty. This is the only way to put review comments " +
 			"on GitHub; shell commands that post to a pull request are refused. When the user already has a pending " +
@@ -217,9 +217,9 @@ func (p *Poller) DraftTools() []anthropic.ToolUnionParam {
 			"Every comment is anchored to a line of the diff and must start with a conventional-comment label in the " +
 			"form [<type>]:, such as [nit]:, [suggestion]:, [issue]: or [question]:. line is the file's line number on " +
 			"the side commented on: RIGHT (the default) for the new code, LEFT for removed lines. A line outside the " +
-			"diff is rejected by GitHub. Read what is already drafted with pr_detail first, so nothing is said twice."),
-		InputSchema: anthropic.ToolInputSchemaParam{
-			Properties: with(map[string]any{
+			"diff is rejected by GitHub. Read what is already drafted with pr_detail first, so nothing is said twice.",
+		Schema: map[string]any{
+			"properties": with(map[string]any{
 				"comments": map[string]any{
 					"type":     "array",
 					"minItems": 1,
@@ -238,49 +238,49 @@ func (p *Poller) DraftTools() []anthropic.ToolUnionParam {
 					},
 				},
 			}),
-			Required:    []string{"number", "comments"},
-			ExtraFields: map[string]any{"additionalProperties": false},
+			"required":             []string{"number", "comments"},
+			"additionalProperties": false,
 		},
-	}}, {OfTool: &anthropic.ToolParam{
+	}, {
 		Name: discardPendingTool,
-		Description: anthropic.String("Delete the user's pending review on a pull request, with every comment drafted in " +
+		Description: "Delete the user's pending review on a pull request, with every comment drafted in " +
 			"it — including any the user wrote by hand. It stops for the user's approval, showing what would be lost. " +
-			"Only a pending review can be deleted; a submitted one is untouched."),
-		InputSchema: anthropic.ToolInputSchemaParam{
-			Properties:  with(nil),
-			Required:    []string{"number"},
-			ExtraFields: map[string]any{"additionalProperties": false},
+			"Only a pending review can be deleted; a submitted one is untouched.",
+		Schema: map[string]any{
+			"properties":           with(nil),
+			"required":             []string{"number"},
+			"additionalProperties": false,
 		},
-	}}, {OfTool: &anthropic.ToolParam{
+	}, {
 		Name: threadReplyTool,
-		Description: anthropic.String("Reply to a review thread on a pull request, resolve it, or both. A reply is public " +
+		Description: "Reply to a review thread on a pull request, resolve it, or both. A reply is public " +
 			"the moment it posts, so a call stops for the user's approval with the exact text shown, even in auto " +
 			"mode" + unaskedReply + ". Use it to close out a finding the way the user does: say the verdict on the thread, then resolve it. " +
-			"Get comment ids from pr_detail with threads: true; any comment in the thread works, and the reply lands at the end of it."),
-		InputSchema: anthropic.ToolInputSchemaParam{
-			Properties: with(map[string]any{
+			"Get comment ids from pr_detail with threads: true; any comment in the thread works, and the reply lands at the end of it.",
+		Schema: map[string]any{
+			"properties": with(map[string]any{
 				"comment_id": map[string]any{"type": "integer", "description": "Id of a comment in the thread, from pr_detail with threads: true."},
 				"body":       map[string]any{"type": "string", "description": "The reply, as markdown. Omit to resolve without replying."},
 				"resolve":    map[string]any{"type": "boolean", "description": "Resolve the thread after replying."},
 			}),
-			Required:    []string{"number", "comment_id"},
-			ExtraFields: map[string]any{"additionalProperties": false},
+			"required":             []string{"number", "comment_id"},
+			"additionalProperties": false,
 		},
-	}}, reviewLoadParam(target)}
+	}, reviewLoadParam(target)}
 	if p.conf.ReviewBot() {
-		tools = append(tools, anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{
+		tools = append(tools, llm.ToolSpec{
 			Name: reviewBotTool,
-			Description: anthropic.String("Ask the repo's review bot to review a pull request by posting its configured trigger comment on " +
+			Description: "Ask the repo's review bot to review a pull request by posting its configured trigger comment on " +
 				"it — that exact text and nothing else. On a draft it runs unasked; on a PR open for review it stops for the user's approval. " +
 				"Its findings arrive later as review threads; read them with pr_detail and threads: true. " +
-				"Name the PR by number, or by head for the one open PR on that bookmark."),
-			InputSchema: anthropic.ToolInputSchemaParam{
-				Properties: with(map[string]any{
+				"Name the PR by number, or by head for the one open PR on that bookmark.",
+			Schema: map[string]any{
+				"properties": with(map[string]any{
 					"head": map[string]any{"type": "string", "description": "The PR's head bookmark, instead of number."},
 				}),
-				ExtraFields: map[string]any{"additionalProperties": false},
+				"additionalProperties": false,
 			},
-		}})
+		})
 	}
 	return append(append(tools, p.authorTools()...), claimParam(), releaseParam())
 }
@@ -320,14 +320,14 @@ func started(call agent.Call, cb agent.Callbacks, label string) {
 	}
 }
 
-func finished(call agent.Call, cb agent.Callbacks, label, out string, err error) anthropic.ContentBlockParamUnion {
+func finished(call agent.Call, cb agent.Callbacks, label, out string, err error) llm.Block {
 	if err != nil {
 		out = err.Error()
 	}
 	if cb.OnToolResult != nil {
 		cb.OnToolResult(call.ID, label, out, agent.KindWeb)
 	}
-	return anthropic.NewToolResultBlock(call.ID, out, err != nil)
+	return llm.TextResult(call.ID, out, err != nil)
 }
 
 // waiver is when a public write may skip the user's approval; every waiver lapses once PHI is read.
@@ -339,29 +339,29 @@ const (
 )
 
 // ask puts a public write to the user through Require, which auto mode cannot answer for them.
-func ask(ctx context.Context, cb agent.Callbacks, call agent.Call, w waiver, label, preview, reason string) (anthropic.ContentBlockParamUnion, bool) {
+func ask(ctx context.Context, cb agent.Callbacks, call agent.Call, w waiver, label, preview, reason string) (llm.Block, bool) {
 	if w == unasked && !taint.Tainted() {
-		return anthropic.ContentBlockParamUnion{}, true
+		return llm.Block{}, true
 	}
 	if cb.Require == nil {
-		return anthropic.NewToolResultBlock(call.ID, "Refused: "+reason+", and there is nobody here to approve it.", true), false
+		return llm.TextResult(call.ID, "Refused: "+reason+", and there is nobody here to approve it.", true), false
 	}
 	if !cb.Require(ctx, label, preview, reason) {
-		return anthropic.NewToolResultBlock(call.ID, "User declined this "+label+".", true), false
+		return llm.TextResult(call.ID, "User declined this "+label+".", true), false
 	}
 	if ctx.Err() != nil {
-		return anthropic.NewToolResultBlock(call.ID, "Interrupted.", true), false
+		return llm.TextResult(call.ID, "Interrupted.", true), false
 	}
-	return anthropic.ContentBlockParamUnion{}, true
+	return llm.Block{}, true
 }
 
-func (p *Poller) runPendingReview(ctx context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+func (p *Poller) runPendingReview(ctx context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 	var in struct {
 		prTarget
 		Comments []ReviewComment `json:"comments"`
 	}
 	if err := decodeStrict(call.Input, &in); err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
 	label := fmt.Sprintf("PR #%d pending review", in.Number)
 	started(call, cb, label)
@@ -408,22 +408,22 @@ func indent(s string) string {
 	return "  " + strings.ReplaceAll(strings.TrimRight(s, "\n"), "\n", "\n  ")
 }
 
-func (p *Poller) runDiscardPending(ctx context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+func (p *Poller) runDiscardPending(ctx context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 	var in prTarget
 	if err := decodeStrict(call.Input, &in); err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
 	owner, name, err := p.resolve(in.Repo, in.Number)
 	if err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
 	review, err := findPending(ctx, p.send, owner, name, in.Number)
 	if err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
 	repo := owner + "/" + name
 	if review == nil {
-		return anthropic.NewToolResultBlock(call.ID, renderPending(repo, in.Number, nil), false)
+		return llm.TextResult(call.ID, renderPending(repo, in.Number, nil), false)
 	}
 	label := fmt.Sprintf("discard pending review on PR #%d", in.Number)
 	if res, ok := ask(ctx, cb, call, asks, label, renderPending(repo, in.Number, review),

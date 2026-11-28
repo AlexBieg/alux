@@ -285,7 +285,7 @@ func TestTheLandToolIsOfferedOnlyWhenCodersHaveWorkspaces(t *testing.T) {
 	m, _, _ := layeredCoder(t)
 	offered := func() bool {
 		for _, tool := range m.Tools() {
-			if tool.OfTool != nil && tool.OfTool.Name == LandTool {
+			if tool.Builtin == "" && tool.Name == LandTool {
 				return true
 			}
 		}

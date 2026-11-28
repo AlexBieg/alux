@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/mockapi"
 	"github.com/alexbieg/alux/internal/sandbox"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 var sentinel = sandbox.Wrap{Text: "sentinel"}
@@ -16,7 +16,7 @@ var sentinel = sandbox.Wrap{Text: "sentinel"}
 // ran records, per call id, whether its handler ran and under which sandbox.
 type ran map[string]string
 
-func (r ran) handler(ctx context.Context, call Call, _ Callbacks) anthropic.ContentBlockParamUnion {
+func (r ran) handler(ctx context.Context, call Call, _ Callbacks) llm.Block {
 	if w, ok := sandbox.From(ctx); ok {
 		r[call.ID] = w.Text
 	} else {

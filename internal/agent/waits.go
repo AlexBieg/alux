@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/alexbieg/alux/internal/guardian"
-	"github.com/anthropics/anthropic-sdk-go"
+	"github.com/alexbieg/alux/internal/llm"
 )
 
 // commandStart is where a word is in command position: the line's start, after a separator, or after a keyword that opens a body.
@@ -73,7 +73,7 @@ func unquoted(command string) string {
 }
 
 // holdSleep holds a command that waits by sleeping when alux can wait instead; decline_suggestion can still put it to the person.
-func (a *Agent) holdSleep(call Call, cb Callbacks, in Intent) *anthropic.ContentBlockParamUnion {
+func (a *Agent) holdSleep(call Call, cb Callbacks, in Intent) *llm.Block {
 	if call.Name == pollTool || cb.suggestions == nil || !a.has(pollTool) {
 		return nil
 	}
@@ -97,7 +97,7 @@ func (a *Agent) holdSleep(call Call, cb Callbacks, in Intent) *anthropic.Content
 		command: command, label: in.Label, body: in.Body, reason: reason, call: call, local: true,
 		suggestion: guardian.Suggestion{Tools: []string{pollTool, backgroundTool}},
 	})
-	return block(anthropic.NewToolResultBlock(call.ID, "Not run: "+reason+". "+advice+" If that does not fit, "+
+	return block(llm.TextResult(call.ID, "Not run: "+reason+". "+advice+" If that does not fit, "+
 		"call decline_suggestion with id \""+id+"\" and a reason, which puts this exact command to the user to approve.", true))
 }
 
@@ -107,7 +107,7 @@ func (a *Agent) has(name string) bool {
 		return false
 	}
 	for _, t := range a.Tools() {
-		if n := t.GetName(); n != nil && *n == name {
+		if t.Name == name {
 			return true
 		}
 	}

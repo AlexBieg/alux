@@ -17,11 +17,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/project"
 	"github.com/alexbieg/alux/internal/records"
 	"github.com/alexbieg/alux/internal/rulecel"
 	"github.com/alexbieg/alux/internal/tools"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 // RuleInjector applies rule records by trigger for one agent: the startup rules once in its prompt, and every
@@ -150,21 +150,21 @@ func (r *RuleInjector) provenance() string {
 
 const readRuleTool = "read_rule"
 
-var readRuleParam = anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{
+var readRuleParam = llm.ToolSpec{
 	Name:        readRuleTool,
-	Description: anthropic.String("Read rules in full, before acting where an indexed topic applies: every rule on a topic from the rule index in your instructions, or one rule by id. Give exactly one of topic or id."),
-	InputSchema: anthropic.ToolInputSchemaParam{
-		Properties: map[string]any{
+	Description: "Read rules in full, before acting where an indexed topic applies: every rule on a topic from the rule index in your instructions, or one rule by id. Give exactly one of topic or id.",
+	Schema: map[string]any{
+		"properties": map[string]any{
 			"topic": map[string]any{"type": "string", "description": "A topic from the rule index."},
 			"id":    map[string]any{"type": "string", "description": "A rule's id, e.g. rec_0123456789abcdef."},
 		},
-		ExtraFields: map[string]any{"additionalProperties": false},
+		"additionalProperties": false,
 	},
-}}
+}
 
 // tools is Tools plus todo when the agent keeps a list, and read_rule when the prompt carries a topic index.
-func (a *Agent) tools() []anthropic.ToolUnionParam {
-	var tools []anthropic.ToolUnionParam
+func (a *Agent) tools() []llm.ToolSpec {
+	var tools []llm.ToolSpec
 	if a.Tools != nil {
 		tools = a.Tools()
 	}
@@ -178,7 +178,7 @@ func (a *Agent) tools() []anthropic.ToolUnionParam {
 }
 
 // readRule answers read_rule itself: a local read of non-PHI rules by id or topic, open to every agent whatever its policy.
-func (a *Agent) readRule(call Call, cb Callbacks) anthropic.ContentBlockParamUnion {
+func (a *Agent) readRule(call Call, cb Callbacks) llm.Block {
 	var in struct {
 		ID    string `json:"id"`
 		Topic string `json:"topic"`
@@ -519,7 +519,7 @@ func (r *RuleInjector) fires(call records.Call) ([]records.Rule, records.Call) {
 // holdForRules answers a call that a hold rule stops: it does not run, and the rule follows the turn's results if
 // it has not been shown. A rule without a condition then lets the same call run; one with a condition lets only an
 // identical retry run.
-func (a *Agent) holdForRules(ctx context.Context, call Call, cb Callbacks) *anthropic.ContentBlockParamUnion {
+func (a *Agent) holdForRules(ctx context.Context, call Call, cb Callbacks) *llm.Block {
 	if a.Standing == nil {
 		return nil
 	}
@@ -555,7 +555,7 @@ func (a *Agent) holdForRules(ctx context.Context, call Call, cb Callbacks) *anth
 		lines = append([]string{"Not run: a rule must be read before this call. " + strings.Join(names, "; ") +
 			". It follows this turn's results. Read it, and make the call again only if it still allows it."}, lines...)
 	}
-	return block(anthropic.NewToolResultBlock(call.ID, strings.Join(lines, "\n"), true))
+	return block(llm.TextResult(call.ID, strings.Join(lines, "\n"), true))
 }
 
 // FiredRule is a rule a turn fired; the user is shown its subject and title, and only the session log keeps its id.

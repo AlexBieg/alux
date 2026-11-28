@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/alexbieg/alux/internal/agent"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/mockapi"
 	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/anthropics/anthropic-sdk-go/option"
@@ -37,16 +38,16 @@ order:
 const wantNotice = "Skill ordered: `write` counts as done, but `look` comes before it and is still pending. Do it now, then redo `write` if it depended on it."
 
 func answer(text string) agent.Handler {
-	return func(_ context.Context, c agent.Call, _ agent.Callbacks) anthropic.ContentBlockParamUnion {
-		return anthropic.NewToolResultBlock(c.ID, text, false)
+	return func(_ context.Context, c agent.Call, _ agent.Callbacks) llm.Block {
+		return llm.TextResult(c.ID, text, false)
 	}
 }
 
 // ran answers like bash: text for the model, and exit as how the command ended.
 func ran(exit, text string) agent.Handler {
-	return func(ctx context.Context, c agent.Call, _ agent.Callbacks) anthropic.ContentBlockParamUnion {
+	return func(ctx context.Context, c agent.Call, _ agent.Callbacks) llm.Block {
 		agent.SetExit(ctx, exit)
-		return anthropic.NewToolResultBlock(c.ID, text, false)
+		return llm.TextResult(c.ID, text, false)
 	}
 }
 
@@ -168,9 +169,9 @@ order:
 func TestANoticeComputedInACancelledTurnIsSentInTheNext(t *testing.T) {
 	h, a := host(t, map[string]string{"ordered": ordered}, "glob", "grep")
 	ctx, cancel := context.WithCancel(t.Context())
-	a.Handlers["grep"] = func(_ context.Context, c agent.Call, _ agent.Callbacks) anthropic.ContentBlockParamUnion {
+	a.Handlers["grep"] = func(_ context.Context, c agent.Call, _ agent.Callbacks) llm.Block {
 		cancel()
-		return anthropic.NewToolResultBlock(c.ID, "nothing", false)
+		return llm.TextResult(c.ID, "nothing", false)
 	}
 	server, turn := talking(t, h, a, uses("grep"), uses("grep"), mockapi.Turn{Text: "ok"})
 	if _, err := h.StartText("ordered", ""); err != nil {

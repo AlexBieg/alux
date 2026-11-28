@@ -14,7 +14,7 @@ import (
 
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/claims"
-	"github.com/anthropics/anthropic-sdk-go"
+	"github.com/alexbieg/alux/internal/llm"
 )
 
 // prKind is the claims kind of a PR, whose ID is "owner/name#number".
@@ -68,38 +68,38 @@ const claimTool = "pr_claim"
 
 const releaseTool = "pr_release"
 
-func claimParam() anthropic.ToolUnionParam {
+func claimParam() llm.ToolSpec {
 	return claimToolParam(claimTool, "Claim a pull request for this session when the user asks, as /claim does: new reviews, "+
 		"more unresolved threads, a moved base or its checks settling red or green then wake this session, so never poll its checks. "+
 		"Local only: nothing is posted to GitHub. "+
 		"An unclaimed PR is claimed unasked; one another session owns stops for the user's approval, since it takes the PR from that session.")
 }
 
-func releaseParam() anthropic.ToolUnionParam {
+func releaseParam() llm.ToolSpec {
 	return claimToolParam(releaseTool, "Release a pull request this session owns, as /release does, when the user asks or the "+
 		"session is done with it: reviews, base moves and settled checks on it stop waking this session. Local only: nothing is posted to GitHub. "+
 		"A PR another session owns is refused.")
 }
 
-func claimToolParam(name, description string) anthropic.ToolUnionParam {
-	return anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{
+func claimToolParam(name, description string) llm.ToolSpec {
+	return llm.ToolSpec{
 		Name:        name,
-		Description: anthropic.String(description),
-		InputSchema: anthropic.ToolInputSchemaParam{
-			Properties: map[string]any{
+		Description: description,
+		Schema: map[string]any{
+			"properties": map[string]any{
 				"number": map[string]any{"type": "integer", "description": "The PR number."},
 				"repo":   map[string]any{"type": "string", "description": "owner/name. Optional when only one repo is configured."},
 			},
-			Required:    []string{"number"},
-			ExtraFields: map[string]any{"additionalProperties": false},
+			"required":             []string{"number"},
+			"additionalProperties": false,
 		},
-	}}
+	}
 }
 
-func (p *Poller) runClaim(ctx context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+func (p *Poller) runClaim(ctx context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 	var in prTarget
 	if err := decodeStrict(call.Input, &in); err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
 	label := fmt.Sprintf("PR #%d claim", in.Number)
 	arg := in.Repo + "#" + strconv.Itoa(in.Number)
@@ -114,10 +114,10 @@ func (p *Poller) runClaim(ctx context.Context, call agent.Call, cb agent.Callbac
 	return finished(call, cb, label, out, err)
 }
 
-func (p *Poller) runRelease(_ context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+func (p *Poller) runRelease(_ context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 	var in prTarget
 	if err := decodeStrict(call.Input, &in); err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
 	label := fmt.Sprintf("PR #%d release", in.Number)
 	started(call, cb, label)

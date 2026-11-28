@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/alexbieg/alux/internal/agent"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/mockapi"
 	"github.com/alexbieg/alux/internal/tools"
 	"github.com/anthropics/anthropic-sdk-go"
@@ -195,12 +196,12 @@ func withViewingPlanner(def *Definition) *Definition {
 	withPlanner(def)
 	planner := def.Peer.Planner
 	offered := planner.Tools
-	planner.Tools = func() []anthropic.ToolUnionParam {
+	planner.Tools = func() []llm.ToolSpec {
 		text := map[string]any{"type": "string"}
 		return append(offered(), strict(editorName, "view", map[string]any{"command": text, "path": text}, []string{"command"}))
 	}
-	planner.Handlers[editorName] = func(_ context.Context, call agent.Call, _ agent.Callbacks) anthropic.ContentBlockParamUnion {
-		return anthropic.NewToolResultBlock(call.ID, "PLANNING-VIEW-RESULT", false)
+	planner.Handlers[editorName] = func(_ context.Context, call agent.Call, _ agent.Callbacks) llm.Block {
+		return llm.TextResult(call.ID, "PLANNING-VIEW-RESULT", false)
 	}
 	def.Peer.Seeded = func() string { return drivingSystem + "\nSEEDED-SYSTEM" }
 	return def
@@ -335,20 +336,20 @@ func TestSeededReadsStayUnderTheByteCapAndASkippedReadDoesNotStopTheRest(t *test
 	}
 
 	def := withViewingPlanner(paired())
-	def.Handlers[editorName] = func(_ context.Context, call agent.Call, _ agent.Callbacks) anthropic.ContentBlockParamUnion {
+	def.Handlers[editorName] = func(_ context.Context, call agent.Call, _ agent.Callbacks) llm.Block {
 		var in struct{ Path string }
 		_ = json.Unmarshal(call.Input, &in)
 		switch filepath.Base(in.Path) {
 		case "big.go":
-			return anthropic.NewToolResultBlock(call.ID, strings.Repeat("x", seedBytes+1), false)
+			return llm.TextResult(call.ID, strings.Repeat("x", seedBytes+1), false)
 		case "gone.go":
-			return anthropic.NewToolResultBlock(call.ID, "no such file", true)
+			return llm.TextResult(call.ID, "no such file", true)
 		case "fill.go":
-			return anthropic.NewToolResultBlock(call.ID, strings.Repeat("f", seedBytes-5), false)
+			return llm.TextResult(call.ID, strings.Repeat("f", seedBytes-5), false)
 		case "over.go":
-			return anthropic.NewToolResultBlock(call.ID, strings.Repeat("o", 10), false)
+			return llm.TextResult(call.ID, strings.Repeat("o", 10), false)
 		}
-		return anthropic.NewToolResultBlock(call.ID, "tiny!", false)
+		return llm.TextResult(call.ID, "tiny!", false)
 	}
 	m, server := manager(t, def, finishing(
 		mockapi.Turn{Tools: views},

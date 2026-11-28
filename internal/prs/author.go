@@ -15,8 +15,8 @@ import (
 	"strings"
 
 	"github.com/alexbieg/alux/internal/agent"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/tools"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 const (
@@ -237,7 +237,7 @@ func attachArgs(files []attachment) []string {
 	return args
 }
 
-func (p *Poller) authorTools() []anthropic.ToolUnionParam {
+func (p *Poller) authorTools() []llm.ToolSpec {
 	attachments := map[string]any{
 		"type": "array", "items": map[string]any{"type": "string"}, "maxItems": maxAttachments,
 		"description": "Absolute paths of images (png jpg gif webp svg, up to 10 MB) and H.264 videos (mp4 mov, up to 100 MB) to upload. " +
@@ -249,16 +249,16 @@ func (p *Poller) authorTools() []anthropic.ToolUnionParam {
 	if p.conf.ReviewBot() {
 		afterOpen = " After it opens, run the review bot on it with pr_review_bot_run unless the open skill run says otherwise."
 	}
-	return []anthropic.ToolUnionParam{{OfTool: &anthropic.ToolParam{
+	return []llm.ToolSpec{{
 		Name: createTool,
-		Description: anthropic.String("Open one of the user's pull requests as a DRAFT, with screenshots and videos uploaded into " +
+		Description: "Open one of the user's pull requests as a DRAFT, with screenshots and videos uploaded into " +
 			"its description. This is the only way to open a PR; gh pr create in a shell is refused. It always opens a draft and " +
 			"takes no labels: mark it ready, and add labels, later with pr_edit. The head bookmark must already be pushed. " +
 			"A call with no files runs unasked; one with files stops for the user's approval, showing the title, the whole " +
 			"body with its word count, and every file to upload. " +
-			"Keep the body under about 400 words." + afterOpen),
-		InputSchema: anthropic.ToolInputSchemaParam{
-			Properties: map[string]any{
+			"Keep the body under about 400 words." + afterOpen,
+		Schema: map[string]any{
+			"properties": map[string]any{
 				"repo":        repo,
 				"head":        map[string]any{"type": "string", "description": "The pushed branch (jj bookmark) holding the change."},
 				"base":        map[string]any{"type": "string", "description": "The branch to merge into. Defaults to the repo's default branch."},
@@ -266,19 +266,19 @@ func (p *Poller) authorTools() []anthropic.ToolUnionParam {
 				"body":        map[string]any{"type": "string", "description": "The description, as markdown."},
 				"attachments": attachments,
 			},
-			Required:    []string{"head", "title", "body"},
-			ExtraFields: map[string]any{"additionalProperties": false},
+			"required":             []string{"head", "title", "body"},
+			"additionalProperties": false,
 		},
-	}}, {OfTool: &anthropic.ToolParam{
+	}, {
 		Name: editTool,
-		Description: anthropic.String("Change one of the user's pull requests: its title, its description, uploaded screenshots " +
+		Description: "Change one of the user's pull requests: its title, its description, uploaded screenshots " +
 			"and videos, whether it is ready for review, and its labels. This is the only way to edit a PR or mark it ready; " +
 			"gh pr edit and gh pr ready in a shell are refused. A new body replaces the whole description; attachments without " +
 			"a body are appended to the description it has. A repo's ready label, when it has one, is refused while the PR " +
 			"stays a draft: pass ready with it. Edits to an open PR run unasked, except marking it ready or adding the repo's " +
-			"ready or merge label, which stop for the user's approval showing exactly what changes and every file to upload."),
-		InputSchema: anthropic.ToolInputSchemaParam{
-			Properties: map[string]any{
+			"ready or merge label, which stop for the user's approval showing exactly what changes and every file to upload.",
+		Schema: map[string]any{
+			"properties": map[string]any{
 				"number":      map[string]any{"type": "integer", "description": "The PR number."},
 				"repo":        repo,
 				"title":       map[string]any{"type": "string", "description": "The new title. Omit to keep it."},
@@ -287,27 +287,27 @@ func (p *Poller) authorTools() []anthropic.ToolUnionParam {
 				"ready":       map[string]any{"type": "boolean", "description": "Mark the draft ready for review."},
 				"add_labels":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Labels to add."},
 			},
-			Required:    []string{"number"},
-			ExtraFields: map[string]any{"additionalProperties": false},
+			"required":             []string{"number"},
+			"additionalProperties": false,
 		},
-	}}, {OfTool: &anthropic.ToolParam{
+	}, {
 		Name: pushTool,
-		Description: anthropic.String("Push a jj bookmark to GitHub as the user: moves the bookmark to rev, then pushes it. " +
+		Description: "Push a jj bookmark to GitHub as the user: moves the bookmark to rev, then pushes it. " +
 			"This is the way a skill pushes a bookmark. A bookmark whose PR is merged, or the default branch, is refused. " +
-			"A bookmark with no PR or only a draft one pushes unasked; one with a PR open for review stops for the user's approval."),
-		InputSchema: anthropic.ToolInputSchemaParam{
-			Properties: map[string]any{
+			"A bookmark with no PR or only a draft one pushes unasked; one with a PR open for review stops for the user's approval.",
+		Schema: map[string]any{
+			"properties": map[string]any{
 				"bookmark": map[string]any{"type": "string", "description": "The bookmark (branch) to push."},
 				"rev":      map[string]any{"type": "string", "description": "jj revset naming the one change the bookmark moves to."},
 				"repo":     repo,
 			},
-			Required:    []string{"bookmark", "rev"},
-			ExtraFields: map[string]any{"additionalProperties": false},
+			"required":             []string{"bookmark", "rev"},
+			"additionalProperties": false,
 		},
-	}}}
+	}}
 }
 
-func (p *Poller) runCreate(ctx context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+func (p *Poller) runCreate(ctx context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 	var in struct {
 		Repo        string   `json:"repo"`
 		Head        string   `json:"head"`
@@ -317,19 +317,19 @@ func (p *Poller) runCreate(ctx context.Context, call agent.Call, cb agent.Callba
 		Attachments []string `json:"attachments"`
 	}
 	if err := decodeStrict(call.Input, &in); err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
 	in.Title, in.Head = strings.TrimSpace(in.Title), strings.TrimSpace(in.Head)
 	if in.Title == "" || in.Head == "" || strings.TrimSpace(in.Body) == "" {
-		return anthropic.NewToolResultBlock(call.ID, "a pull request needs a head, a title and a body", true)
+		return llm.TextResult(call.ID, "a pull request needs a head, a title and a body", true)
 	}
 	owner, name, err := p.resolveRepo(in.Repo)
 	if err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
 	files, err := p.checkUploads(ctx, in.Body, in.Attachments)
 	if err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
 	slug := owner + "/" + name
 	base := in.Base
@@ -400,7 +400,7 @@ func addsAny(labels []string, names ...string) bool {
 	return false
 }
 
-func (p *Poller) runEdit(ctx context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+func (p *Poller) runEdit(ctx context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 	var in struct {
 		prTarget
 		Title       *string  `json:"title"`
@@ -410,14 +410,14 @@ func (p *Poller) runEdit(ctx context.Context, call agent.Call, cb agent.Callback
 		AddLabels   []string `json:"add_labels"`
 	}
 	if err := decodeStrict(call.Input, &in); err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
 	if in.Title == nil && in.Body == nil && len(in.Attachments) == 0 && !in.Ready && len(in.AddLabels) == 0 {
-		return anthropic.NewToolResultBlock(call.ID, "nothing to change: give a title, body, attachments, ready or add_labels", true)
+		return llm.TextResult(call.ID, "nothing to change: give a title, body, attachments, ready or add_labels", true)
 	}
 	owner, name, err := p.resolve(in.Repo, in.Number)
 	if err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
 	slug := owner + "/" + name
 	var pr struct {
@@ -426,14 +426,14 @@ func (p *Poller) runEdit(ctx context.Context, call agent.Call, cb agent.Callback
 		State string `json:"state"`
 	}
 	if err := sendJSON(ctx, p.send, "GET", fmt.Sprintf("repos/%s/pulls/%d", slug, in.Number), nil, &pr); err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
 	ready := in.Ready && pr.Draft
 	repoConf, _ := p.repoConfig(slug)
 	readyLabel := repoConf.ReadyLabel
 	for _, l := range in.AddLabels {
 		if readyLabel != "" && strings.EqualFold(l, readyLabel) && pr.Draft && !ready {
-			return anthropic.NewToolResultBlock(call.ID, fmt.Sprintf("%s#%d is a draft, and %s goes on only when it is marked ready: "+
+			return llm.TextResult(call.ID, fmt.Sprintf("%s#%d is a draft, and %s goes on only when it is marked ready: "+
 				"pass ready: true with it, or leave the label for the user", slug, in.Number, readyLabel), true)
 		}
 	}
@@ -443,7 +443,7 @@ func (p *Poller) runEdit(ctx context.Context, call agent.Call, cb agent.Callback
 	}
 	files, err := p.checkUploads(ctx, body, in.Attachments)
 	if err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
 
 	state := "open"
@@ -480,7 +480,7 @@ func (p *Poller) runEdit(ctx context.Context, call agent.Call, cb agent.Callback
 	started(call, cb, label)
 
 	var done []string
-	report := func(err error) anthropic.ContentBlockParamUnion {
+	report := func(err error) llm.Block {
 		if len(done) > 0 {
 			err = fmt.Errorf("%s\nThen it failed, so nothing after this was done: %w", strings.Join(done, "\n"), err)
 		}
@@ -521,40 +521,40 @@ func (p *Poller) runEdit(ctx context.Context, call agent.Call, cb agent.Callback
 	return finished(call, cb, label, fmt.Sprintf("%s#%d:\n%s", slug, in.Number, strings.Join(done, "\n")), nil)
 }
 
-func (p *Poller) runPush(ctx context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+func (p *Poller) runPush(ctx context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 	var in struct {
 		Repo     string `json:"repo"`
 		Bookmark string `json:"bookmark"`
 		Rev      string `json:"rev"`
 	}
 	if err := decodeStrict(call.Input, &in); err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
 	in.Bookmark, in.Rev = strings.TrimSpace(in.Bookmark), strings.TrimSpace(in.Rev)
 	if in.Bookmark == "" || in.Rev == "" || strings.HasPrefix(in.Bookmark, "-") || strings.HasPrefix(in.Rev, "-") {
-		return anthropic.NewToolResultBlock(call.ID, "a push needs a bookmark and a rev, and neither may start with -", true)
+		return llm.TextResult(call.ID, "a push needs a bookmark and a rev, and neither may start with -", true)
 	}
 	owner, name, err := p.resolveRepo(in.Repo)
 	if err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
 	slug := owner + "/" + name
 	if in.Bookmark == "main" || in.Bookmark == "master" {
-		return anthropic.NewToolResultBlock(call.ID, fmt.Sprintf("%s is a trunk branch; pushing it is the user's to do", in.Bookmark), true)
+		return llm.TextResult(call.ID, fmt.Sprintf("%s is a trunk branch; pushing it is the user's to do", in.Bookmark), true)
 	}
 	dir := tools.Dir(ctx)
 	remote, err := p.remoteFor(ctx, dir, slug)
 	if err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
 	var info struct {
 		DefaultBranch string `json:"default_branch"`
 	}
 	if err := sendJSON(ctx, p.send, "GET", "repos/"+slug, nil, &info); err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
 	if in.Bookmark == info.DefaultBranch {
-		return anthropic.NewToolResultBlock(call.ID, fmt.Sprintf("%s is the default branch of %s; pushing it is the user's to do", in.Bookmark, slug), true)
+		return llm.TextResult(call.ID, fmt.Sprintf("%s is the default branch of %s; pushing it is the user's to do", in.Bookmark, slug), true)
 	}
 	var prs []struct {
 		Number   int     `json:"number"`
@@ -565,13 +565,13 @@ func (p *Poller) runPush(ctx context.Context, call agent.Call, cb agent.Callback
 	}
 	path := fmt.Sprintf("repos/%s/pulls?head=%s:%s&state=all&per_page=100", slug, owner, url.QueryEscape(in.Bookmark))
 	if err := sendJSON(ctx, p.send, "GET", path, nil, &prs); err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
 	var drafts, ready []string
 	for _, pr := range prs {
 		switch {
 		case pr.MergedAt != nil:
-			return anthropic.NewToolResultBlock(call.ID, fmt.Sprintf("%s is already merged (%s); pick a new bookmark", in.Bookmark, pr.HTMLURL), true)
+			return llm.TextResult(call.ID, fmt.Sprintf("%s is already merged (%s); pick a new bookmark", in.Bookmark, pr.HTMLURL), true)
 		case pr.State == "open" && !pr.Draft:
 			ready = append(ready, pr.HTMLURL)
 		case pr.State == "open":

@@ -156,7 +156,7 @@ func (a *Agent) Breakdown(ctx context.Context, history []anthropic.MessageParam)
 		{messages: probe},
 		{label: "system prompt", system: a.system(), messages: probe},
 	}
-	sofar := []anthropic.ToolUnionParam{}
+	sofar := []llm.ToolSpec{}
 	for _, g := range groups {
 		sofar = append(sofar, g.tools...)
 		steps = append(steps, step{label: g.label + " tools", system: a.system(),
@@ -293,7 +293,7 @@ func blockKind(role anthropic.MessageParamRole, b anthropic.ContentBlockParamUni
 type step struct {
 	label    string
 	system   string
-	tools    []anthropic.ToolUnionParam
+	tools    []llm.ToolSpec
 	messages []anthropic.MessageParam
 }
 
@@ -313,7 +313,7 @@ func (a *Agent) window() int64 {
 // count measures one slice of a request. Tools and the context edits go in through WithJSONSet:
 // the count_tokens params carry their own tool type, and context_management is Beta-only.
 func (a *Agent) count(ctx context.Context, messages []anthropic.MessageParam, system string,
-	tools []anthropic.ToolUnionParam, managed bool) (int64, error) {
+	tools []llm.ToolSpec, managed bool) (int64, error) {
 	if len(messages) == 0 {
 		return 0, nil
 	}
@@ -331,7 +331,7 @@ func (a *Agent) count(ctx context.Context, messages []anthropic.MessageParam, sy
 	}
 	var opts []option.RequestOption
 	if len(tools) > 0 {
-		opts = append(opts, option.WithJSONSet("tools", tools))
+		opts = append(opts, option.WithJSONSet("tools", sdkTools(tools)))
 	}
 	if managed {
 		opts = append(opts,
@@ -348,19 +348,15 @@ func (a *Agent) count(ctx context.Context, messages []anthropic.MessageParam, sy
 
 type toolGroup struct {
 	label string
-	tools []anthropic.ToolUnionParam
+	tools []llm.ToolSpec
 }
 
 // Tools are grouped by where they came from, because that is the unit you can actually turn off:
 // an MCP server's whole schema set rides on every request whether or not the session uses it.
-func groupTools(tools []anthropic.ToolUnionParam) []toolGroup {
-	byLabel := map[string][]anthropic.ToolUnionParam{}
+func groupTools(tools []llm.ToolSpec) []toolGroup {
+	byLabel := map[string][]llm.ToolSpec{}
 	for _, t := range tools {
-		name := ""
-		if n := t.GetName(); n != nil {
-			name = *n
-		}
-		byLabel[toolSource(name)] = append(byLabel[toolSource(name)], t)
+		byLabel[toolSource(t.Name)] = append(byLabel[toolSource(t.Name)], t)
 	}
 	labels := make([]string, 0, len(byLabel))
 	for label := range byLabel {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/alexbieg/alux/internal/agent"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/anthropics/anthropic-sdk-go"
 )
 
@@ -160,7 +161,7 @@ func RequestBlock(requests []Request) string {
 		strings.Join(parts, "\n\n") + "\n</subagent-requests>"
 }
 
-func askMainTool() anthropic.ToolUnionParam {
+func askMainTool() llm.ToolSpec {
 	return strict(AskTool,
 		"Ask the agent that dispatched you a question, and wait for its answer. It holds context you do not: the wider "+
 			"plan, the user's preferences, what other runs are doing. Ask only when you are blocked on something you cannot "+
@@ -174,8 +175,8 @@ func askMainTool() anthropic.ToolUnionParam {
 // offerAsk gives one run ask_main, never cleared, under a copied policy so other runs are not widened.
 func offerAsk(inner *agent.Agent, handler agent.Handler, h *handle) {
 	offered := inner.Tools
-	inner.Tools = func() []anthropic.ToolUnionParam {
-		var tools []anthropic.ToolUnionParam
+	inner.Tools = func() []llm.ToolSpec {
+		var tools []llm.ToolSpec
 		if offered != nil {
 			tools = offered()
 		}
@@ -196,17 +197,17 @@ func offerAsk(inner *agent.Agent, handler agent.Handler, h *handle) {
 }
 
 func (m *Manager) askMain(h *handle) agent.Handler {
-	return func(ctx context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+	return func(ctx context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 		var in struct {
 			Question string `json:"question"`
 		}
 		if err := json.Unmarshal(call.Input, &in); err != nil || strings.TrimSpace(in.Question) == "" {
-			return anthropic.NewToolResultBlock(call.ID, "question is required", true)
+			return llm.TextResult(call.ID, "question is required", true)
 		}
 		h.activity("asking the main agent")
 		ch, err := m.Roster.post(h, KindQuestion, in.Question)
 		if err != nil {
-			return anthropic.NewToolResultBlock(call.ID, goneAnswer, false)
+			return llm.TextResult(call.ID, goneAnswer, false)
 		}
 		said, failed := "", false
 		select {
@@ -217,10 +218,10 @@ func (m *Manager) askMain(h *handle) agent.Handler {
 			said, failed = "No answer came within "+short(askWithin)+". Use your own judgement, and say in your report what you assumed.", true
 		case <-ctx.Done():
 			m.Roster.withdraw(h.run.ID)
-			return anthropic.NewToolResultBlock(call.ID, "Interrupted.", true)
+			return llm.TextResult(call.ID, "Interrupted.", true)
 		}
 		h.appendTrail(Entry{Kind: EntryExchange, From: h.run.Agent, To: "main", Prompt: in.Question, Text: said, Failed: failed})
-		return anthropic.NewToolResultBlock(call.ID, said, false)
+		return llm.TextResult(call.ID, said, false)
 	}
 }
 
@@ -258,32 +259,32 @@ func resumed(history []anthropic.MessageParam, steps int) []anthropic.MessagePar
 	return append(out, anthropic.NewUserMessage(note))
 }
 
-func (m *Manager) runReply(_ context.Context, call agent.Call, _ agent.Callbacks) anthropic.ContentBlockParamUnion {
+func (m *Manager) runReply(_ context.Context, call agent.Call, _ agent.Callbacks) llm.Block {
 	var in struct {
 		Run    *int   `json:"run"`
 		Answer string `json:"answer"`
 	}
 	if err := json.Unmarshal(call.Input, &in); err != nil || in.Run == nil {
-		return anthropic.NewToolResultBlock(call.ID, "run and answer are required", true)
+		return llm.TextResult(call.ID, "run and answer are required", true)
 	}
 	if err := m.Roster.respond(*in.Run, KindQuestion, answer{text: in.Answer}); err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
-	return anthropic.NewToolResultBlock(call.ID, fmt.Sprintf("Answered run %d.", *in.Run), false)
+	return llm.TextResult(call.ID, fmt.Sprintf("Answered run %d.", *in.Run), false)
 }
 
 // runExtend grants or refuses more turns; every sixth grant to one run goes to the user, counted here.
-func (m *Manager) runExtend(ctx context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+func (m *Manager) runExtend(ctx context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 	var in struct {
 		Run   *int `json:"run"`
 		Grant bool `json:"grant"`
 	}
 	if err := json.Unmarshal(call.Input, &in); err != nil || in.Run == nil {
-		return anthropic.NewToolResultBlock(call.ID, "run and grant are required", true)
+		return llm.TextResult(call.ID, "run and grant are required", true)
 	}
 	q, ok := m.Roster.waiting(*in.Run, KindExtension)
 	if !ok {
-		return anthropic.NewToolResultBlock(call.ID, fmt.Sprintf("run %d is not waiting on an extension", *in.Run), true)
+		return llm.TextResult(call.ID, fmt.Sprintf("run %d is not waiting on an extension", *in.Run), true)
 	}
 	run, _ := m.Roster.Find(*in.Run)
 	if in.Grant && (run.Extensions+1)%userEvery == 0 {
@@ -291,18 +292,18 @@ func (m *Manager) runExtend(ctx context.Context, call agent.Call, cb agent.Callb
 		reason := fmt.Sprintf("every %dth extension of one run is yours to approve", userEvery)
 		if cb.Require == nil || !cb.Require(ctx, label, q.Text, reason) {
 			_ = m.Roster.respond(*in.Run, KindExtension, answer{})
-			return anthropic.NewToolResultBlock(call.ID, fmt.Sprintf("The user declined extension %d, so run %d stops "+
+			return llm.TextResult(call.ID, fmt.Sprintf("The user declined extension %d, so run %d stops "+
 				"and reports what it finished.", run.Extensions+1, *in.Run), true)
 		}
 	}
 	if err := m.Roster.respond(*in.Run, KindExtension, answer{grant: in.Grant}); err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
 	if !in.Grant {
-		return anthropic.NewToolResultBlock(call.ID, fmt.Sprintf("Refused. Run %d stops and its report reaches you.", *in.Run), false)
+		return llm.TextResult(call.ID, fmt.Sprintf("Refused. Run %d stops and its report reaches you.", *in.Run), false)
 	}
 	next := run.Extensions + 1
 	left := userEvery - 1 - next%userEvery
-	return anthropic.NewToolResultBlock(call.ID, fmt.Sprintf("Granted extension %d to run %d. You can grant %d more "+
+	return llm.TextResult(call.ID, fmt.Sprintf("Granted extension %d to run %d. You can grant %d more "+
 		"before the user has to approve one.", next, *in.Run, left), false)
 }

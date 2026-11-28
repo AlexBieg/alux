@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/alexbieg/alux/internal/agent"
-	"github.com/anthropics/anthropic-sdk-go"
+	"github.com/alexbieg/alux/internal/llm"
 )
 
 const maxThreadPages = 10
@@ -152,7 +152,7 @@ func threadOf(threads []ReviewThread, commentID int64) (ReviewThread, bool) {
 
 const resolveMutation = `mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) { thread { isResolved } } }`
 
-func (p *Poller) runThreadReply(ctx context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+func (p *Poller) runThreadReply(ctx context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 	var in struct {
 		prTarget
 		CommentID int64  `json:"comment_id"`
@@ -160,23 +160,23 @@ func (p *Poller) runThreadReply(ctx context.Context, call agent.Call, cb agent.C
 		Resolve   bool   `json:"resolve"`
 	}
 	if err := decodeStrict(call.Input, &in); err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
 	in.Body = strings.TrimSpace(in.Body)
 	if in.Body == "" && !in.Resolve {
-		return anthropic.NewToolResultBlock(call.ID, "give a body to reply, resolve: true to resolve, or both", true)
+		return llm.TextResult(call.ID, "give a body to reply, resolve: true to resolve, or both", true)
 	}
 	owner, name, err := p.resolve(in.Repo, in.Number)
 	if err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
 	threads, err := FetchThreads(ctx, p.send, owner, name, in.Number)
 	if err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
 	thread, found := threadOf(threads, in.CommentID)
 	if !found {
-		return anthropic.NewToolResultBlock(call.ID, fmt.Sprintf("no review thread on %s/%s#%d holds comment %d; read the ids with pr_detail and threads: true",
+		return llm.TextResult(call.ID, fmt.Sprintf("no review thread on %s/%s#%d holds comment %d; read the ids with pr_detail and threads: true",
 			owner, name, in.Number, in.CommentID), true)
 	}
 	resolve := in.Resolve && !thread.IsResolved
@@ -195,7 +195,7 @@ func (p *Poller) runThreadReply(ctx context.Context, call agent.Call, cb agent.C
 		label = fmt.Sprintf("PR #%d: resolve %s:%d", in.Number, thread.Path, thread.Line)
 	}
 	if in.Body == "" && !resolve {
-		return anthropic.NewToolResultBlock(call.ID, "That thread is already resolved; nothing to do.", false)
+		return llm.TextResult(call.ID, "That thread is already resolved; nothing to do.", false)
 	}
 	w := asks
 	var botLogin string
@@ -239,31 +239,31 @@ func clip(s string, n int) string {
 	return s
 }
 
-func (p *Poller) runReviewBot(ctx context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+func (p *Poller) runReviewBot(ctx context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 	var in struct {
 		prTarget
 		Head string `json:"head"`
 	}
 	if err := decodeStrict(call.Input, &in); err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
 	if (in.Number > 0) == (in.Head != "") {
-		return anthropic.NewToolResultBlock(call.ID, "give the PR's number or its head bookmark, not both", true)
+		return llm.TextResult(call.ID, "give the PR's number or its head bookmark, not both", true)
 	}
 	if in.Head != "" {
 		n, err := p.openPRFor(ctx, in.Repo, in.Head)
 		if err != nil {
-			return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+			return llm.TextResult(call.ID, err.Error(), true)
 		}
 		in.Number = n
 	}
 	owner, name, err := p.resolve(in.Repo, in.Number)
 	if err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
 	r, _ := p.repoConfig(owner + "/" + name)
 	if r.ReviewBot == nil {
-		return anthropic.NewToolResultBlock(call.ID, fmt.Sprintf(`%s/%s does not run a review bot; set "bugbot" under prs.repos.%s/%s in settings.json`, owner, name, owner, name), true)
+		return llm.TextResult(call.ID, fmt.Sprintf(`%s/%s does not run a review bot; set "bugbot" under prs.repos.%s/%s in settings.json`, owner, name, owner, name), true)
 	}
 	trigger := r.ReviewBot.Trigger
 	label := fmt.Sprintf("PR #%d: run the review bot", in.Number)
@@ -273,7 +273,7 @@ func (p *Poller) runReviewBot(ctx context.Context, call agent.Call, cb agent.Cal
 		State string `json:"state"`
 	}
 	if err := sendJSON(ctx, p.send, "GET", fmt.Sprintf("repos/%s/%s/pulls/%d", owner, name, in.Number), nil, &pr); err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
 	w := asks
 	if pr.Draft && pr.State == "open" {

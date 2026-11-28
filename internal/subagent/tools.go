@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/alexbieg/alux/internal/agent"
-	"github.com/anthropics/anthropic-sdk-go"
+	"github.com/alexbieg/alux/internal/llm"
 )
 
 // DispatchTool is the generic one. Aliases sit beside it, never instead of it.
@@ -37,16 +37,16 @@ var backgroundArg = map[string]any{
 		"do meanwhile — waiting is a normal choice, not a failure to parallelise.",
 }
 
-func strict(name, description string, properties map[string]any, required []string) anthropic.ToolUnionParam {
-	return anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{
+func strict(name, description string, properties map[string]any, required []string) llm.ToolSpec {
+	return llm.ToolSpec{
 		Name:        name,
-		Description: anthropic.String(description),
-		InputSchema: anthropic.ToolInputSchemaParam{
-			Properties:  properties,
-			Required:    required,
-			ExtraFields: map[string]any{"additionalProperties": false},
+		Description: description,
+		Schema: map[string]any{
+			"properties":           properties,
+			"required":             required,
+			"additionalProperties": false,
 		},
-	}}
+	}
 }
 
 // SystemNote is the main agent's guidance on when to delegate, empty when no agent is registered.
@@ -82,7 +82,7 @@ func (m *Manager) catalogueLine(def *Definition) string {
 
 // Tools is the dispatch tool plus one per alias. Empty when nothing is registered, so the
 // feature disappears rather than offering an agent that does not exist.
-func (m *Manager) Tools() []anthropic.ToolUnionParam {
+func (m *Manager) Tools() []llm.ToolSpec {
 	if len(m.order) == 0 {
 		return nil
 	}
@@ -102,7 +102,7 @@ func (m *Manager) Tools() []anthropic.ToolUnionParam {
 			"asked for, or that a skill step names:\n" + strings.Join(upkeep, "\n")
 	}
 
-	tools := []anthropic.ToolUnionParam{
+	tools := []llm.ToolSpec{
 		strict(DispatchTool,
 			"Hand a self-contained piece of work to a subagent. It runs with its own context and its own tools, and returns a "+
 				"summary — you never see its transcript, which is the point: the work costs you a paragraph instead of twenty tool "+
@@ -330,14 +330,14 @@ func (in dispatchInput) brief() (string, error) {
 	return strings.Join(parts, "\n\n"), nil
 }
 
-func (m *Manager) runDispatch(ctx context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+func (m *Manager) runDispatch(ctx context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 	var in dispatchInput
 	if err := json.Unmarshal(call.Input, &in); err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
 	task, err := in.brief()
 	if err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
 	return m.dispatch(ctx, call, in.Agent, in.Name, task, in.Context, in.Base, in.Background, in.Seed, in.Complexity, cb)
 }
@@ -345,13 +345,13 @@ func (m *Manager) runDispatch(ctx context.Context, call agent.Call, cb agent.Cal
 // aliasHandler is the named front door onto one agent. It takes the same path as the generic
 // tool — the alias is a description, not a second mechanism.
 func (m *Manager) aliasHandler(name string) agent.Handler {
-	return func(ctx context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+	return func(ctx context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 		var in struct {
 			Task       string `json:"task"`
 			Background *bool  `json:"background"`
 		}
 		if err := json.Unmarshal(call.Input, &in); err != nil {
-			return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+			return llm.TextResult(call.ID, err.Error(), true)
 		}
 		return m.dispatch(ctx, call, name, "", in.Task, "", "", in.Background, nil, "", cb)
 	}
@@ -361,10 +361,10 @@ type runInput struct {
 	Run *int `json:"run"`
 }
 
-func (m *Manager) runStatus(_ context.Context, call agent.Call, _ agent.Callbacks) anthropic.ContentBlockParamUnion {
+func (m *Manager) runStatus(_ context.Context, call agent.Call, _ agent.Callbacks) llm.Block {
 	var in runInput
 	if err := json.Unmarshal(call.Input, &in); err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
 	if in.Run == nil {
 		var lines []string
@@ -374,29 +374,29 @@ func (m *Manager) runStatus(_ context.Context, call agent.Call, _ agent.Callback
 			}
 		}
 		if len(lines) == 0 {
-			return anthropic.NewToolResultBlock(call.ID, "No subagents are running.", false)
+			return llm.TextResult(call.ID, "No subagents are running.", false)
 		}
-		return anthropic.NewToolResultBlock(call.ID, strings.Join(lines, "\n"), false)
+		return llm.TextResult(call.ID, strings.Join(lines, "\n"), false)
 	}
 	run, ok := m.Roster.Find(*in.Run)
 	if !ok {
-		return anthropic.NewToolResultBlock(call.ID, fmt.Sprintf("no run %d", *in.Run), true)
+		return llm.TextResult(call.ID, fmt.Sprintf("no run %d", *in.Run), true)
 	}
-	return anthropic.NewToolResultBlock(call.ID, statusDetail(run, time.Now()), false)
+	return llm.TextResult(call.ID, statusDetail(run, time.Now()), false)
 }
 
-func (m *Manager) runCancel(_ context.Context, call agent.Call, _ agent.Callbacks) anthropic.ContentBlockParamUnion {
+func (m *Manager) runCancel(_ context.Context, call agent.Call, _ agent.Callbacks) llm.Block {
 	var in runInput
 	if err := json.Unmarshal(call.Input, &in); err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
 	if in.Run == nil {
-		return anthropic.NewToolResultBlock(call.ID, "run is required", true)
+		return llm.TextResult(call.ID, "run is required", true)
 	}
 	if err := m.Roster.Stop(*in.Run); err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
-	return anthropic.NewToolResultBlock(call.ID, fmt.Sprintf("Stopping run %d. Its closing report will reach you "+
+	return llm.TextResult(call.ID, fmt.Sprintf("Stopping run %d. Its closing report will reach you "+
 		"like any other outcome; do not wait on it.", *in.Run), false)
 }
 
@@ -437,15 +437,15 @@ func statusDetail(run Run, now time.Time) string {
 }
 
 // label is the run's short name; empty takes the first words of the task.
-func (m *Manager) dispatch(ctx context.Context, call agent.Call, name, label, task, extra, base string, detach *bool, seeds []Seed, complexity string, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+func (m *Manager) dispatch(ctx context.Context, call agent.Call, name, label, task, extra, base string, detach *bool, seeds []Seed, complexity string, cb agent.Callbacks) llm.Block {
 	id := call.ID
 	if strings.TrimSpace(task) == "" {
-		return anthropic.NewToolResultBlock(id, "task is required", true)
+		return llm.TextResult(id, "task is required", true)
 	}
 
 	def, ok := m.defs[name]
 	if !ok {
-		return anthropic.NewToolResultBlock(id,
+		return llm.TextResult(id,
 			fmt.Sprintf("no such agent %q; available: %s", name, strings.Join(m.order, ", ")), true)
 	}
 
@@ -463,19 +463,19 @@ func (m *Manager) dispatch(ctx context.Context, call agent.Call, name, label, ta
 		approved := cb.Approve(ctx, "agent "+def.Name+" — "+firstLine(task), task)
 		m.approving.Unlock()
 		if !approved {
-			return anthropic.NewToolResultBlock(id, "User declined this dispatch.", true)
+			return llm.TextResult(id, "User declined this dispatch.", true)
 		}
 	}
 	if ctx.Err() != nil {
-		return anthropic.NewToolResultBlock(id, "Interrupted by the user.", true)
+		return llm.TextResult(id, "Interrupted by the user.", true)
 	}
 
 	report, err := m.dispatchWith(ctx, call, name, label, task, extra, base, detach, seeds, complexity, cb)
 	if err != nil {
-		return anthropic.NewToolResultBlock(id, err.Error(), true)
+		return llm.TextResult(id, err.Error(), true)
 	}
 	if strings.TrimSpace(report) == "" {
 		report = "The agent finished without reporting anything."
 	}
-	return anthropic.NewToolResultBlock(id, report, false)
+	return llm.TextResult(id, report, false)
 }

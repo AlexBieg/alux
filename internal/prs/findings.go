@@ -11,39 +11,39 @@ import (
 	"strings"
 
 	"github.com/alexbieg/alux/internal/agent"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/reviewstore"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 const findingsTool = "pr_findings"
 
 var areasPersona = regexp.MustCompile(`^- ([a-z][a-z0-9-]*) \|`)
 
-func findingsParam() anthropic.ToolUnionParam {
-	return anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{
+func findingsParam() llm.ToolSpec {
+	return llm.ToolSpec{
 		Name: findingsTool,
-		Description: anthropic.String("Every finding the reviewer personas named in an areas file submitted with submit_findings " +
+		Description: "Every finding the reviewer personas named in an areas file submitted with submit_findings " +
 			"for a pull request at its current head, one per line. Fails naming each persona with no submission at that head.\n\n" +
-			"Read-only, and no approval is asked for it."),
-		InputSchema: anthropic.ToolInputSchemaParam{
-			Properties: map[string]any{
+			"Read-only, and no approval is asked for it.",
+		Schema: map[string]any{
+			"properties": map[string]any{
 				"number": map[string]any{"type": "integer", "description": "The PR number."},
 				"repo":   map[string]any{"type": "string", "description": "owner/name. Optional when only one repo is configured."},
 				"areas":  map[string]any{"type": "string", "description": `Path of a file with one "- <persona id> | ..." line per reviewer.`},
 			},
-			Required:    []string{"number", "areas"},
-			ExtraFields: map[string]any{"additionalProperties": false},
+			"required":             []string{"number", "areas"},
+			"additionalProperties": false,
 		},
-	}}
+	}
 }
 
-func (p *Poller) runFindings(ctx context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+func (p *Poller) runFindings(ctx context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 	var in struct {
 		prTarget
 		Areas string `json:"areas"`
 	}
 	if err := decodeStrict(call.Input, &in); err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
 	label := fmt.Sprintf("PR #%d findings", in.Number)
 	started(call, cb, label)

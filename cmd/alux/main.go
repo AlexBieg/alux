@@ -252,7 +252,7 @@ func run() error {
 	// a definition in this list.
 	mcp := mcpclient.New(sendNotice)
 
-	var prTools, draftTools []anthropic.ToolUnionParam
+	var prTools, draftTools []llm.ToolSpec
 	prHandlers, draftHandlers := map[string]agent.Handler{}, map[string]agent.Handler{}
 	var poller *prs.Poller
 	prConf, prsOn, prErr := prs.Load()
@@ -350,7 +350,7 @@ func run() error {
 	shells := procs.NewRegistry()
 	shells.Awake = keeper
 	landHandlers := map[string]agent.Handler{}
-	var landTools []anthropic.ToolUnionParam
+	var landTools []llm.ToolSpec
 	var lander *orchestrator.Lander
 	if slot != nil {
 		lander = &orchestrator.Lander{Pool: pool, Slot: slot}
@@ -373,9 +373,7 @@ func run() error {
 
 	// Read once at boot: the search tool is non-deferred, so adding it mid-session would cost a cache miss.
 	deferred := mcpclient.LoadDeferred()
-	toolSearch := anthropic.ToolUnionParam{OfToolSearchToolRegex20251119: &anthropic.ToolSearchToolRegex20251119Param{
-		Type: anthropic.ToolSearchToolRegex20251119TypeToolSearchToolRegex20251119,
-	}}
+	toolSearch := llm.ToolSpec{Name: "tool_search_tool_regex", Builtin: llm.BuiltinToolSearchRegex}
 
 	a := &agent.Agent{
 		System:   agent.SystemPrompt(agents.SystemNote()),
@@ -383,7 +381,7 @@ func run() error {
 		CacheTTL: anthropic.CacheControlEphemeralTTLTTL1h,
 		// Recomputed per request rather than captured: MCP servers connect after the first
 		// turn has already started, and a slow one should cost that turn, not the boot.
-		Tools: func() []anthropic.ToolUnionParam {
+		Tools: func() []llm.ToolSpec {
 			tools := append(withBash(agent.BuiltinTools(), shells.BashTool()), agents.Tools()...)
 			tools = append(tools, shells.Tools()...)
 			tools = append(tools, prTools...)
@@ -883,10 +881,10 @@ func merge(tables ...map[string]agent.Handler) map[string]agent.Handler {
 }
 
 // withBash puts the main agent's own bash schema in place of the shared one.
-func withBash(tools []anthropic.ToolUnionParam, bash *anthropic.ToolParam) []anthropic.ToolUnionParam {
+func withBash(tools []llm.ToolSpec, bash llm.ToolSpec) []llm.ToolSpec {
 	for i, t := range tools {
-		if t.OfTool != nil && t.OfTool.Name == bash.Name {
-			tools[i] = anthropic.ToolUnionParam{OfTool: bash}
+		if t.Builtin == "" && t.Name == bash.Name {
+			tools[i] = bash
 		}
 	}
 	return tools

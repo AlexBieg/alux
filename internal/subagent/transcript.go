@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/alexbieg/alux/internal/agent"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/paths"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 // TranscriptEvent is one thing a subagent run did, in the order it did it.
@@ -218,7 +218,7 @@ func (r *recorder) watch(cb *agent.Callbacks) {
 			onResult(id, label, output, kind)
 		}
 	}
-	cb.OnCall = func(call agent.Call, res anthropic.ContentBlockParamUnion) {
+	cb.OnCall = func(call agent.Call, res llm.Block) {
 		r.mu.Lock()
 		e, shown := r.result[call.ID]
 		delete(r.result, call.ID)
@@ -227,10 +227,10 @@ func (r *recorder) watch(cb *agent.Callbacks) {
 		if e.Label == "" {
 			e.Label = call.Name
 		}
-		if tr := res.OfToolResult; tr != nil {
-			e.Failed = tr.IsError.Or(false)
+		if res.Kind == llm.BlockToolResult {
+			e.Failed = res.IsError
 			if !shown {
-				e.Output = toolResultText(tr)
+				e.Output = toolResultText(res)
 			}
 		}
 		e.Output = capText(e.Output, transcriptOutputCap)
@@ -241,11 +241,11 @@ func (r *recorder) watch(cb *agent.Callbacks) {
 	}
 }
 
-func toolResultText(tr *anthropic.ToolResultBlockParam) string {
+func toolResultText(res llm.Block) string {
 	var parts []string
-	for _, c := range tr.Content {
-		if c.OfText != nil {
-			parts = append(parts, c.OfText.Text)
+	for _, c := range res.Content {
+		if c.Kind == llm.BlockText {
+			parts = append(parts, c.Text)
 		}
 	}
 	return strings.Join(parts, "\n")

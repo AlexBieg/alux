@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/paths"
 	"github.com/alexbieg/alux/internal/records"
 	"github.com/alexbieg/alux/internal/registry"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 var recordReadDescription = `Read the authoritative record store. Current records only unless include_history is set.
@@ -80,16 +80,16 @@ func RecordSystemNote() string {
 		" When you learn something durable, store it with `vault_record` as you go, without being asked, rather than only mentioning it to the user. Check `vault_record_read` first so you supersede an existing record instead of duplicating it. If a write is refused, read the reason and fix the request; if it truly fits nowhere, keep it with op unfile. Tell the user in one line what you stored."
 }
 
-func RecordReadTools() []anthropic.ToolUnionParam {
+func RecordReadTools() []llm.ToolSpec {
 	if records.Path() == "" {
 		return nil
 	}
 	str := func(desc string) map[string]any { return map[string]any{"type": "string", "description": desc} }
-	return []anthropic.ToolUnionParam{{OfTool: &anthropic.ToolParam{
+	return []llm.ToolSpec{{
 		Name:        "vault_record_read",
-		Description: anthropic.String(recordReadDescription),
-		InputSchema: anthropic.ToolInputSchemaParam{
-			Properties: map[string]any{
+		Description: recordReadDescription,
+		Schema: map[string]any{
+			"properties": map[string]any{
 				"op":              map[string]any{"type": "string", "enum": []string{"search", "get", "about", "episode", "ungisted", "conflicts", "unfiled", "pairs"}},
 				"session":         str("episode: the session id, from an episode line."),
 				"query":           str("search: what you want to know, in words."),
@@ -101,10 +101,10 @@ func RecordReadTools() []anthropic.ToolUnionParam {
 				"as_of":           str("search, get, about: YYYY-MM-DD, read what held in the world on that day."),
 				"known_at":        str("search, get, about: YYYY-MM-DD or an RFC 3339 time, read what the store had recorded by then."),
 			},
-			Required:    []string{"op"},
-			ExtraFields: map[string]any{"additionalProperties": false},
+			"required":             []string{"op"},
+			"additionalProperties": false,
 		},
-	}}}
+	}}
 }
 
 func RecordReadHandlers() map[string]Handler {
@@ -114,7 +114,7 @@ func RecordReadHandlers() map[string]Handler {
 	return map[string]Handler{"vault_record_read": runRecordRead}
 }
 
-func runRecordRead(ctx context.Context, call Call, cb Callbacks) anthropic.ContentBlockParamUnion {
+func runRecordRead(ctx context.Context, call Call, cb Callbacks) llm.Block {
 	var in struct {
 		Op string `json:"op"`
 		records.SearchInput

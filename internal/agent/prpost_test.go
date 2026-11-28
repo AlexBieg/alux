@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/anthropics/anthropic-sdk-go"
+	"github.com/alexbieg/alux/internal/llm"
 )
 
 func TestShellCommandsThatPostToAPullRequestAreRefused(t *testing.T) {
@@ -55,7 +55,7 @@ func TestShellCommandsThatPostToAPullRequestAreRefused(t *testing.T) {
 
 func TestTheMainLoopRefusesPostingEvenWithAPassingScreen(t *testing.T) {
 	ran := false
-	a := &Agent{Handlers: map[string]Handler{"bash": func(context.Context, Call, Callbacks) anthropic.ContentBlockParamUnion {
+	a := &Agent{Handlers: map[string]Handler{"bash": func(context.Context, Call, Callbacks) llm.Block {
 		ran = true
 		return ok("t1", "")
 	}}, Screen: &fakeScreen{verdict: passing}}
@@ -66,7 +66,7 @@ func TestTheMainLoopRefusesPostingEvenWithAPassingScreen(t *testing.T) {
 	if ran {
 		t.Error("a review was posted through the shell")
 	}
-	if res.OfToolResult == nil || !res.OfToolResult.IsError.Value {
+	if res.Kind != llm.BlockToolResult || !res.IsError {
 		t.Error("the refusal was not reported as an error")
 	}
 }

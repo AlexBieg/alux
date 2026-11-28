@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/alexbieg/alux/internal/agent"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/paths"
 	"github.com/alexbieg/alux/internal/reviewstore"
 )
@@ -58,9 +59,9 @@ func submit(t *testing.T, p *Poller, persona, findings string) (string, bool) {
 	t.Helper()
 	res := p.runSubmitFindings(context.Background(), call(`{"number":42,"persona":"`+persona+`","findings":[`+findings+`]}`), agent.Callbacks{})
 	var b strings.Builder
-	for _, c := range res.OfToolResult.Content {
-		if c.OfText != nil {
-			b.WriteString(c.OfText.Text)
+	for _, c := range res.Content {
+		if c.Kind == llm.BlockText {
+			b.WriteString(c.Text)
 		}
 	}
 	return b.String(), isError(res)
@@ -166,7 +167,7 @@ func TestOnlyTheReviewerIsOfferedSubmitFindings(t *testing.T) {
 		t.Error("submit_findings is reachable from the main agent's handlers or missing from the reviewer's")
 	}
 	for _, tool := range append(p.Tools(), p.DraftTools()...) {
-		if *tool.GetName() == submitFindingsTool {
+		if tool.Name == submitFindingsTool {
 			t.Error("submit_findings is in the main agent's tool list")
 		}
 	}

@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/mcpclient"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 // A server with a read tool and a write tool, each labelled as the real ones are: the reads
@@ -29,11 +29,11 @@ func readOnlyLinear() *Rules {
 	}}
 }
 
-func names(tools []anthropic.ToolUnionParam) []string {
+func names(tools []llm.ToolSpec) []string {
 	var out []string
 	for _, tool := range tools {
-		if tool.OfTool != nil {
-			out = append(out, tool.OfTool.Name)
+		if tool.Builtin == "" {
+			out = append(out, tool.Name)
 		}
 	}
 	return out
@@ -170,7 +170,7 @@ func TestTheStrictMcpHandlerRefusesNonMcpNames(t *testing.T) {
 		Approve:      func(context.Context, string, string) bool { return true },
 		OnToolResult: func(string, string, string, ToolKind) {},
 	})
-	if result.OfToolResult == nil || !result.OfToolResult.IsError.Or(false) {
+	if result.Kind != llm.BlockToolResult || !result.IsError {
 		t.Fatal("a non-MCP name was not refused")
 	}
 
@@ -188,11 +188,11 @@ func TestTheStrictMcpHandlerRefusesNonMcpNames(t *testing.T) {
 
 func TestAnUnknownToolNameWithNoCommandIsRefusedByName(t *testing.T) {
 	call := Call{ID: "t1", Name: "view", Input: json.RawMessage(`{"path":"a.go","view_range":"[1, 5]"}`)}
-	result := McpFallback(nil, func(context.Context, Call, Callbacks) anthropic.ContentBlockParamUnion {
+	result := McpFallback(nil, func(context.Context, Call, Callbacks) llm.Block {
 		t.Fatal("a call with no command reached bash")
-		return anthropic.ContentBlockParamUnion{}
+		return llm.Block{}
 	})(context.Background(), call, Callbacks{})
-	if r := result.OfToolResult; r == nil || !r.IsError.Or(false) || !strings.Contains(r.Content[0].OfText.Text, "No tool named view") {
+	if result.Kind != llm.BlockToolResult || !result.IsError || !strings.Contains(result.Content[0].Text, "No tool named view") {
 		t.Errorf("result = %+v, want an error naming the unknown tool", result)
 	}
 }

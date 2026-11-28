@@ -9,9 +9,9 @@ import (
 	"testing"
 
 	"github.com/alexbieg/alux/internal/agent"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/mockapi"
 	"github.com/alexbieg/alux/internal/paths"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 func routed() (Routing, bool) { return Routing{Small: "small-model", Medium: "medium-model"}, true }
@@ -152,8 +152,8 @@ func TestARunTakesTheLowerOfItsDeclaredComplexityAndGuardiansTier(t *testing.T) 
 
 		call := agent.Call{ID: "d1", Name: DispatchTool,
 			Input: []byte(`{"agent":"echo","name":"n","objective":"o","done":"d","report":"r","complexity":"` + tc.complexity + `"}`)}
-		if res := m.Handlers()[DispatchTool](context.Background(), call, agent.Callbacks{}); res.OfToolResult.IsError.Or(false) {
-			t.Fatalf("%s/%v: dispatch refused: %+v", tc.complexity, tc.scores, res.OfToolResult.Content)
+		if res := m.Handlers()[DispatchTool](context.Background(), call, agent.Callbacks{}); res.IsError {
+			t.Fatalf("%s/%v: dispatch refused: %+v", tc.complexity, tc.scores, res.Content)
 		}
 		if got := server.LastRequest()["model"]; got != tc.model {
 			t.Errorf("%s/%v: request went to %v, want %s", tc.complexity, tc.scores, got, tc.model)
@@ -199,7 +199,7 @@ func TestOnlyTheReviewerIsPinnedAmongTheWorkAgents(t *testing.T) {
 	root := t.TempDir()
 	for _, def := range []*Definition{
 		Research(), coderDef(root, nil), pairedCoderDef(root, nil), Navigator(), Verifier(),
-		Reviewer([]anthropic.ToolUnionParam{strict("pr_detail", "x", map[string]any{}, nil)}, nil),
+		Reviewer([]llm.ToolSpec{strict("pr_detail", "x", map[string]any{}, nil)}, nil),
 	} {
 		if def.routed() != (def.Name != "review") {
 			t.Errorf("%s routed = %v", def.Name, def.routed())

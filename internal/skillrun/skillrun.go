@@ -16,9 +16,9 @@ import (
 
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/flow"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/skills"
 	"github.com/alexbieg/alux/internal/taint"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 // Starter is who opened a run, which decides what it preapproves.
@@ -77,12 +77,12 @@ type Host struct {
 
 	mu    sync.Mutex
 	open  *run
-	base  func() []anthropic.ToolUnionParam
+	base  func() []llm.ToolSpec
 	agent *agent.Agent
 	stepN int
 
 	startOnce   sync.Once
-	startOffer  anthropic.ToolUnionParam
+	startOffer  llm.ToolSpec
 	offersStart bool
 
 	// asked is the user's latest message, which lets the model start a user-only skill it names.
@@ -147,7 +147,7 @@ func (h *Host) Wire(a *agent.Agent) {
 	a.PreapprovedStep = h.PreapprovedStep
 }
 
-func (h *Host) tools() []anthropic.ToolUnionParam {
+func (h *Host) tools() []llm.ToolSpec {
 	offered := h.offered()
 	if !h.Pinned {
 		h.startOnce.Do(func() { h.startOffer, h.offersStart = h.startParam(names(offered)) })
@@ -158,7 +158,7 @@ func (h *Host) tools() []anthropic.ToolUnionParam {
 	return append(offered, finishParam(), flow.Param(), failParam())
 }
 
-func (h *Host) offered() []anthropic.ToolUnionParam {
+func (h *Host) offered() []llm.ToolSpec {
 	h.mu.Lock()
 	base := h.base
 	h.mu.Unlock()
@@ -168,12 +168,10 @@ func (h *Host) offered() []anthropic.ToolUnionParam {
 	return base()
 }
 
-func names(tools []anthropic.ToolUnionParam) []string {
+func names(tools []llm.ToolSpec) []string {
 	var out []string
 	for _, t := range tools {
-		if n := t.GetName(); n != nil {
-			out = append(out, *n)
-		}
+		out = append(out, t.Name)
 	}
 	return out
 }
@@ -357,11 +355,11 @@ func (h *Host) home() string {
 }
 
 // Observe logs an answered call and closes the run once finish_skill or fail_run has; call it after the call's box is drawn.
-func (h *Host) Observe(call agent.Call, res anthropic.ContentBlockParamUnion) {
+func (h *Host) Observe(call agent.Call, res llm.Block) {
 	if call.Name == StartTool || strings.HasPrefix(call.ID, stepPrefix) {
 		return
 	}
-	failed := res.OfToolResult != nil && res.OfToolResult.IsError.Or(false) || call.Exit != "" && call.Exit != "exit 0"
+	failed := res.Kind == llm.BlockToolResult && res.IsError || call.Exit != "" && call.Exit != "exit 0"
 	dispatch := h.Lands != nil && h.Lands(call.Name)
 	h.mu.Lock()
 	inFlow := h.open != nil && h.open.flow != nil
@@ -573,14 +571,14 @@ func (h *Host) changed() {
 }
 
 // startParam lists every valid skill the model may start in this session; false when there are none.
-func (h *Host) startParam(offered []string) (anthropic.ToolUnionParam, bool) {
+func (h *Host) startParam(offered []string) (llm.ToolSpec, bool) {
 	dir, err := h.dir()
 	if err != nil {
-		return anthropic.ToolUnionParam{}, false
+		return llm.ToolSpec{}, false
 	}
 	entries, err := skills.List(dir)
 	if err != nil {
-		return anthropic.ToolUnionParam{}, false
+		return llm.ToolSpec{}, false
 	}
 	var b strings.Builder
 	b.WriteString("Start a skill: a procedure whose every step alux checks against your tool calls, files and web cache. " +
@@ -612,19 +610,19 @@ func (h *Host) startParam(offered []string) (anthropic.ToolUnionParam, bool) {
 		}
 	}
 	if len(listed) == 0 {
-		return anthropic.ToolUnionParam{}, false
+		return llm.ToolSpec{}, false
 	}
-	return anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{
+	return llm.ToolSpec{
 		Name:        StartTool,
-		Description: anthropic.String(b.String()),
-		InputSchema: anthropic.ToolInputSchemaParam{
-			Properties: map[string]any{
+		Description: b.String(),
+		Schema: map[string]any{
+			"properties": map[string]any{
 				"skill":  map[string]any{"type": "string", "enum": listed},
 				"inputs": map[string]any{"type": "object", "description": "The skill's inputs by name. Leave out any with a default you are content with."},
 			},
-			Required: []string{"skill"},
+			"required": []string{"skill"},
 		},
-	}}, true
+	}, true
 }
 
 func describeInputs(s *skills.Skill) string {
@@ -649,65 +647,65 @@ func describeInputs(s *skills.Skill) string {
 	return strings.Join(parts, "; ")
 }
 
-func (h *Host) startTool(ctx context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+func (h *Host) startTool(ctx context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 	var in struct {
 		Skill  string         `json:"skill"`
 		Inputs map[string]any `json:"inputs"`
 	}
 	if err := json.Unmarshal(call.Input, &in); err != nil {
-		return anthropic.NewToolResultBlock(call.ID, "start_skill input is not valid: "+err.Error(), true)
+		return llm.TextResult(call.ID, "start_skill input is not valid: "+err.Error(), true)
 	}
 	if h.Pinned {
-		return anthropic.NewToolResultBlock(call.ID, "Not started: this agent runs only the skill it was given.", true)
+		return llm.TextResult(call.ID, "Not started: this agent runs only the skill it was given.", true)
 	}
 	brief, err := h.Start(strings.TrimSpace(in.Skill), in.Inputs)
 	if err != nil {
-		return anthropic.NewToolResultBlock(call.ID, "Not started: "+err.Error(), true)
+		return llm.TextResult(call.ID, "Not started: "+err.Error(), true)
 	}
 	if text := h.lead(ctx, cb); text != "" {
 		brief += "\n\n" + text
 	}
-	return anthropic.NewToolResultBlock(call.ID, brief, false)
+	return llm.TextResult(call.ID, brief, false)
 }
 
-func finishParam() anthropic.ToolUnionParam {
-	return anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{
+func finishParam() llm.ToolSpec {
+	return llm.ToolSpec{
 		Name: FinishTool,
-		Description: anthropic.String("End the open skill run as done. alux checks every step against its own record " +
+		Description: "End the open skill run as done. alux checks every step against its own record " +
 			"and refuses while a required step has no evidence, saying which and why; it never takes your word for a step. " +
 			"Do the missing work, waive the step in waive with a reason, or call " + FailTool + " if it cannot honestly be done; " +
-			"alux records every waiver and reports it. Call it only while a skill run is open; with none open it returns an error."),
-		InputSchema: anthropic.ToolInputSchemaParam{Properties: map[string]any{"waive": flow.WaiveParam()}},
-	}}
+			"alux records every waiver and reports it. Call it only while a skill run is open; with none open it returns an error.",
+		Schema: map[string]any{"properties": map[string]any{"waive": flow.WaiveParam()}},
+	}
 }
 
-func failParam() anthropic.ToolUnionParam {
-	return anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{
+func failParam() llm.ToolSpec {
+	return llm.ToolSpec{
 		Name: FailTool,
-		Description: anthropic.String("End the open skill run as failed, because a required step cannot honestly be done. " +
+		Description: "End the open skill run as failed, because a required step cannot honestly be done. " +
 			"Use it rather than working around a step's check; failing is an acceptable outcome. " +
-			"Call it only while a skill run is open; with none open it returns an error."),
-		InputSchema: anthropic.ToolInputSchemaParam{
-			Properties: map[string]any{"reason": map[string]any{"type": "string", "description": "Why the run cannot be completed."}},
-			Required:   []string{"reason"},
+			"Call it only while a skill run is open; with none open it returns an error.",
+		Schema: map[string]any{
+			"properties": map[string]any{"reason": map[string]any{"type": "string", "description": "Why the run cannot be completed."}},
+			"required":   []string{"reason"},
 		},
-	}}
+	}
 }
 
-func (h *Host) finish(_ context.Context, call agent.Call, _ agent.Callbacks) anthropic.ContentBlockParamUnion {
+func (h *Host) finish(_ context.Context, call agent.Call, _ agent.Callbacks) llm.Block {
 	r, res, ok := h.check()
 	if !ok {
-		return anthropic.NewToolResultBlock(call.ID, "No skill run is open.", true)
+		return llm.TextResult(call.ID, "No skill run is open.", true)
 	}
 	if r.flow != nil {
-		return anthropic.NewToolResultBlock(call.ID, "The open run is a flow: end each stage with "+FinishStageTool+", and the flow closes after its last stage.", true)
+		return llm.TextResult(call.ID, "The open run is a flow: end each stage with "+FinishStageTool+", and the flow closes after its last stage.", true)
 	}
 	ws, err := parseWaivers(call.Input, r.run.Skill.Nodes, "")
 	if err != nil {
-		return anthropic.NewToolResultBlock(call.ID, "Refused: "+err.Error(), true)
+		return llm.TextResult(call.ID, "Refused: "+err.Error(), true)
 	}
 	if after := skills.Waive(res, steps(ws)); !after.Complete {
-		return anthropic.NewToolResultBlock(call.ID, "Refused: "+skills.Unmet(after)+"\n"+unmetTail, true)
+		return llm.TextResult(call.ID, "Refused: "+skills.Unmet(after)+"\n"+unmetTail, true)
 	}
 	kept := waived(res, ws)
 	h.mu.Lock()
@@ -715,12 +713,12 @@ func (h *Host) finish(_ context.Context, call agent.Call, _ agent.Callbacks) ant
 	r.closing = Finished
 	h.mu.Unlock()
 	if len(kept) > 0 {
-		return anthropic.NewToolResultBlock(call.ID, fmt.Sprintf("The run is closed with %d waived step(s):%s", len(kept), waiverLines(kept)), false)
+		return llm.TextResult(call.ID, fmt.Sprintf("The run is closed with %d waived step(s):%s", len(kept), waiverLines(kept)), false)
 	}
-	return anthropic.NewToolResultBlock(call.ID, "The run is closed; every required step has evidence.", false)
+	return llm.TextResult(call.ID, "The run is closed; every required step has evidence.", false)
 }
 
-func (h *Host) fail(_ context.Context, call agent.Call, _ agent.Callbacks) anthropic.ContentBlockParamUnion {
+func (h *Host) fail(_ context.Context, call agent.Call, _ agent.Callbacks) llm.Block {
 	var in struct {
 		Reason string `json:"reason"`
 	}
@@ -730,11 +728,11 @@ func (h *Host) fail(_ context.Context, call agent.Call, _ agent.Callbacks) anthr
 	defer h.mu.Unlock()
 	r := h.open
 	if r == nil {
-		return anthropic.NewToolResultBlock(call.ID, "No skill run is open.", true)
+		return llm.TextResult(call.ID, "No skill run is open.", true)
 	}
 	if reason == "" {
-		return anthropic.NewToolResultBlock(call.ID, "fail_run needs a reason.", true)
+		return llm.TextResult(call.ID, "fail_run needs a reason.", true)
 	}
 	r.closing = "failed: " + reason
-	return anthropic.NewToolResultBlock(call.ID, "The run is closed as failed.", false)
+	return llm.TextResult(call.ID, "The run is closed as failed.", false)
 }

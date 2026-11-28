@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/paths"
 )
 
@@ -22,14 +23,13 @@ func TestRecordToolStoresRejectsAndUnfiles(t *testing.T) {
 	call := func(input map[string]any) (string, bool) {
 		raw, _ := json.Marshal(input)
 		res := runRecord(context.Background(), Call{ID: "c", Name: "vault_record", Input: raw}, Callbacks{})
-		tr := res.OfToolResult
 		var text string
-		for _, c := range tr.Content {
-			if c.OfText != nil {
-				text += c.OfText.Text
+		for _, c := range res.Content {
+			if c.Kind == llm.BlockText {
+				text += c.Text
 			}
 		}
-		return text, tr.IsError.Or(false)
+		return text, res.IsError
 	}
 	src := map[string]any{"type": "conversation", "ref": "test"}
 
@@ -57,7 +57,7 @@ func TestRecordToolStoresRejectsAndUnfiles(t *testing.T) {
 	}
 	raw, _ := json.Marshal(map[string]any{"op": "unfiled"})
 	res := runRecordRead(context.Background(), Call{ID: "r", Name: "vault_record_read", Input: raw}, Callbacks{})
-	if text := res.OfToolResult.Content[0].OfText.Text; text != "No open unfiled entries." {
+	if text := res.Content[0].Text; text != "No open unfiled entries." {
 		t.Fatalf("resolved entry still listed: %q", text)
 	}
 }
@@ -67,8 +67,8 @@ func TestRecordsPointAtTheGistOfTheSessionThatWroteThem(t *testing.T) {
 	run := func(session string, h Handler, input map[string]any) string {
 		raw, _ := json.Marshal(input)
 		res := h(WithRecordSession(context.Background(), session), Call{ID: "c", Input: raw}, Callbacks{})
-		text := res.OfToolResult.Content[0].OfText.Text
-		if res.OfToolResult.IsError.Or(false) {
+		text := res.Content[0].Text
+		if res.IsError {
 			t.Fatalf("%v: %s", input, text)
 		}
 		return text
@@ -104,8 +104,8 @@ func TestUngistedListsOnlyExitedSessionsWithATranscriptOtherThanTheReader(t *tes
 	run := func(session string, h Handler, input map[string]any) string {
 		raw, _ := json.Marshal(input)
 		res := h(WithRecordSession(context.Background(), session), Call{ID: "c", Input: raw}, Callbacks{})
-		text := res.OfToolResult.Content[0].OfText.Text
-		if res.OfToolResult.IsError.Or(false) {
+		text := res.Content[0].Text
+		if res.IsError {
 			t.Fatalf("%v: %s", input, text)
 		}
 		return text
@@ -140,7 +140,7 @@ func TestUngistedListsOnlyExitedSessionsWithATranscriptOtherThanTheReader(t *tes
 		raw, _ := json.Marshal(map[string]any{"op": "episode", "session": c.target, "title": "Too early", "sensitivity": "normal",
 			"gist": map[string]any{"goal": "g", "outcome": "o"}})
 		res := runRecord(WithRecordSession(context.Background(), c.caller), Call{ID: "c", Input: raw}, Callbacks{})
-		if !res.OfToolResult.IsError.Or(false) {
+		if !res.IsError {
 			t.Errorf("gisting %s from %s should be refused while it runs", c.target, c.caller)
 		}
 	}
@@ -162,12 +162,12 @@ func TestRecordReadToolSearchesGetsAndListsAbout(t *testing.T) {
 		raw, _ := json.Marshal(input)
 		res := h(context.Background(), Call{ID: "c", Name: name, Input: raw}, Callbacks{})
 		var text string
-		for _, c := range res.OfToolResult.Content {
-			if c.OfText != nil {
-				text += c.OfText.Text
+		for _, c := range res.Content {
+			if c.Kind == llm.BlockText {
+				text += c.Text
 			}
 		}
-		if res.OfToolResult.IsError.Or(false) {
+		if res.IsError {
 			t.Fatalf("%s %v: %s", name, input, text)
 		}
 		return text
@@ -197,12 +197,12 @@ func TestRecordToolsShowThePaneMoreThanTheModelGets(t *testing.T) {
 		raw, _ := json.Marshal(input)
 		cb := Callbacks{OnToolResult: func(_, _, output string, _ ToolKind) { pane = output }}
 		res := h(context.Background(), Call{ID: "c", Name: name, Input: raw}, cb)
-		for _, c := range res.OfToolResult.Content {
-			if c.OfText != nil {
-				model += c.OfText.Text
+		for _, c := range res.Content {
+			if c.Kind == llm.BlockText {
+				model += c.Text
 			}
 		}
-		if res.OfToolResult.IsError.Or(false) {
+		if res.IsError {
 			t.Fatalf("%s %v: %s", name, input, model)
 		}
 		return model, pane
@@ -235,12 +235,12 @@ func TestRecordReadToolKeepsLargeEntitiesCheapAndMarksPartialSearches(t *testing
 		raw, _ := json.Marshal(input)
 		res := h(context.Background(), Call{ID: "c", Name: name, Input: raw}, Callbacks{})
 		var text string
-		for _, c := range res.OfToolResult.Content {
-			if c.OfText != nil {
-				text += c.OfText.Text
+		for _, c := range res.Content {
+			if c.Kind == llm.BlockText {
+				text += c.Text
 			}
 		}
-		if res.OfToolResult.IsError.Or(false) {
+		if res.IsError {
 			t.Fatalf("%s %v: %s", name, input, text)
 		}
 		return text
@@ -274,12 +274,12 @@ func TestRecordToolEditsAndMergesEntities(t *testing.T) {
 		raw, _ := json.Marshal(input)
 		res := runRecord(context.Background(), Call{ID: "c", Name: "vault_record", Input: raw}, Callbacks{})
 		var text string
-		for _, c := range res.OfToolResult.Content {
-			if c.OfText != nil {
-				text += c.OfText.Text
+		for _, c := range res.Content {
+			if c.Kind == llm.BlockText {
+				text += c.Text
 			}
 		}
-		return text, res.OfToolResult.IsError.Or(false)
+		return text, res.IsError
 	}
 	first, isErr := call(map[string]any{"op": "entity", "entity": map[string]any{"type": "project", "name": "Profile Improvements", "sensitivity": "normal"}})
 	if isErr {

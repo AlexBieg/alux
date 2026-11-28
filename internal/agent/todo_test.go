@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/anthropics/anthropic-sdk-go"
+	"github.com/alexbieg/alux/internal/llm"
 )
 
 func todoCall(t *testing.T, a *Agent, ops ...map[string]any) (string, bool) {
@@ -23,11 +23,11 @@ func TestTheTodoToolIsAnsweredAheadOfAPolicyThatRefusesEverything(t *testing.T) 
 	if isError || text != "☐ 1 write the handler" {
 		t.Errorf("result (error %v) = %q, want the new list", isError, text)
 	}
-	offered := slices.ContainsFunc(a.tools(), func(p anthropic.ToolUnionParam) bool { return p.OfTool != nil && p.OfTool.Name == TodoTool })
+	offered := slices.ContainsFunc(a.tools(), func(p llm.ToolSpec) bool { return p.Builtin == "" && p.Name == TodoTool })
 	if !offered {
 		t.Error("an agent with a list is not offered the todo tool")
 	}
-	if slices.ContainsFunc((&Agent{}).tools(), func(p anthropic.ToolUnionParam) bool { return p.OfTool != nil && p.OfTool.Name == TodoTool }) {
+	if slices.ContainsFunc((&Agent{}).tools(), func(p llm.ToolSpec) bool { return p.Builtin == "" && p.Name == TodoTool }) {
 		t.Error("an agent with no list is offered the todo tool")
 	}
 }

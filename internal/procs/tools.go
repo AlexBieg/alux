@@ -4,14 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
 	"strings"
 	"time"
 
 	"github.com/alexbieg/alux/internal/agent"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/sandbox"
 	"github.com/alexbieg/alux/internal/shell"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 // foregroundLimit is how long a command holds the turn, unless it asks for longer, before it is held for the agent to decide on.
@@ -40,16 +41,16 @@ var repeatArg = map[string]any{"type": "boolean", "description": "Wake me every 
 	"it exits: the way to keep an eye on long work and its progress every few minutes without re-arming. Each " +
 	"check-in brings the output since the last one."}
 
-func strict(name, description string, properties map[string]any, required []string) anthropic.ToolUnionParam {
-	return anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{
+func strict(name, description string, properties map[string]any, required []string) llm.ToolSpec {
+	return llm.ToolSpec{
 		Name:        name,
-		Description: anthropic.String(description),
-		InputSchema: anthropic.ToolInputSchemaParam{
-			Properties:  properties,
-			Required:    required,
-			ExtraFields: map[string]any{"additionalProperties": false},
+		Description: description,
+		Schema: map[string]any{
+			"properties":           properties,
+			"required":             required,
+			"additionalProperties": false,
 		},
-	}}
+	}
 }
 
 var idArg = map[string]any{
@@ -58,8 +59,8 @@ var idArg = map[string]any{
 }
 
 // Tools are the background-process tools. bash is not among them: it gains adoption through the handler.
-func (r *Registry) Tools() []anthropic.ToolUnionParam {
-	return []anthropic.ToolUnionParam{
+func (r *Registry) Tools() []llm.ToolSpec {
+	return []llm.ToolSpec{
 		strict("run_background",
 			"Start a shell command that keeps running after this tool returns, and get back a process id instead of "+
 				"output. Use it for anything with no natural end — a dev server, a file watcher, a tail — and for work you "+
@@ -143,22 +144,23 @@ func (r *Registry) Tools() []anthropic.ToolUnionParam {
 }
 
 // BashTool is the main agent's bash: the shared schema, plus seconds, which only a shell that holds rather than kills can honour.
-func (r *Registry) BashTool() *anthropic.ToolParam {
+func (r *Registry) BashTool() llm.ToolSpec {
 	base := agent.BashTool()
 	props := map[string]any{}
-	for k, v := range base.InputSchema.Properties.(map[string]any) {
+	for k, v := range base.Schema["properties"].(map[string]any) {
 		props[k] = v
 	}
 	props["seconds"] = map[string]any{"type": "integer", "description": "How long to hold the turn for it, " +
 		"default 120, at most 600. Give more for a test suite or build you know is long and whose result you need " +
 		"next; past it the command is held, not killed."}
-	t := *base
-	t.Description = anthropic.String("Run a command in your bash shell and get back its combined output and exit " +
+	t := base
+	t.Description = "Run a command in your bash shell and get back its combined output and exit " +
 		"status. The shell persists between calls: a directory change, a variable, a function or an alias carries over. " +
 		"A command still running after seconds is held, not killed, for you to background or kill; the next call then " +
-		"gets a new shell.")
-	t.InputSchema.Properties = props
-	return &t
+		"gets a new shell."
+	t.Schema = maps.Clone(base.Schema)
+	t.Schema["properties"] = props
+	return t
 }
 
 func (w Wake) describe() string {
@@ -221,7 +223,7 @@ func kindOf(p *Proc) agent.ToolKind {
 	return agent.KindBash
 }
 
-func (r *Registry) runStart(ctx context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+func (r *Registry) runStart(ctx context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 	var in struct {
 		Command  string `json:"command"`
 		CheckIn  int    `json:"check_in"`
@@ -231,26 +233,26 @@ func (r *Registry) runStart(ctx context.Context, call agent.Call, cb agent.Callb
 		Sandbox  *bool  `json:"sandbox"`
 	}
 	if err := json.Unmarshal(call.Input, &in); err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
 	if strings.TrimSpace(in.Command) == "" {
-		return anthropic.NewToolResultBlock(call.ID, "command is required", true)
+		return llm.TextResult(call.ID, "command is required", true)
 	}
 	wake, err := r.wakeOf(in.CheckIn, in.Until, in.Repeat)
 	if err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
 	if in.Lifetime != lifetimeFinite && in.Lifetime != lifetimeOngoing {
-		return anthropic.NewToolResultBlock(call.ID, `lifetime is required: "finite" for a command that ends on its own, `+
+		return llm.TextResult(call.ID, `lifetime is required: "finite" for a command that ends on its own, `+
 			`"ongoing" for one that runs until it is stopped`, true)
 	}
 
 	label := "$ " + in.Command + " &"
 	if cb.Approve != nil && !cb.Approve(ctx, label, "") {
-		return anthropic.NewToolResultBlock(call.ID, "User declined this command.", true)
+		return llm.TextResult(call.ID, "User declined this command.", true)
 	}
 	if ctx.Err() != nil {
-		return anthropic.NewToolResultBlock(call.ID, "Interrupted by the user.", true)
+		return llm.TextResult(call.ID, "Interrupted by the user.", true)
 	}
 
 	// Announced before it starts, like any other tool, which is also what gives the box the call id
@@ -261,7 +263,7 @@ func (r *Registry) runStart(ctx context.Context, call agent.Call, cb agent.Callb
 	p, err := StartAt(r.Context(), in.Command, wrapOf(ctx), whereOf(ctx, in.Sandbox))
 	if err != nil {
 		toolResult(cb, call.ID, head, err.Error(), agent.KindBash)
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
 	if in.Lifetime == lifetimeFinite {
 		r.keepAwake(p)
@@ -272,10 +274,10 @@ func (r *Registry) runStart(ctx context.Context, call agent.Call, cb agent.Callb
 	out := fmt.Sprintf("Started as proc %d. You will be woken %s. Carry on with other work, or end your turn if "+
 		"there is none.", id, wake.describe())
 	toolResult(cb, call.ID, head, out, agent.KindBash)
-	return anthropic.NewToolResultBlock(call.ID, out, false)
+	return llm.TextResult(call.ID, out, false)
 }
 
-func (r *Registry) runOutput(_ context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+func (r *Registry) runOutput(_ context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 	p, bad := r.resolve(call)
 	if bad != nil {
 		return *bad
@@ -294,10 +296,10 @@ func (r *Registry) runOutput(_ context.Context, call agent.Call, cb agent.Callba
 	}
 	out = p.hint(out)
 	toolResult(cb, call.ID, label, out, kindOf(p))
-	return anthropic.NewToolResultBlock(call.ID, out, false)
+	return llm.TextResult(call.ID, out, false)
 }
 
-func (r *Registry) runKill(ctx context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+func (r *Registry) runKill(ctx context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 	p, bad := r.resolve(call)
 	if bad != nil {
 		return *bad
@@ -307,16 +309,16 @@ func (r *Registry) runKill(ctx context.Context, call agent.Call, cb agent.Callba
 	if p.Exited() {
 		out := fmt.Sprintf("proc %d had already finished — %s.", p.ID, p.Status())
 		toolResult(cb, call.ID, label, out, kindOf(p))
-		return anthropic.NewToolResultBlock(call.ID, out, false)
+		return llm.TextResult(call.ID, out, false)
 	}
 	if cb.Approve != nil && !cb.Approve(ctx, label+" — "+p.Command, "") {
-		return anthropic.NewToolResultBlock(call.ID, "User declined this kill.", true)
+		return llm.TextResult(call.ID, "User declined this kill.", true)
 	}
 
 	p.Kill()
 	out := fmt.Sprintf("Killed proc %d (%s).", p.ID, p.Command)
 	toolResult(cb, call.ID, label, out, kindOf(p))
-	return anthropic.NewToolResultBlock(call.ID, out, false)
+	return llm.TextResult(call.ID, out, false)
 }
 
 // pattern compiles an optional regular expression argument, naming the argument when it does not compile.
@@ -331,7 +333,7 @@ func pattern(arg, expr string) (*regexp.Regexp, error) {
 	return re, nil
 }
 
-func (r *Registry) runPoll(ctx context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+func (r *Registry) runPoll(ctx context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 	var in struct {
 		Command     string `json:"command"`
 		Every       int    `json:"every"`
@@ -345,21 +347,21 @@ func (r *Registry) runPoll(ctx context.Context, call agent.Call, cb agent.Callba
 		Sandbox     *bool  `json:"sandbox"`
 	}
 	if err := json.Unmarshal(call.Input, &in); err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
 	if strings.TrimSpace(in.Command) == "" {
-		return anthropic.NewToolResultBlock(call.ID, "command is required", true)
+		return llm.TextResult(call.ID, "command is required", true)
 	}
 	foreground := in.Background != nil && !*in.Background
 	var wake Wake
 	if !foreground {
 		var err error
 		if wake, err = r.wakeOf(in.CheckIn, "", in.Repeat); err != nil {
-			return anthropic.NewToolResultBlock(call.ID, err.Error()+"; or set background false to wait for it here", true)
+			return llm.TextResult(call.ID, err.Error()+"; or set background false to wait for it here", true)
 		}
 	}
 	if in.Until != "" && in.While != "" {
-		return anthropic.NewToolResultBlock(call.ID, "give until or while, not both", true)
+		return llm.TextResult(call.ID, "give until or while, not both", true)
 	}
 	s := Poll{Check: in.Command, Every: defaultPollEvery, For: defaultPollFor, At: whereOf(ctx, in.Sandbox)}
 	if pinned, ok := agent.GhRead(in.Command); ok && oneOff(in.Sandbox) {
@@ -369,35 +371,35 @@ func (r *Registry) runPoll(ctx context.Context, call agent.Call, cb agent.Callba
 		s.Every = time.Duration(in.Every) * time.Second
 	}
 	if s.Every < minPollEvery {
-		return anthropic.NewToolResultBlock(call.ID, fmt.Sprintf("every must be at least %d seconds", int(minPollEvery.Seconds())), true)
+		return llm.TextResult(call.ID, fmt.Sprintf("every must be at least %d seconds", int(minPollEvery.Seconds())), true)
 	}
 	if in.Seconds != 0 {
 		s.For = min(time.Duration(in.Seconds)*time.Second, maxPollFor)
 	}
 	var err error
 	if s.Until, err = pattern("until", in.Until); err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
 	if s.While, err = pattern("while", in.While); err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
 	if s.Unreachable, err = pattern("unreachable", in.Unreachable); err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
 
 	label := s.describe()
 	if cb.Approve != nil && !cb.Approve(ctx, label, "") {
-		return anthropic.NewToolResultBlock(call.ID, "User declined this command.", true)
+		return llm.TextResult(call.ID, "User declined this command.", true)
 	}
 	if ctx.Err() != nil {
-		return anthropic.NewToolResultBlock(call.ID, "Interrupted by the user.", true)
+		return llm.TextResult(call.ID, "Interrupted by the user.", true)
 	}
 	if foreground {
 		toolStart(cb, call.ID, label, agent.KindPoll)
 		p := StartPoll(r.Context(), s, wrapOf(ctx))
 		out := r.holdTurn(ctx, call.ID, p, foregroundLimit)
 		toolResult(cb, call.ID, label, out, agent.KindPoll)
-		return anthropic.NewToolResultBlock(call.ID, out, false)
+		return llm.TextResult(call.ID, out, false)
 	}
 	head := withWake(label, wake)
 	toolStart(cb, call.ID, head, agent.KindPoll)
@@ -425,12 +427,12 @@ func (r *Registry) runPoll(ctx context.Context, call agent.Call, cb agent.Callba
 	case <-timer.C:
 	}
 	toolResult(cb, call.ID, head, out, agent.KindPoll)
-	return anthropic.NewToolResultBlock(call.ID, out, false)
+	return llm.TextResult(call.ID, out, false)
 }
 
 const firstCheckMargin = 5 * time.Second
 
-func (r *Registry) runBackground(_ context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+func (r *Registry) runBackground(_ context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 	p, bad := r.resolve(call)
 	if bad != nil {
 		return *bad
@@ -441,11 +443,11 @@ func (r *Registry) runBackground(_ context.Context, call agent.Call, cb agent.Ca
 		Repeat  bool   `json:"repeat"`
 	}
 	if err := json.Unmarshal(call.Input, &in); err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
 	wake, err := r.wakeOf(in.CheckIn, in.Until, in.Repeat)
 	if err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
 	label := withWake(fmt.Sprintf("background proc %d", p.ID), wake)
 	var out string
@@ -457,7 +459,7 @@ func (r *Registry) runBackground(_ context.Context, call agent.Call, cb agent.Ca
 		out = strings.TrimSpace(out)
 	}
 	toolResult(cb, call.ID, label, out, kindOf(p))
-	return anthropic.NewToolResultBlock(call.ID, out, false)
+	return llm.TextResult(call.ID, out, false)
 }
 
 // stillRunning is the status line for a held process, with the choices that apply to it.
@@ -470,16 +472,16 @@ func (r *Registry) stillRunning(p *Proc) string {
 
 // resolve reads the id argument and finds its process, returning the block that answers the call
 // when it cannot. The error names what is running: a model guessing at an id should see the list.
-func (r *Registry) resolve(call agent.Call) (*Proc, *anthropic.ContentBlockParamUnion) {
+func (r *Registry) resolve(call agent.Call) (*Proc, *llm.Block) {
 	var in struct {
 		ID int `json:"id"`
 	}
 	if err := json.Unmarshal(call.Input, &in); err != nil {
-		return nil, block(anthropic.NewToolResultBlock(call.ID, err.Error(), true))
+		return nil, block(llm.TextResult(call.ID, err.Error(), true))
 	}
 	p, ok := r.Get(in.ID)
 	if !ok {
-		return nil, block(anthropic.NewToolResultBlock(call.ID,
+		return nil, block(llm.TextResult(call.ID,
 			fmt.Sprintf("There is no proc %d. %s", in.ID, r.describeRunning()), true))
 	}
 	return p, nil
@@ -497,7 +499,7 @@ func (r *Registry) describeRunning() string {
 	return "Still running: " + strings.Join(names, ", ") + "."
 }
 
-func block(b anthropic.ContentBlockParamUnion) *anthropic.ContentBlockParamUnion { return &b }
+func block(b llm.Block) *llm.Block { return &b }
 
 // oneOff is a call that asked to run outside the sandbox, which never shares the live shell.
 func oneOff(sandboxArg *bool) bool { return sandboxArg != nil && !*sandboxArg }
@@ -526,7 +528,7 @@ func (p *Proc) hint(out string) string { return p.wrap.Hint(out) }
 
 // Bash is the foreground shell; at the limit it holds the command for the agent instead of killing it.
 func (r *Registry) Bash() agent.Handler {
-	return func(ctx context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+	return func(ctx context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 		var in struct {
 			Command string `json:"command"`
 			Restart bool   `json:"restart"`
@@ -536,15 +538,15 @@ func (r *Registry) Bash() agent.Handler {
 			Sandbox *bool  `json:"sandbox"`
 		}
 		if err := json.Unmarshal(call.Input, &in); err != nil {
-			return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+			return llm.TextResult(call.ID, err.Error(), true)
 		}
 		sh, live := shell.From(ctx)
 		if in.Restart {
 			if !live {
-				return anthropic.NewToolResultBlock(call.ID, "There is no shell to restart; every call gets a fresh one.", false)
+				return llm.TextResult(call.ID, "There is no shell to restart; every call gets a fresh one.", false)
 			}
 			sh.Restart()
-			return anthropic.NewToolResultBlock(call.ID, "Shell restarted at "+sh.Root()+".", false)
+			return llm.TextResult(call.ID, "Shell restarted at "+sh.Root()+".", false)
 		}
 		limit := foregroundLimit
 		if in.Seconds > 0 {
@@ -553,10 +555,10 @@ func (r *Registry) Bash() agent.Handler {
 
 		label := "$ " + in.Command
 		if cb.Approve != nil && !cb.Approve(ctx, label, "") {
-			return anthropic.NewToolResultBlock(call.ID, "User declined this command.", true)
+			return llm.TextResult(call.ID, "User declined this command.", true)
 		}
 		if ctx.Err() != nil {
-			return anthropic.NewToolResultBlock(call.ID, "Interrupted by the user.", true)
+			return llm.TextResult(call.ID, "Interrupted by the user.", true)
 		}
 		toolStart(cb, call.ID, label, agent.KindBash)
 
@@ -570,13 +572,13 @@ func (r *Registry) Bash() agent.Handler {
 		}
 		if err != nil {
 			toolResult(cb, call.ID, label, err.Error(), agent.KindBash)
-			return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+			return llm.TextResult(call.ID, err.Error(), true)
 		}
 		p.SetLines(agent.Lines(in.Head, in.Tail))
 
 		out := r.holdTurn(ctx, call.ID, p, limit)
 		toolResult(cb, call.ID, label, out, agent.KindBash)
-		return anthropic.NewToolResultBlock(call.ID, out, false)
+		return llm.TextResult(call.ID, out, false)
 	}
 }
 

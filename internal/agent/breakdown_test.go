@@ -6,14 +6,15 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/anthropics/anthropic-sdk-go"
 )
 
-func namedTool(name string) anthropic.ToolUnionParam {
-	return anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{
+func namedTool(name string) llm.ToolSpec {
+	return llm.ToolSpec{
 		Name:        name,
-		Description: anthropic.String(strings.Repeat("schema prose ", 20)),
-	}}
+		Description: strings.Repeat("schema prose ", 20),
+	}
 }
 
 // A breakdown whose rows do not add up to the total is worse than none: it invites the reader to
@@ -22,8 +23,8 @@ func namedTool(name string) anthropic.ToolUnionParam {
 func TestBreakdownRowsAddUpToTheTotal(t *testing.T) {
 	a, _ := testAgent(t)
 	a.System = strings.Repeat("standing instructions. ", 50)
-	a.Tools = func() []anthropic.ToolUnionParam {
-		return []anthropic.ToolUnionParam{namedTool("grep"), namedTool("mcp__notes__search")}
+	a.Tools = func() []llm.ToolSpec {
+		return []llm.ToolSpec{namedTool("grep"), namedTool("mcp__notes__search")}
 	}
 
 	report, err := a.Breakdown(context.Background(), user("hello"))
@@ -44,8 +45,8 @@ func TestBreakdownRowsAddUpToTheTotal(t *testing.T) {
 // request, and turning that server off is the lever the numbers are meant to justify.
 func TestBreakdownSeparatesEachMcpServerFromTheBuiltins(t *testing.T) {
 	a, _ := testAgent(t)
-	a.Tools = func() []anthropic.ToolUnionParam {
-		return []anthropic.ToolUnionParam{
+	a.Tools = func() []llm.ToolSpec {
+		return []llm.ToolSpec{
 			namedTool("grep"),
 			namedTool("vault_record_read"),
 			namedTool("mcp__notes__search"),

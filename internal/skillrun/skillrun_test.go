@@ -10,9 +10,9 @@ import (
 	"testing"
 
 	"github.com/alexbieg/alux/internal/agent"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/skills"
 	"github.com/alexbieg/alux/internal/taint"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 const probe = `schema: 2
@@ -45,10 +45,10 @@ func host(t *testing.T, files map[string]string, offered ...string) (*Host, *age
 			t.Fatal(err)
 		}
 	}
-	a := &agent.Agent{Tools: func() []anthropic.ToolUnionParam {
-		var tools []anthropic.ToolUnionParam
+	a := &agent.Agent{Tools: func() []llm.ToolSpec {
+		var tools []llm.ToolSpec
 		for _, name := range offered {
-			tools = append(tools, anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{Name: name}})
+			tools = append(tools, llm.ToolSpec{Name: name})
 		}
 		return tools
 	}}
@@ -74,8 +74,8 @@ func TestOnlyAUserStartedRunPreapprovesItsDeclaredTools(t *testing.T) {
 	}
 
 	res := a.Handlers[StartTool](t.Context(), agent.Call{ID: "c1", Name: StartTool, Input: []byte(`{"skill":"probe","inputs":{"topic":"yaml"}}`)}, agent.Callbacks{})
-	if res.OfToolResult.IsError.Or(false) {
-		t.Fatalf("start_skill refused: %+v", res.OfToolResult.Content)
+	if res.IsError {
+		t.Fatalf("start_skill refused: %+v", res.Content)
 	}
 	if a.Preapproved("glob") || a.Preapproved("grep") || a.PreapprovedStep(stepPrefix+"1") {
 		t.Error("a model-started run must preapprove nothing")
@@ -126,8 +126,8 @@ func TestStartSkillRefusesANameOutsideTheSkillDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	res := a.Handlers[StartTool](t.Context(), agent.Call{ID: "c1", Name: StartTool, Input: []byte(`{"skill":"../` + filepath.Base(filepath.Dir(outside)) + `/probe","inputs":{"topic":"x"}}`)}, agent.Callbacks{})
-	if !res.OfToolResult.IsError.Or(false) || !strings.Contains(res.OfToolResult.Content[0].OfText.Text, "not a skill name") {
-		t.Errorf("a path in the skill name must be refused, got %+v", res.OfToolResult.Content)
+	if !res.IsError || !strings.Contains(res.Content[0].Text, "not a skill name") {
+		t.Errorf("a path in the skill name must be refused, got %+v", res.Content)
 	}
 }
 
@@ -167,8 +167,8 @@ func TestADispatchCountsWhenItsRunLandsNotWhenTheCallReturns(t *testing.T) {
 		return "absent"
 	}
 
-	h.Observe(dispatch, anthropic.NewToolResultBlock("d1", "Started in the background as run 1", false))
-	h.Observe(dispatch, anthropic.NewToolResultBlock("d1", "Started in the background as run 2", false))
+	h.Observe(dispatch, llm.TextResult("d1", "Started in the background as run 1", false))
+	h.Observe(dispatch, llm.TextResult("d1", "Started in the background as run 2", false))
 	if got := state("dispatch"); got != "pending" {
 		t.Fatalf("two dispatches that only started already count: dispatch is %s", got)
 	}
@@ -217,7 +217,7 @@ func TestObserveGivesABashCallTheCommandsHoldRulesSee(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.Observe(agent.Call{ID: "b1", Name: "bash", Input: []byte(`{"command":"cd d && jj diff -r y"}`)},
-		anthropic.NewToolResultBlock("b1", "", false))
+		llm.TextResult("b1", "", false))
 	_, res, _ := h.check()
 	for _, n := range res.Nodes {
 		if n.Name == "diff" && n.State != skills.Done {
@@ -297,7 +297,7 @@ func TestAPollCountsOnceItsEndIsLoggedUnderTheIdItsCallStarted(t *testing.T) {
 		return skills.NodeResult{}
 	}
 
-	h.Observe(agent.Call{ID: "p1", Name: "poll", Input: []byte(`{"command":"gh pr checks"}`)}, anthropic.NewToolResultBlock("p1", "Polling as proc 7", false))
+	h.Observe(agent.Call{ID: "p1", Name: "poll", Input: []byte(`{"command":"gh pr checks"}`)}, llm.TextResult("p1", "Polling as proc 7", false))
 	if got := wait(); got.State != skills.Pending || !slices.Contains(got.Missing, "poll 7 still running") {
 		t.Fatalf("a poll only started counts: %+v", got)
 	}
@@ -330,8 +330,8 @@ func TestTheToolsStayTheSameAsARunOpensAndCloses(t *testing.T) {
 		call := func(name, input string) {
 			c := agent.Call{ID: name, Name: name, Input: []byte(input)}
 			res := a.Handlers[name](t.Context(), c, agent.Callbacks{})
-			if res.OfToolResult.IsError.Or(false) {
-				t.Fatalf("%s refused: %+v", name, res.OfToolResult.Content)
+			if res.IsError {
+				t.Fatalf("%s refused: %+v", name, res.Content)
 			}
 			h.Observe(c, res)
 		}
@@ -345,7 +345,7 @@ func TestTheToolsStayTheSameAsARunOpensAndCloses(t *testing.T) {
 			call(StartTool, `{"skill":"probe","inputs":{"topic":"yaml"}}`)
 		}
 		open := snapshot()
-		h.Observe(agent.Call{ID: "g", Name: "glob", Input: []byte(`{}`)}, anthropic.NewToolResultBlock("g", "", false))
+		h.Observe(agent.Call{ID: "g", Name: "glob", Input: []byte(`{}`)}, llm.TextResult("g", "", false))
 		call(FinishTool, `{}`)
 		if _, ok := h.Open(); ok {
 			t.Fatal("finish_skill did not close the run")
@@ -370,8 +370,8 @@ func TestSkillToolsCalledInTheWrongStateAreRefused(t *testing.T) {
 	refused := func(name, input, want string) {
 		t.Helper()
 		res := a.Handlers[name](t.Context(), agent.Call{ID: "c", Name: name, Input: []byte(input)}, agent.Callbacks{})
-		if !res.OfToolResult.IsError.Or(false) || !strings.Contains(res.OfToolResult.Content[0].OfText.Text, want) {
-			t.Errorf("%s %s: want an error saying %q, got %+v", name, input, want, res.OfToolResult.Content)
+		if !res.IsError || !strings.Contains(res.Content[0].Text, want) {
+			t.Errorf("%s %s: want an error saying %q, got %+v", name, input, want, res.Content)
 		}
 	}
 	refused(FinishTool, `{}`, "No skill run is open.")
@@ -390,7 +390,7 @@ func TestSkillToolsCalledInTheWrongStateAreRefused(t *testing.T) {
 func finishSkill(t *testing.T, a *agent.Agent, input string) (string, bool) {
 	t.Helper()
 	res := a.Handlers[FinishTool](t.Context(), agent.Call{ID: "f", Name: FinishTool, Input: []byte(input)}, agent.Callbacks{})
-	return resultText(res), res.OfToolResult.IsError.Or(false)
+	return resultText(res), res.IsError
 }
 
 func TestAWaivedRequiredStepLetsFinishSkillCloseAndIsReported(t *testing.T) {
@@ -433,8 +433,8 @@ func toolNames(a *agent.Agent) []string { return names(a.Tools()) }
 
 func startDescription(a *agent.Agent) string {
 	for _, tool := range a.Tools() {
-		if tool.OfTool != nil && tool.OfTool.Name == StartTool {
-			return tool.OfTool.Description.Value
+		if tool.Builtin == "" && tool.Name == StartTool {
+			return tool.Description
 		}
 	}
 	return ""

@@ -16,6 +16,7 @@ import (
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/events"
 	"github.com/alexbieg/alux/internal/guardian"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/mockapi"
 	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/anthropics/anthropic-sdk-go/option"
@@ -65,9 +66,9 @@ func paired() *Definition {
 		Name:        "driver",
 		Description: "test driver",
 		System:      func() string { return drivingSystem },
-		Tools: func() []anthropic.ToolUnionParam {
+		Tools: func() []llm.ToolSpec {
 			text := map[string]any{"type": "string"}
-			return []anthropic.ToolUnionParam{
+			return []llm.ToolSpec{
 				strict("note", "record something", map[string]any{"text": text}, []string{"text"}),
 				strict("grep", "search", map[string]any{"pattern": text}, []string{"pattern"}),
 				strict("bash", "run", map[string]any{"command": text}, []string{"command"}),
@@ -75,31 +76,31 @@ func paired() *Definition {
 			}
 		},
 		Handlers: map[string]agent.Handler{
-			"note": func(_ context.Context, call agent.Call, _ agent.Callbacks) anthropic.ContentBlockParamUnion {
-				return anthropic.NewToolResultBlock(call.ID, "noted", false)
+			"note": func(_ context.Context, call agent.Call, _ agent.Callbacks) llm.Block {
+				return llm.TextResult(call.ID, "noted", false)
 			},
-			"grep": func(_ context.Context, call agent.Call, _ agent.Callbacks) anthropic.ContentBlockParamUnion {
-				return anthropic.NewToolResultBlock(call.ID, "SEARCH-RESULT-BODY", false)
+			"grep": func(_ context.Context, call agent.Call, _ agent.Callbacks) llm.Block {
+				return llm.TextResult(call.ID, "SEARCH-RESULT-BODY", false)
 			},
-			"bash": func(_ context.Context, call agent.Call, _ agent.Callbacks) anthropic.ContentBlockParamUnion {
+			"bash": func(_ context.Context, call agent.Call, _ agent.Callbacks) llm.Block {
 				var lines []string
 				for i := 1; i <= 40; i++ {
 					lines = append(lines, fmt.Sprintf("L%02d", i))
 				}
-				return anthropic.NewToolResultBlock(call.ID, strings.Join(lines, "\n")+"\n[exit 1]", false)
+				return llm.TextResult(call.ID, strings.Join(lines, "\n")+"\n[exit 1]", false)
 			},
-			"str_replace_based_edit_tool": func(_ context.Context, call agent.Call, _ agent.Callbacks) anthropic.ContentBlockParamUnion {
+			"str_replace_based_edit_tool": func(_ context.Context, call agent.Call, _ agent.Callbacks) llm.Block {
 				var in struct{ Command, Path, File_text string }
 				_ = json.Unmarshal(call.Input, &in)
 				switch in.Command {
 				case "view":
-					return anthropic.NewToolResultBlock(call.ID, "READ-RESULT-BODY", false)
+					return llm.TextResult(call.ID, "READ-RESULT-BODY", false)
 				case "create":
 					if filepath.IsAbs(in.Path) {
 						_ = os.WriteFile(in.Path, []byte(in.File_text), 0o644)
 					}
 				}
-				return anthropic.NewToolResultBlock(call.ID, "edited", false)
+				return llm.TextResult(call.ID, "edited", false)
 			},
 		},
 		Model:    func() string { return "mock" },
@@ -110,7 +111,7 @@ func paired() *Definition {
 			Def: &Definition{
 				Name:     "navigator",
 				System:   func() string { return navigatingSystem },
-				Tools:    func() []anthropic.ToolUnionParam { return nil },
+				Tools:    func() []llm.ToolSpec { return nil },
 				Model:    func() string { return "mock" },
 				MaxSteps: 1,
 				Commands: lookOnly("navigator"),
@@ -126,13 +127,13 @@ func withPlanner(def *Definition) *Definition {
 	def.Peer.Planner = &Definition{
 		Name:   "navigator",
 		System: func() string { return planningSystem },
-		Tools: func() []anthropic.ToolUnionParam {
-			return []anthropic.ToolUnionParam{strict("grep", "search",
+		Tools: func() []llm.ToolSpec {
+			return []llm.ToolSpec{strict("grep", "search",
 				map[string]any{"pattern": map[string]any{"type": "string"}}, []string{"pattern"})}
 		},
 		Handlers: map[string]agent.Handler{
-			"grep": func(_ context.Context, call agent.Call, _ agent.Callbacks) anthropic.ContentBlockParamUnion {
-				return anthropic.NewToolResultBlock(call.ID, "PLANNING-READ-RESULT", false)
+			"grep": func(_ context.Context, call agent.Call, _ agent.Callbacks) llm.Block {
+				return llm.TextResult(call.ID, "PLANNING-READ-RESULT", false)
 			},
 		},
 		Model:    func() string { return "mock" },
@@ -845,7 +846,7 @@ func TestThePlannerOnlyReads(t *testing.T) {
 	planner := Planner(root)
 	var names []string
 	for _, tool := range planner.Tools() {
-		names = append(names, *tool.GetName())
+		names = append(names, tool.Name)
 	}
 	if strings.Join(names, ",") != "str_replace_based_edit_tool,glob,grep" {
 		t.Errorf("the planner offers %v", names)
@@ -858,7 +859,7 @@ func TestThePlannerOnlyReads(t *testing.T) {
 		ID: "c1", Name: "str_replace_based_edit_tool",
 		Input: json.RawMessage(`{"command":"create","path":"` + path + `","file_text":"x"}`),
 	}, agent.Callbacks{})
-	if !res.OfToolResult.IsError.Or(false) {
+	if !res.IsError {
 		t.Error("the planner's editor accepted a write")
 	}
 	if _, err := os.Stat(path); err == nil {

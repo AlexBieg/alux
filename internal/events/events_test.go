@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/alexbieg/alux/internal/agent"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/mockapi"
 	"github.com/alexbieg/alux/internal/records"
 	"github.com/anthropics/anthropic-sdk-go"
@@ -42,7 +43,7 @@ func TestARequestEventWritesEveryTokenFieldEvenAtZeroAndAToolEventWritesNone(t *
 	var cb agent.Callbacks
 	log.Watch(&cb, Who{Agent: "coder"})
 	cb.OnRequest(agent.Request{Model: "m", Usage: agent.Usage{Prompt: 5, Output: 2}, StopReason: "end_turn"})
-	cb.OnCall(agent.Call{ID: "t1", Name: "probe"}, anthropic.NewToolResultBlock("t1", "done", false))
+	cb.OnCall(agent.Call{ID: "t1", Name: "probe"}, llm.TextResult("t1", "done", false))
 
 	got := lines(t, log)
 	if len(got) != 2 {
@@ -98,9 +99,9 @@ func TestAHeldCallWritesAHoldEventWithTheRuleID(t *testing.T) {
 
 	ran := false
 	a := &agent.Agent{Standing: agent.NewRuleInjector(""), Handlers: map[string]agent.Handler{
-		"probe": func(_ context.Context, call agent.Call, _ agent.Callbacks) anthropic.ContentBlockParamUnion {
+		"probe": func(_ context.Context, call agent.Call, _ agent.Callbacks) llm.Block {
 			ran = true
-			return anthropic.NewToolResultBlock(call.ID, "done", false)
+			return llm.TextResult(call.ID, "done", false)
 		},
 	}}
 	log := New(t.TempDir(), "sess1")

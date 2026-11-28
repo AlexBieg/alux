@@ -5,8 +5,8 @@ import (
 
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/guardian"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/project"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 // Verifier is research's read-only toolset plus the browser, for checking a UI change against a running app.
@@ -65,7 +65,7 @@ func verifierPrompt(dir string) string {
 	return strings.Join(parts, "\n")
 }
 
-func verifierTools() []anthropic.ToolUnionParam {
+func verifierTools() []llm.ToolSpec {
 	tools := append(readOnlyTools(), agent.RecordReadTools()...)
 	tools = append(tools, agent.SubagentRecordTools()...)
 	return append(tools, agent.BrowserTools()...)

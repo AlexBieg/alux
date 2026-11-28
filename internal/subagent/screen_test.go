@@ -14,8 +14,8 @@ import (
 
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/guardian"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/mockapi"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 // Every agent alux ships, shell or not, says what its work involves, under its own name.
@@ -78,9 +78,9 @@ func shellAgent(background bool) *Definition {
 	def := echo(background)
 	def.Name = "shell"
 	def.Commands = &guardian.Criteria{Agent: "shell", Allowed: []guardian.Category{guardian.Read, guardian.Build, guardian.Edit}, Threshold: 0.32}
-	def.Handlers = map[string]agent.Handler{"bash": func(_ context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+	def.Handlers = map[string]agent.Handler{"bash": func(_ context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 		cb.OnToolResult(call.ID, "$ ran", "SHELL-RAN", agent.KindBash)
-		return anthropic.NewToolResultBlock(call.ID, "SHELL-RAN", false)
+		return llm.TextResult(call.ID, "SHELL-RAN", false)
 	}}
 	return def
 }

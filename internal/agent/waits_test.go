@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/mockapi"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 func TestSleepLoopsAreRecognisedAndOtherSleepsAreNot(t *testing.T) {
@@ -34,8 +34,8 @@ func TestSleepLoopsAreRecognisedAndOtherSleepsAreNot(t *testing.T) {
 }
 
 func withPoll(a *Agent) {
-	a.Tools = func() []anthropic.ToolUnionParam {
-		return []anthropic.ToolUnionParam{{OfTool: &anthropic.ToolParam{Name: pollTool}}}
+	a.Tools = func() []llm.ToolSpec {
+		return []llm.ToolSpec{{Name: pollTool}}
 	}
 }
 

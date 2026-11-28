@@ -125,7 +125,7 @@ func TestPRDetailAddsTheDraftedReviewAndThreadsOnlyWhenTheyApply(t *testing.T) {
 		p.gql = gql(tc.detail)
 		p.now = time.Now
 		res := p.runDetail(context.Background(), call(tc.input), agent.Callbacks{})
-		text := res.OfToolResult.Content[0].OfText.Text
+		text := res.Content[0].Text
 		if isError(res) {
 			t.Fatalf("%s: %s", tc.name, text)
 		}
@@ -168,7 +168,7 @@ func TestPRDetailShowsThePREnvironmentWhenTheRepoHasReviewApps(t *testing.T) {
 				return []byte(noDraft), nil
 			}}
 		res := p.runDetail(context.Background(), call(`{"number":42}`), agent.Callbacks{})
-		text := res.OfToolResult.Content[0].OfText.Text
+		text := res.Content[0].Text
 		if isError(res) {
 			t.Fatalf("%s: %s", tc.name, text)
 		}

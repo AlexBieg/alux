@@ -10,25 +10,25 @@ import (
 	"strings"
 
 	"github.com/alexbieg/alux/internal/agent"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/reviewstore"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 const submitFindingsTool = "submit_findings"
 
 // SubmitTools is for reviewer subagents only: it is not in Tools or DraftTools, so the main agent never has it.
-func (p *Poller) SubmitTools() []anthropic.ToolUnionParam {
-	return []anthropic.ToolUnionParam{{OfTool: &anthropic.ToolParam{
+func (p *Poller) SubmitTools() []llm.ToolSpec {
+	return []llm.ToolSpec{{
 		Name: submitFindingsTool,
-		Description: anthropic.String("Submit every finding of your review of a pull request. Each finding's anchor is checked " +
+		Description: "Submit every finding of your review of a pull request. Each finding's anchor is checked " +
 			"against the PR's diff and against the file at the PR's head before anything is stored: a path the PR does not " +
 			"change, a bad severity or line range, a line past the end of the file, lines on a file the PR deletes, or an empty " +
 			"problem, impact, evidence or fix refuses the whole call with every problem listed. Fix them and call again with " +
 			"every finding; a call replaces your earlier submission for the PR at this head. Pass an empty list when you have " +
 			"no findings. A line range with no line in the diff is stored and reported as off the diff. Lines are the file's " +
-			"line numbers in the PR's new code; omit them for a finding about the whole file."),
-		InputSchema: anthropic.ToolInputSchemaParam{
-			Properties: map[string]any{
+			"line numbers in the PR's new code; omit them for a finding about the whole file.",
+		Schema: map[string]any{
+			"properties": map[string]any{
 				"number":  map[string]any{"type": "integer", "description": "The PR number."},
 				"repo":    map[string]any{"type": "string", "description": "owner/name. Optional when only one repo is configured."},
 				"persona": map[string]any{"type": "string", "description": "Your persona, as lowercase letters, digits and dashes."},
@@ -52,17 +52,17 @@ func (p *Poller) SubmitTools() []anthropic.ToolUnionParam {
 					},
 				},
 			},
-			Required:    []string{"number", "persona", "findings"},
-			ExtraFields: map[string]any{"additionalProperties": false},
+			"required":             []string{"number", "persona", "findings"},
+			"additionalProperties": false,
 		},
-	}}}
+	}}
 }
 
 func (p *Poller) SubmitHandlers() map[string]agent.Handler {
 	return map[string]agent.Handler{submitFindingsTool: p.runSubmitFindings}
 }
 
-func (p *Poller) runSubmitFindings(ctx context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+func (p *Poller) runSubmitFindings(ctx context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 	var in struct {
 		prTarget
 		Persona  string `json:"persona"`
@@ -79,7 +79,7 @@ func (p *Poller) runSubmitFindings(ctx context.Context, call agent.Call, cb agen
 		} `json:"findings"`
 	}
 	if err := decodeStrict(call.Input, &in); err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
 	findings := make([]reviewstore.Finding, len(in.Findings))
 	for i, f := range in.Findings {

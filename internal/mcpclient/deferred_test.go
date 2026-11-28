@@ -9,15 +9,15 @@ func TestMainToolsDefersOnlyNamedServersAndLeavesToolsUntouched(t *testing.T) {
 
 	deferred := map[string]bool{}
 	for _, def := range m.MainTools([]string{"notes"}) {
-		deferred[def.OfTool.Name] = def.OfTool.DeferLoading.Value
+		deferred[def.Name] = def.DeferLoading
 	}
 	if !deferred[notes] || deferred[linear] {
 		t.Fatalf("MainTools deferred = %v, want only %s", deferred, notes)
 	}
 
 	for _, def := range m.Tools() {
-		if def.OfTool.DeferLoading.Valid() {
-			t.Fatalf("Tools() carries defer_loading on %s; subagents have no search tool to reach it", def.OfTool.Name)
+		if def.DeferLoading {
+			t.Fatalf("Tools() carries defer_loading on %s; subagents have no search tool to reach it", def.Name)
 		}
 	}
 }

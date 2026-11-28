@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/alexbieg/alux/internal/agent"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/mockapi"
 	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/anthropics/anthropic-sdk-go/option"
@@ -22,15 +23,15 @@ import (
 // stuck is an agent whose one tool blocks until its run is cancelled.
 func stuck(started chan<- struct{}) *Definition {
 	def := echo(true)
-	def.Tools = func() []anthropic.ToolUnionParam {
-		return []anthropic.ToolUnionParam{strict("wait", "wait for something", map[string]any{}, nil)}
+	def.Tools = func() []llm.ToolSpec {
+		return []llm.ToolSpec{strict("wait", "wait for something", map[string]any{}, nil)}
 	}
 	def.Handlers = map[string]agent.Handler{
-		"wait": func(ctx context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+		"wait": func(ctx context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 			cb.OnToolResult(call.ID, "waiting on the build", "", agent.KindVault)
 			started <- struct{}{}
 			<-ctx.Done()
-			return anthropic.NewToolResultBlock(call.ID, "interrupted", true)
+			return llm.TextResult(call.ID, "interrupted", true)
 		},
 	}
 	return def
@@ -47,13 +48,12 @@ func call(t *testing.T, name string, input map[string]any) agent.Call {
 	return agent.Call{ID: "c1", Name: name, Input: raw}
 }
 
-func toolText(t *testing.T, block anthropic.ContentBlockParamUnion) (string, bool) {
+func toolText(t *testing.T, block llm.Block) (string, bool) {
 	t.Helper()
-	res := block.OfToolResult
-	if res == nil || len(res.Content) == 0 || res.Content[0].OfText == nil {
+	if block.Kind != llm.BlockToolResult || len(block.Content) == 0 || block.Content[0].Kind != llm.BlockText {
 		t.Fatalf("not a text tool result: %+v", block)
 	}
-	return res.Content[0].OfText.Text, res.IsError.Value
+	return block.Content[0].Text, block.IsError
 }
 
 // A stopped run still reports what it finished and what it left half-done.

@@ -9,18 +9,18 @@ import (
 	"testing"
 
 	"github.com/alexbieg/alux/internal/agent"
-	"github.com/anthropics/anthropic-sdk-go"
+	"github.com/alexbieg/alux/internal/llm"
 )
 
 func TestTheReviewerCanOnlyRead(t *testing.T) {
 	if Reviewer(nil, nil) != nil {
 		t.Fatal("a reviewer was built without PR tools")
 	}
-	prTool := anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{Name: "pr_diff"}}
-	noop := func(context.Context, agent.Call, agent.Callbacks) anthropic.ContentBlockParamUnion {
-		return anthropic.ContentBlockParamUnion{}
+	prTool := llm.ToolSpec{Name: "pr_diff"}
+	noop := func(context.Context, agent.Call, agent.Callbacks) llm.Block {
+		return llm.Block{}
 	}
-	def := Reviewer([]anthropic.ToolUnionParam{prTool}, map[string]agent.Handler{"pr_diff": noop})
+	def := Reviewer([]llm.ToolSpec{prTool}, map[string]agent.Handler{"pr_diff": noop})
 
 	if def.Fallback != nil {
 		t.Error("the reviewer has a fallback, which reaches a shell or MCP")
@@ -39,7 +39,7 @@ func TestTheReviewerCanOnlyRead(t *testing.T) {
 		}
 	}
 	for _, tool := range def.Tools() {
-		if name := *tool.GetName(); !reads[name] {
+		if name := tool.Name; !reads[name] {
 			t.Errorf("the reviewer is offered %s", name)
 		}
 	}

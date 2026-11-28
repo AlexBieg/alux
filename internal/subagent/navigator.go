@@ -7,9 +7,9 @@ import (
 
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/guardian"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/mcpclient"
 	"github.com/alexbieg/alux/internal/project"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 // The navigator is the half of a pair that writes nothing. It plans and then reviews in one
@@ -67,7 +67,7 @@ func Navigator() *Definition {
 		Description: "plans the driver's work in a pair, then reviews it at checkpoints.",
 		System:      func() string { return navigatorPrompt },
 		// Reviews run on the planner's tools; this is the budget for each message.
-		Tools:    func() []anthropic.ToolUnionParam { return nil },
+		Tools:    func() []llm.ToolSpec { return nil },
 		MaxSteps: reviewSteps,
 		Commands: &guardian.Criteria{Agent: "navigator", Allowed: []guardian.Category{guardian.Read}, Threshold: guardian.ReadOnlyThreshold},
 	}
@@ -88,11 +88,11 @@ func Planner(root string) *Definition {
 }
 
 // plannerTools has no shell, so every read is a view, which is what seeds the driver.
-func plannerTools() []anthropic.ToolUnionParam {
-	return []anthropic.ToolUnionParam{
-		{OfTextEditor20250728: &anthropic.ToolTextEditor20250728Param{Name: editorName}},
-		{OfTool: agent.GlobTool()},
-		{OfTool: agent.GrepTool()},
+func plannerTools() []llm.ToolSpec {
+	return []llm.ToolSpec{
+		{Name: editorName, Builtin: llm.BuiltinTextEditor},
+		agent.GlobTool(),
+		agent.GrepTool(),
 	}
 }
 
@@ -139,7 +139,7 @@ func scopedPair(root, cwd string, mcp *mcpclient.Manager) *Definition {
 		"you are unsure of. Use coder for a change you could state completely."
 	def.Policy = rules
 	def.Commands = &guardian.Criteria{Agent: "pair", Allowed: []guardian.Category{guardian.Read, guardian.Build, guardian.Edit}, Threshold: guardian.BuildThreshold}
-	def.Tools = func() []anthropic.ToolUnionParam { return coderTools(mcp, rules) }
+	def.Tools = func() []llm.ToolSpec { return coderTools(mcp, rules) }
 	def.Handlers = coderHandlers("pair")
 	def.At = func(dir string) *Definition { return scopedPair(dir, dir, mcp) }
 	def.System = func() string { return coderPrompt(root, cwd, mcp, rules, true) + "\n\n" + drivingPrompt() }

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/alexbieg/alux/internal/ask"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/mockapi"
 	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/anthropics/anthropic-sdk-go/option"
@@ -759,15 +760,15 @@ func TestToolResultSecretsAreScrubbedBeforeHistoryAndCallbacks(t *testing.T) {
 		mockapi.Turn{Tools: []mockapi.ToolUse{{ID: "t1", Name: "leak"}}},
 		mockapi.Turn{Text: "done"},
 	)
-	a.Handlers["leak"] = func(_ context.Context, call Call, cb Callbacks) anthropic.ContentBlockParamUnion {
+	a.Handlers["leak"] = func(_ context.Context, call Call, cb Callbacks) llm.Block {
 		cb.OnToolResult(call.ID, "leak", "GITHUB_TOKEN="+secret, KindBash)
 		return ok(call.ID, "GITHUB_TOKEN="+secret)
 	}
 	r := &recorder{}
 	cb := r.callbacks()
 	var called []string
-	cb.OnCall = func(_ Call, res anthropic.ContentBlockParamUnion) {
-		called = append(called, res.OfToolResult.Content[0].OfText.Text)
+	cb.OnCall = func(_ Call, res llm.Block) {
+		called = append(called, res.Content[0].Text)
 	}
 
 	res := a.RunTurn(context.Background(), user("go"), cb)
@@ -804,7 +805,7 @@ func TestConcurrentToolsOverlap(t *testing.T) {
 		}},
 		mockapi.Turn{Text: "done"},
 	)
-	a.Handlers["slow"] = func(_ context.Context, call Call, _ Callbacks) anthropic.ContentBlockParamUnion {
+	a.Handlers["slow"] = func(_ context.Context, call Call, _ Callbacks) llm.Block {
 		time.Sleep(hold)
 		return ok(call.ID, "slept")
 	}
@@ -837,7 +838,7 @@ func TestToolsOffTheConcurrentListStillRunInOrder(t *testing.T) {
 	)
 	var mu sync.Mutex
 	var inFlight, peak int
-	a.Handlers["ordered"] = func(_ context.Context, call Call, _ Callbacks) anthropic.ContentBlockParamUnion {
+	a.Handlers["ordered"] = func(_ context.Context, call Call, _ Callbacks) llm.Block {
 		mu.Lock()
 		inFlight++
 		peak = max(peak, inFlight)
@@ -957,8 +958,8 @@ func TestOnCallSeesRefusedCalls(t *testing.T) {
 
 	var seen []string
 	cb := (&recorder{}).callbacks()
-	cb.OnCall = func(call Call, res anthropic.ContentBlockParamUnion) {
-		seen = append(seen, fmt.Sprintf("%s %s %v", call.Name, call.Input, res.OfToolResult.IsError.Or(false)))
+	cb.OnCall = func(call Call, res llm.Block) {
+		seen = append(seen, fmt.Sprintf("%s %s %v", call.Name, call.Input, res.IsError))
 	}
 	a.RunTurn(context.Background(), user("go"), cb)
 
@@ -980,7 +981,7 @@ func TestRunViewRefusesToWrite(t *testing.T) {
 		Input: json.RawMessage(`{"command":"create","path":"` + path + `","file_text":"written"}`),
 	}, r.callbacks())
 
-	if res.OfToolResult == nil || res.OfToolResult.IsError.Or(false) != true {
+	if res.Kind != llm.BlockToolResult || res.IsError != true {
 		t.Fatalf("a write through the read-only editor was not refused: %+v", res)
 	}
 	if _, err := os.Stat(path); err == nil {
@@ -1000,16 +1001,15 @@ func TestViewingAnImageSendsTheModelAnImageBlock(t *testing.T) {
 		Input: json.RawMessage(`{"command":"view","path":"` + path + `"}`),
 	}, (&recorder{}).callbacks())
 
-	r := res.OfToolResult
-	if r == nil || r.IsError.Or(false) {
+	if res.Kind != llm.BlockToolResult || res.IsError {
 		t.Fatalf("view failed: %+v", res)
 	}
-	i := slices.IndexFunc(r.Content, func(c anthropic.ToolResultBlockParamContentUnion) bool { return c.OfImage != nil })
+	i := slices.IndexFunc(res.Content, func(c llm.Block) bool { return c.Kind == llm.BlockImage })
 	if i < 0 {
-		t.Fatalf("no image block in %+v", r.Content)
+		t.Fatalf("no image block in %+v", res.Content)
 	}
-	if src := r.Content[i].OfImage.Source.OfBase64; src == nil || src.MediaType != "image/png" || src.Data == "" {
-		t.Errorf("image source is %+v", r.Content[i].OfImage.Source)
+	if img := res.Content[i]; img.MediaType != "image/png" || img.Data == "" {
+		t.Errorf("image block is %+v", img)
 	}
 }
 

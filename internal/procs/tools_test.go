@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/alexbieg/alux/internal/agent"
-	"github.com/anthropics/anthropic-sdk-go"
+	"github.com/alexbieg/alux/internal/llm"
 )
 
 func withForegroundLimit(t *testing.T, d time.Duration) {
@@ -36,7 +36,7 @@ func approving() agent.Callbacks {
 }
 
 // text pulls the tool result's body out, which is the only part the model ever sees.
-func text(t *testing.T, b anthropic.ContentBlockParamUnion) string {
+func text(t *testing.T, b llm.Block) string {
 	t.Helper()
 	raw, err := json.Marshal(b)
 	if err != nil {
@@ -301,7 +301,7 @@ func TestTheBackgroundToolsAreOfferedWithTheirSchemas(t *testing.T) {
 	t.Parallel()
 	names := map[string]bool{}
 	for _, tool := range NewRegistry().Tools() {
-		names[tool.OfTool.Name] = true
+		names[tool.Name] = true
 	}
 	for _, want := range []string{"run_background", "bash_output", "kill_shell", "poll", "background_proc"} {
 		if !names[want] {

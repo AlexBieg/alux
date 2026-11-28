@@ -19,8 +19,8 @@ func TestEverySearchSchemaPropertyDecodes(t *testing.T) {
 		name  string
 		props map[string]any
 	}{
-		{"grep", grepTool.InputSchema.Properties.(map[string]any)},
-		{"glob", globTool.InputSchema.Properties.(map[string]any)},
+		{"grep", grepTool.Schema["properties"].(map[string]any)},
+		{"glob", globTool.Schema["properties"].(map[string]any)},
 	} {
 		for prop := range tool.props {
 			if !tags[prop] {

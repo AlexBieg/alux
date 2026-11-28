@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/alexbieg/alux/internal/agent"
-	"github.com/anthropics/anthropic-sdk-go"
+	"github.com/alexbieg/alux/internal/llm"
 )
 
 type request struct {
@@ -78,8 +78,8 @@ func call(input string) agent.Call {
 	return agent.Call{ID: "1", Input: json.RawMessage(input)}
 }
 
-func isError(res anthropic.ContentBlockParamUnion) bool {
-	return res.OfToolResult != nil && res.OfToolResult.IsError.Value
+func isError(res llm.Block) bool {
+	return res.Kind == llm.BlockToolResult && res.IsError
 }
 
 func TestThePendingReviewRequestCarriesNoEventAndNoBody(t *testing.T) {
@@ -190,14 +190,14 @@ func TestPublicWritesAreRefusedWithNobodyToAsk(t *testing.T) {
 	  {"id":"PRRT_1","path":"a.go","line":3,"isResolved":false,"comments":{"nodes":[{"databaseId":9,"author":{"login":"sam"},"body":"bug"}]}}]}}}}}`
 	f := (&fakeGitHub{}).on("reviewThreads", threads).on("reviews(states: PENDING", onePending)
 	p := poller(f)
-	for name, run := range map[string]func() anthropic.ContentBlockParamUnion{
-		"reply": func() anthropic.ContentBlockParamUnion {
+	for name, run := range map[string]func() llm.Block{
+		"reply": func() llm.Block {
 			return p.runThreadReply(context.Background(), call(`{"number":1,"comment_id":9,"body":"ok"}`), agent.Callbacks{})
 		},
-		"bugbot": func() anthropic.ContentBlockParamUnion {
+		"bugbot": func() llm.Block {
 			return p.runReviewBot(context.Background(), call(`{"number":1}`), agent.Callbacks{})
 		},
-		"discard": func() anthropic.ContentBlockParamUnion {
+		"discard": func() llm.Block {
 			return p.runDiscardPending(context.Background(), call(`{"number":1}`), agent.Callbacks{})
 		},
 	} {
@@ -239,11 +239,11 @@ func TestNoRepoWithAReviewBotMeansNoReviewBotTool(t *testing.T) {
 	p := poller(f)
 	p.conf.Repos[0].ReviewBot = nil
 	for _, tool := range p.DraftTools() {
-		if *tool.GetName() == reviewBotTool {
+		if tool.Name == reviewBotTool {
 			t.Error("pr_review_bot_run is offered with no repo running a review bot")
 		}
-		if desc := tool.GetDescription(); desc != nil && strings.Contains(*desc, "review bot") {
-			t.Errorf("%s still mentions the review bot", *tool.GetName())
+		if strings.Contains(tool.Description, "review bot") {
+			t.Errorf("%s still mentions the review bot", tool.Name)
 		}
 	}
 	if _, ok := p.DraftHandlers()[reviewBotTool]; ok {
@@ -263,8 +263,8 @@ func TestTheReadOnlySetHoldsNoWriteTool(t *testing.T) {
 	p := poller(&fakeGitHub{})
 	drafts := p.DraftHandlers()
 	for _, tool := range p.Tools() {
-		if _, ok := drafts[*tool.GetName()]; ok {
-			t.Errorf("%s is offered to read-only agents", *tool.GetName())
+		if _, ok := drafts[tool.Name]; ok {
+			t.Errorf("%s is offered to read-only agents", tool.Name)
 		}
 	}
 	for name := range p.Handlers() {

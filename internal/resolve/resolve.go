@@ -13,10 +13,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/mcpclient"
 	"github.com/alexbieg/alux/internal/paths"
 	"github.com/alexbieg/alux/internal/prs"
-	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -79,7 +79,7 @@ type Labels interface {
 // MCP is the slice of mcpclient.Manager the ticket lookup needs.
 type MCP interface {
 	Inventory() []mcpclient.ToolInfo
-	Tools() []anthropic.ToolUnionParam
+	Tools() []llm.ToolSpec
 	Call(ctx context.Context, name string, input json.RawMessage) mcpclient.Result
 }
 
@@ -320,12 +320,12 @@ func issueTool(tools []mcpclient.ToolInfo, server string) (string, bool) {
 }
 
 // issueArg is whichever key name the tool's schema declares, falling back to "id".
-func issueArg(defs []anthropic.ToolUnionParam, tool string) string {
+func issueArg(defs []llm.ToolSpec, tool string) string {
 	for _, def := range defs {
-		if def.OfTool == nil || def.OfTool.Name != tool {
+		if def.Builtin != "" || def.Name != tool {
 			continue
 		}
-		props, _ := def.OfTool.InputSchema.Properties.(map[string]any)
+		props, _ := def.Schema["properties"].(map[string]any)
 		for _, arg := range []string{"id", "issueId", "identifier", "issue_id"} {
 			if _, ok := props[arg]; ok {
 				return arg

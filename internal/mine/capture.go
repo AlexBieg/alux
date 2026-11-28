@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/alexbieg/alux/internal/agent"
-	"github.com/anthropics/anthropic-sdk-go"
+	"github.com/alexbieg/alux/internal/llm"
 )
 
 // manualRun is how a skill started from /skills run opens its prompt.
@@ -57,7 +57,7 @@ func (r *Recorder) Watch(prompt, model, promptVersion string, cb *agent.Callback
 	r.mu.Unlock()
 
 	onCall := cb.OnCall
-	cb.OnCall = func(call agent.Call, res anthropic.ContentBlockParamUnion) {
+	cb.OnCall = func(call agent.Call, res llm.Block) {
 		r.call(buf, call)
 		if onCall != nil {
 			onCall(call, res)

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/alexbieg/alux/internal/agent"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/mockapi"
 	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/anthropics/anthropic-sdk-go/option"
@@ -102,17 +103,17 @@ func TestToolEventsMarkErrorResultsAndRefusedCallsFailed(t *testing.T) {
 		mockapi.Turn{Text: "done"},
 	)
 	a.Handlers = map[string]agent.Handler{
-		"probe": func(_ context.Context, call agent.Call, _ agent.Callbacks) anthropic.ContentBlockParamUnion {
-			return anthropic.NewToolResultBlock(call.ID, "fine", false)
+		"probe": func(_ context.Context, call agent.Call, _ agent.Callbacks) llm.Block {
+			return llm.TextResult(call.ID, "fine", false)
 		},
-		"broken": func(_ context.Context, call agent.Call, _ agent.Callbacks) anthropic.ContentBlockParamUnion {
-			return anthropic.NewToolResultBlock(call.ID, "it broke", true)
+		"broken": func(_ context.Context, call agent.Call, _ agent.Callbacks) llm.Block {
+			return llm.TextResult(call.ID, "it broke", true)
 		},
 	}
 	ran := false
-	a.Fallback = func(_ context.Context, call agent.Call, _ agent.Callbacks) anthropic.ContentBlockParamUnion {
+	a.Fallback = func(_ context.Context, call agent.Call, _ agent.Callbacks) llm.Block {
 		ran = true
-		return anthropic.NewToolResultBlock(call.ID, "ran", false)
+		return llm.TextResult(call.ID, "ran", false)
 	}
 
 	a.RunTurn(t.Context(), []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock("go"))}, cb)

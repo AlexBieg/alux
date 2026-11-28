@@ -6,7 +6,7 @@ import (
 
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/compact"
-	"github.com/anthropics/anthropic-sdk-go"
+	"github.com/alexbieg/alux/internal/llm"
 )
 
 // wireRecall offers the recall tool while the conversation is a compacted one, reading the events its view numbered.
@@ -15,8 +15,8 @@ func (s *Session) wireRecall() {
 		return
 	}
 	base := s.agent.Tools
-	s.agent.Tools = func() []anthropic.ToolUnionParam {
-		var out []anthropic.ToolUnionParam
+	s.agent.Tools = func() []llm.ToolSpec {
+		var out []llm.ToolSpec
 		if base != nil {
 			out = base()
 		}
@@ -34,20 +34,20 @@ func (s *Session) wireRecall() {
 	s.agent.Handlers[compact.RecallTool] = s.recall
 }
 
-func recallParam() anthropic.ToolUnionParam {
-	return anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{
+func recallParam() llm.ToolSpec {
+	return llm.ToolSpec{
 		Name: compact.RecallTool,
-		Description: anthropic.String("Return steps of the compacted history in full, numbered as the compacted view numbers them: " +
+		Description: "Return steps of the compacted history in full, numbered as the compacted view numbers them: " +
 			"user messages, replies, and each tool call with its input and output. Take the range from a view line such as [120-135] or @42. " +
-			"One call returns at most 40,000 characters and says where it stopped."),
-		InputSchema: anthropic.ToolInputSchemaParam{
-			Properties: map[string]any{"steps": map[string]any{"type": "string", "description": "A step number or range, e.g. 42 or 120-135."}},
-			Required:   []string{"steps"},
+			"One call returns at most 40,000 characters and says where it stopped.",
+		Schema: map[string]any{
+			"properties": map[string]any{"steps": map[string]any{"type": "string", "description": "A step number or range, e.g. 42 or 120-135."}},
+			"required":   []string{"steps"},
 		},
-	}}
+	}
 }
 
-func (s *Session) recall(_ context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+func (s *Session) recall(_ context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 	var in struct {
 		Steps string `json:"steps"`
 	}
@@ -56,7 +56,7 @@ func (s *Session) recall(_ context.Context, call agent.Call, cb agent.Callbacks)
 	ev := s.recalled
 	s.mu.Unlock()
 	if ev == nil {
-		return anthropic.NewToolResultBlock(call.ID, "This conversation was not compacted, so there is no history to recall.", true)
+		return llm.TextResult(call.ID, "This conversation was not compacted, so there is no history to recall.", true)
 	}
 	label := "recall " + in.Steps
 	if cb.OnToolStart != nil {
@@ -64,10 +64,10 @@ func (s *Session) recall(_ context.Context, call agent.Call, cb agent.Callbacks)
 	}
 	out, err := compact.Recall(ev, in.Steps)
 	if err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
 	if cb.OnToolResult != nil {
 		cb.OnToolResult(call.ID, label, out, agent.KindSearch)
 	}
-	return anthropic.NewToolResultBlock(call.ID, out, false)
+	return llm.TextResult(call.ID, out, false)
 }

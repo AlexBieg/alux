@@ -120,8 +120,8 @@ func TestADetachedDispatchLandsOnceWithItsSkillResult(t *testing.T) {
 	got := listen(m)
 	call := agent.Call{ID: "d1", Name: DispatchTool, Input: []byte(`{"agent":"` + curatorName + `","name":"tidy","objective":"tidy up","done":"d","report":"r"}`)}
 	res := m.Handlers()[DispatchTool](t.Context(), call, agent.Callbacks{})
-	if res.OfToolResult.IsError.Or(false) {
-		t.Fatalf("dispatch refused: %+v", res.OfToolResult.Content)
+	if res.IsError {
+		t.Fatalf("dispatch refused: %+v", res.Content)
 	}
 	if !m.Roster.Drain(5 * time.Second) {
 		t.Fatal("the background run never finished")
@@ -322,8 +322,8 @@ func TestCuratorBacklogCountsAnEndedSessionWithNoGist(t *testing.T) {
 		`{"op":"add","kind":"claim","subject":"alux","title":"Written in an ended session","sensitivity":"normal","source":{"type":"conversation","ref":"t"}}`,
 	} {
 		res := write(agent.WithRecordSession(t.Context(), "ended"), agent.Call{ID: "c", Input: []byte(input)}, agent.Callbacks{})
-		if res.OfToolResult.IsError.Or(false) {
-			t.Fatalf("%s: %+v", input, res.OfToolResult.Content)
+		if res.IsError {
+			t.Fatalf("%s: %+v", input, res.Content)
 		}
 	}
 	dir := agent.SessionDir()

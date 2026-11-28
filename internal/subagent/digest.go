@@ -7,8 +7,8 @@ import (
 
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/guardian"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/paths"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 // No record tools: a phi read would close web egress, and the digest needs nothing from them.
@@ -42,7 +42,7 @@ func Digest() *Definition {
 
 func offersWebSearch() bool {
 	for _, tool := range agent.WebTools() {
-		if tool.OfTool != nil && tool.OfTool.Name == "web_search" {
+		if tool.Builtin == "" && tool.Name == "web_search" {
 			return true
 		}
 	}
@@ -65,7 +65,7 @@ func digestPrompt(out string) func() string {
 	}
 }
 
-func digestTools() []anthropic.ToolUnionParam {
+func digestTools() []llm.ToolSpec {
 	return append(readOnlyTools(), agent.WebTools()...)
 }
 

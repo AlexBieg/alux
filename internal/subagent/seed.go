@@ -13,6 +13,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/alexbieg/alux/internal/agent"
+	"github.com/alexbieg/alux/internal/llm"
+	llmanthropic "github.com/alexbieg/alux/internal/llm/anthropic"
 	"github.com/alexbieg/alux/internal/tools"
 	"github.com/anthropics/anthropic-sdk-go"
 )
@@ -230,9 +232,8 @@ func offers(a *agent.Agent, name string) bool {
 	if a.Tools == nil {
 		return false
 	}
-	return slices.ContainsFunc(a.Tools(), func(t anthropic.ToolUnionParam) bool {
-		got := t.GetName()
-		return got != nil && *got == name
+	return slices.ContainsFunc(a.Tools(), func(t llm.ToolSpec) bool {
+		return t.Name == name
 	})
 }
 
@@ -282,7 +283,7 @@ func seedViews(ctx context.Context, a *agent.Agent, files []seedFile) ([]anthrop
 			total += len(text)
 			out = append(out,
 				anthropic.NewAssistantMessage(anthropic.NewToolUseBlock(id, json.RawMessage(raw), editorName)),
-				anthropic.NewUserMessage(res))
+				anthropic.NewUserMessage(llmanthropic.Block(res)))
 			read = append(read, Seed{Path: in.Path, ViewRange: in.ViewRange})
 		}
 	}
@@ -297,7 +298,7 @@ func recordSeeds(t *tally, read []Seed) {
 }
 
 // An image costs thousands of tokens that the text budget cannot see, so it is not replayed.
-func hasImage(res anthropic.ContentBlockParamUnion) bool {
-	return res.OfToolResult != nil && slices.ContainsFunc(res.OfToolResult.Content,
-		func(c anthropic.ToolResultBlockParamContentUnion) bool { return c.OfImage != nil })
+func hasImage(res llm.Block) bool {
+	return res.Kind == llm.BlockToolResult && slices.ContainsFunc(res.Content,
+		func(c llm.Block) bool { return c.Kind == llm.BlockImage })
 }

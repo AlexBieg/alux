@@ -12,6 +12,7 @@ import (
 
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/events"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/shell"
 	"github.com/alexbieg/alux/internal/tools"
 	"github.com/alexbieg/alux/internal/vcs"
@@ -102,7 +103,7 @@ func (s *PeerSpec) exchanges(steps int) int {
 	return n + steps/checkpointEvery
 }
 
-func (s *PeerSpec) tool() anthropic.ToolUnionParam {
+func (s *PeerSpec) tool() llm.ToolSpec {
 	return strict(s.Tool, s.Description,
 		map[string]any{
 			"question": map[string]any{
@@ -362,7 +363,7 @@ func (p *peer) watch(cb *agent.Callbacks) {
 		}
 	}
 	call := cb.OnCall
-	cb.OnCall = func(c agent.Call, res anthropic.ContentBlockParamUnion) {
+	cb.OnCall = func(c agent.Call, res llm.Block) {
 		p.record(c, res)
 		if call != nil {
 			call(c, res)
@@ -378,7 +379,7 @@ func (p *peer) flushProse() {
 }
 
 // record keeps the files edited (the edits themselves for a peer that cannot read) and command tails.
-func (p *peer) record(call agent.Call, res anthropic.ContentBlockParamUnion) {
+func (p *peer) record(call agent.Call, res llm.Block) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.calls++
@@ -436,17 +437,11 @@ func describeEdit(in tools.EditInput, raw json.RawMessage) string {
 	return head + "\n" + string(raw)
 }
 
-func callOutput(res anthropic.ContentBlockParamUnion) (string, bool) {
-	if res.OfToolResult == nil {
+func callOutput(res llm.Block) (string, bool) {
+	if res.Kind != llm.BlockToolResult {
 		return "", false
 	}
-	var parts []string
-	for _, c := range res.OfToolResult.Content {
-		if c.OfText != nil {
-			parts = append(parts, c.OfText.Text)
-		}
-	}
-	return strings.Join(parts, "\n"), res.OfToolResult.IsError.Or(false)
+	return toolResultText(res), res.IsError
 }
 
 func tail(text string, n int) string {
@@ -656,26 +651,26 @@ const exhausted = `No questions left — the budget for asking the navigator is 
 // handler is the driver's ask tool. It continues the review conversation, so the peer answers
 // with its plan and steers in mind.
 func (p *peer) handler() agent.Handler {
-	return func(ctx context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+	return func(ctx context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 		var in struct {
 			Question string `json:"question"`
 			Work     string `json:"work"`
 		}
 		if err := json.Unmarshal(call.Input, &in); err != nil {
-			return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+			return llm.TextResult(call.ID, err.Error(), true)
 		}
 		if strings.TrimSpace(in.Question) == "" {
-			return anthropic.NewToolResultBlock(call.ID, "question is required", true)
+			return llm.TextResult(call.ID, "question is required", true)
 		}
 
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		if p.asked >= p.spec.rounds() {
-			return anthropic.NewToolResultBlock(call.ID, exhausted, false)
+			return llm.TextResult(call.ID, exhausted, false)
 		}
 		res, err := p.exchange(ctx, ExchangeQuestion, "The driver asks:\n"+message(in.Question, in.Work))
 		if err != nil {
-			return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+			return llm.TextResult(call.ID, err.Error(), true)
 		}
 		p.asked++
 		asked := Entry{Kind: EntryExchange, From: "driver", To: p.spec.Def.Name, Prompt: firstLine(in.Question)}
@@ -683,7 +678,7 @@ func (p *peer) handler() agent.Handler {
 		if reply == "" {
 			asked.Text = emptyReply(res.StopReason)
 			p.h.appendTrail(asked)
-			return anthropic.NewToolResultBlock(call.ID, "It had nothing to say.", false)
+			return llm.TextResult(call.ID, "It had nothing to say.", false)
 		}
 
 		asked.Text = reply
@@ -691,7 +686,7 @@ func (p *peer) handler() agent.Handler {
 		if cb.OnToolResult != nil {
 			cb.OnToolResult(call.ID, p.spec.Def.Name+" · "+firstLine(reply), reply, agent.KindAgent)
 		}
-		return anthropic.NewToolResultBlock(call.ID, reply, false)
+		return llm.TextResult(call.ID, reply, false)
 	}
 }
 

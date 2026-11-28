@@ -18,11 +18,11 @@ import (
 
 	"github.com/alexbieg/alux/internal/ask"
 	"github.com/alexbieg/alux/internal/clip"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/paths"
 	"github.com/alexbieg/alux/internal/project"
 	"github.com/alexbieg/alux/internal/taint"
 	"github.com/alexbieg/alux/internal/tools"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 const (
@@ -81,9 +81,9 @@ const (
 	browserRequestsChars = 4_000_000
 )
 
-var browserSchema = anthropic.ToolParam{
+var browserSchema = llm.ToolSpec{
 	Name: browserTool,
-	Description: anthropic.String("Drive a browser. Snapshots and screenshots fill context fast, so use this only for one quick look; " +
+	Description: "Drive a browser. Snapshots and screenshots fill context fast, so use this only for one quick look; " +
 		"hand anything more, such as checking a UI change, to the verifier subagent. " +
 		"open, click, press, upload, scroll and mouse up return a snapshot of the page afterwards, " +
 		"listing its interactive elements as refs (@e1) to click, fill and upload to, so there is no need to snapshot after them; " +
@@ -93,9 +93,9 @@ var browserSchema = anthropic.ToolParam{
 		"console and errors return the page's console messages and uncaught errors. Hosts other than localhost must be allowed by " +
 		"the user. screenshot returns an image; files are written under the temp directory. record_stop saves the recording as MP4, " +
 		"cutting long stretches where nothing on screen changes, and returns a 3×3 sheet of sampled frames; with no ffmpeg it " +
-		"leaves the WebM and returns no image."),
-	InputSchema: anthropic.ToolInputSchemaParam{
-		Properties: map[string]any{
+		"leaves the WebM and returns no image.",
+	Schema: map[string]any{
+		"properties": map[string]any{
 			"action": map[string]any{"type": "string", "enum": browserActions},
 			"url":    map[string]any{"type": "string", "description": "open: an http(s) URL, about:blank, or a file:// URL under /tmp."},
 			"ref": map[string]any{"type": "string", "description": "click, fill, upload: an element ref from snapshot, e.g. @e1. upload takes the file input itself. " +
@@ -118,8 +118,8 @@ var browserSchema = anthropic.ToolParam{
 			"height": map[string]any{"type": "integer", "description": "open, record_start: page height in px; defaults to 800 (with width 1280)."},
 			"path":   map[string]any{"type": "string", "description": "screenshot, record_start: an absolute path under /tmp or $TMPDIR, ending .mp4 for record_start. Defaults to a temp file. record_stop: the recording to stop; the call fails unless it is the one going."},
 		},
-		Required:    []string{"action"},
-		ExtraFields: map[string]any{"additionalProperties": false},
+		"required":             []string{"action"},
+		"additionalProperties": false,
 	},
 }
 
@@ -155,22 +155,21 @@ func browserConfig() (browserConf, error) {
 }
 
 // BrowserTools offers the browser only when a binary is configured.
-func BrowserTools() []anthropic.ToolUnionParam {
+func BrowserTools() []llm.ToolSpec {
 	if _, err := browserConfig(); err != nil {
 		return nil
 	}
-	return []anthropic.ToolUnionParam{{OfTool: &browserSchema}}
+	return []llm.ToolSpec{browserSchema}
 }
 
 // BrowserHandlers asks the user about a host off the allowlist; registered with or without a binary, as WebHandlers is.
 func BrowserHandlers() map[string]Handler {
 	run := (&browser{interactive: true}).run
-	return map[string]Handler{browserTool: func(ctx context.Context, call Call, cb Callbacks) anthropic.ContentBlockParamUnion {
+	return map[string]Handler{browserTool: func(ctx context.Context, call Call, cb Callbacks) llm.Block {
 		res := run(ctx, call, cb)
-		failed := res.OfToolResult == nil || res.OfToolResult.IsError.Value
+		failed := res.Kind != llm.BlockToolResult || res.IsError
 		if !failed && cb.browserNudged != nil && !cb.browserNudged.Swap(true) {
-			res.OfToolResult.Content = append(res.OfToolResult.Content,
-				anthropic.ToolResultBlockParamContentUnion{OfText: &anthropic.TextBlockParam{Text: "\n\n" + browserNudge}})
+			res.Content = append(res.Content, llm.TextBlock("\n\n"+browserNudge))
 		}
 		return res
 	}}
@@ -336,16 +335,16 @@ type browserBlocked struct {
 
 func (e *browserBlocked) Error() string { return e.reason }
 
-func (e *browserBlocked) result(id string) anthropic.ContentBlockParamUnion {
+func (e *browserBlocked) result(id string) llm.Block {
 	if e.declined {
-		return anthropic.NewToolResultBlock(id, "User declined this browser navigation: "+e.reason+".", true)
+		return llm.TextResult(id, "User declined this browser navigation: "+e.reason+".", true)
 	}
 	return refusedResult(id, e.reason)
 }
 
 var bareRef = regexp.MustCompile(`^e\d+$`)
 
-func (b *browser) run(ctx context.Context, call Call, cb Callbacks) anthropic.ContentBlockParamUnion {
+func (b *browser) run(ctx context.Context, call Call, cb Callbacks) llm.Block {
 	var in browserInput
 	if err := json.Unmarshal(call.Input, &in); err != nil {
 		return failed(call.ID, err)
@@ -405,7 +404,7 @@ func (b *browser) run(ctx context.Context, call Call, cb Callbacks) anthropic.Co
 		if out, err := runBrowserCLI(ctx, conf.binary, session, 0, viewport...); err != nil {
 			text := strings.TrimSpace(out + "\n" + err.Error())
 			cb.toolResult(call.ID, label, text, KindWeb)
-			return anthropic.NewToolResultBlock(call.ID, text, true)
+			return llm.TextResult(call.ID, text, true)
 		}
 	}
 	if going != "" && (browserAimed[in.Action] || in.Action == "mouse") {
@@ -437,7 +436,7 @@ func (b *browser) run(ctx context.Context, call Call, cb Callbacks) anthropic.Co
 	if runErr != nil {
 		text := strings.TrimSpace(output + "\n" + runErr.Error())
 		cb.toolResult(call.ID, label, text, KindWeb)
-		return anthropic.NewToolResultBlock(call.ID, text, true)
+		return llm.TextResult(call.ID, text, true)
 	}
 
 	switch in.Action {
@@ -916,7 +915,7 @@ func (b *browser) admit(ctx context.Context, cb Callbacks, conf browserConf, raw
 	return nil
 }
 
-func (b *browser) withImage(id, label string, cb Callbacks, text, path string) anthropic.ContentBlockParamUnion {
+func (b *browser) withImage(id, label string, cb Callbacks, text, path string) llm.Block {
 	img, err := tools.LoadImageFile(path)
 	if err != nil {
 		text += " It could not be attached: " + err.Error()
@@ -983,7 +982,7 @@ func resolvedFile(path string) string {
 	return path
 }
 
-func (b *browser) stopped(ctx context.Context, conf browserConf, session, id, label string, cb Callbacks, state *browserState) anthropic.ContentBlockParamUnion {
+func (b *browser) stopped(ctx context.Context, conf browserConf, session, id, label string, cb Callbacks, state *browserState) llm.Block {
 	browserSessions.Lock()
 	path := state.recording
 	state.recording = ""

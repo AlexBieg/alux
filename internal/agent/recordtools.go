@@ -12,7 +12,6 @@ import (
 	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/records"
 	"github.com/alexbieg/alux/internal/registry"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 var (
@@ -74,7 +73,7 @@ op "resolve": close an open unfiled entry (unfiled = its #number from vault_reco
 op "judge": give a verdict on a pair of current records from vault_record_read op pairs (record and other = the two ids, verdict, optional reason): same when they state one fact, related when they belong linked, distinct when they only look alike. Any verdict takes the pair out of the pairs queue; the verdict does not link or merge anything, so do that with op link or a superseding add first. reopened puts a judged pair back. A record that is later superseded comes back as a new pair under its new id.
 op "episode": write a finished session's gist once (session, title, gist, sensitivity), from its transcript. Refused for a session that wrote no records or already has a gist. Records that session wrote then show an episode line in reads.`
 
-func RecordTools() []anthropic.ToolUnionParam {
+func RecordTools() []llm.ToolSpec {
 	if records.Path() == "" {
 		return nil
 	}
@@ -83,11 +82,11 @@ func RecordTools() []anthropic.ToolUnionParam {
 		return map[string]any{"type": "string", "enum": values, "description": desc}
 	}
 	sensitivity := enum("add: required, no default. unfile: optional, kept as phi when unset. phi for sensitive personal data (health or patient details, for example); normal otherwise.", "normal", "phi")
-	return []anthropic.ToolUnionParam{{OfTool: &anthropic.ToolParam{
+	return []llm.ToolSpec{{
 		Name:        "vault_record",
-		Description: anthropic.String(recordToolDescription),
-		InputSchema: anthropic.ToolInputSchemaParam{
-			Properties: map[string]any{
+		Description: recordToolDescription,
+		Schema: map[string]any{
+			"properties": map[string]any{
 				"op":      enum("What to do.", "add", "link", "cite", "slot", "event", "entity", "entity_edit", "unfile", "resolve", "judge", "episode"),
 				"session": str("episode: the session to gist, as named by its transcript file."),
 				"gist": map[string]any{
@@ -180,9 +179,9 @@ func RecordTools() []anthropic.ToolUnionParam {
 				"summary":        str("unfile: one line saying what this was meant to capture."),
 				"content":        str("unfile: the information itself."),
 			},
-			Required: []string{"op"},
+			"required": []string{"op"},
 		},
-	}}}
+	}}
 }
 
 func RecordHandlers() map[string]Handler { return RecordHandlersAs("main", llm.Model) }
@@ -192,12 +191,12 @@ func RecordHandlersAs(agentName string, model func() string) map[string]Handler 
 	if records.Path() == "" {
 		return nil
 	}
-	return map[string]Handler{"vault_record": func(ctx context.Context, call Call, cb Callbacks) anthropic.ContentBlockParamUnion {
+	return map[string]Handler{"vault_record": func(ctx context.Context, call Call, cb Callbacks) llm.Block {
 		return recordAs(ctx, call, cb, agentName, model())
 	}}
 }
 
-func runRecord(ctx context.Context, call Call, cb Callbacks) anthropic.ContentBlockParamUnion {
+func runRecord(ctx context.Context, call Call, cb Callbacks) llm.Block {
 	return recordAs(ctx, call, cb, "main", llm.Model())
 }
 
@@ -214,7 +213,7 @@ func recordSessionOf(ctx context.Context) string {
 }
 
 // Append-only and local, with refusals kept, so no approval prompt.
-func recordAs(ctx context.Context, call Call, cb Callbacks, agentName, model string) anthropic.ContentBlockParamUnion {
+func recordAs(ctx context.Context, call Call, cb Callbacks, agentName, model string) llm.Block {
 	var in struct {
 		Op string `json:"op"`
 		records.RecordInput
@@ -253,7 +252,7 @@ func recordAs(ctx context.Context, call Call, cb Callbacks, agentName, model str
 		}
 		cb.toolResult(call.ID, label, writtenMarkdown(in.RecordInput)+"\n\n---\n\n"+keepLines(output), KindRecord)
 	}
-	finish := func(output string, err error) anthropic.ContentBlockParamUnion {
+	finish := func(output string, err error) llm.Block {
 		if err != nil {
 			show(err.Error())
 			return failed(call.ID, err)

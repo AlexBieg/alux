@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/alexbieg/alux/internal/agent"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/reviewstore"
 )
 
@@ -22,9 +23,9 @@ func resultText(t *testing.T, p *Poller, input string) (string, bool) {
 	t.Helper()
 	res := p.runReviewLoad(context.Background(), call(input), agent.Callbacks{})
 	var b strings.Builder
-	for _, c := range res.OfToolResult.Content {
-		if c.OfText != nil {
-			b.WriteString(c.OfText.Text)
+	for _, c := range res.Content {
+		if c.Kind == llm.BlockText {
+			b.WriteString(c.Text)
 		}
 	}
 	return b.String(), isError(res)

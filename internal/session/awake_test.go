@@ -7,8 +7,8 @@ import (
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/ask"
 	"github.com/alexbieg/alux/internal/awake"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/mockapi"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 func TestATurnKeepsTheMacAwakeExceptWhileItWaitsOnTheUser(t *testing.T) {
@@ -18,7 +18,7 @@ func TestATurnKeepsTheMacAwakeExceptWhileItWaitsOnTheUser(t *testing.T) {
 	)
 	s.Awake = awake.CounterForTest()
 	working := make(chan struct{})
-	s.agent.Handlers["asks"] = func(ctx context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+	s.agent.Handlers["asks"] = func(ctx context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 		working <- struct{}{}
 		<-working
 		cb.Require(ctx, "$ something", "", "the policy says ask")
@@ -27,7 +27,7 @@ func TestATurnKeepsTheMacAwakeExceptWhileItWaitsOnTheUser(t *testing.T) {
 		cb.Ask(ctx, ask.Question{Question: "which?"})
 		working <- struct{}{}
 		<-working
-		return anthropic.NewToolResultBlock(call.ID, "done", false)
+		return llm.TextResult(call.ID, "done", false)
 	}
 	count := func(want int, when string) {
 		t.Helper()

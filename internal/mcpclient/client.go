@@ -15,8 +15,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/web"
-	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -31,7 +31,7 @@ type remoteTool struct {
 	server  string
 	name    string
 	session *mcp.ClientSession
-	def     anthropic.ToolUnionParam
+	def     llm.ToolSpec
 	// readOnly is the server's own readOnlyHint. Advisory: the MCP spec says these annotations
 	// "are not guaranteed to provide a faithful description of tool behavior" and that clients
 	// "should never make tool use decisions based on" them. So nothing here authorizes on it —
@@ -75,10 +75,7 @@ func (m *Manager) AddForTest(server, tool string, readOnly bool) string {
 		server:   server,
 		name:     tool,
 		readOnly: readOnly,
-		def: anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{
-			Name:        full,
-			Description: anthropic.String("test tool"),
-		}},
+		def:      llm.ToolSpec{Name: full, Description: "test tool"},
 	}
 	return full
 }
@@ -190,7 +187,7 @@ func readOnlyHint(tool *mcp.Tool) bool {
 
 // toolDefinition converts an MCP tool into the Anthropic shape. The input schema passes through
 // as raw JSON: it is already a JSON Schema and re-modelling it would only lose fields.
-func toolDefinition(name string, tool *mcp.Tool) anthropic.ToolUnionParam {
+func toolDefinition(name string, tool *mcp.Tool) llm.ToolSpec {
 	properties := map[string]any{}
 	var required []string
 	if tool.InputSchema != nil {
@@ -207,11 +204,11 @@ func toolDefinition(name string, tool *mcp.Tool) anthropic.ToolUnionParam {
 			}
 		}
 	}
-	return anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{
-		Name:        name,
-		Description: anthropic.String(tool.Description),
-		InputSchema: anthropic.ToolInputSchemaParam{Properties: properties, Required: required},
-	}}
+	schema := map[string]any{"properties": properties}
+	if required != nil {
+		schema["required"] = required
+	}
+	return llm.ToolSpec{Name: name, Description: tool.Description, Schema: schema}
 }
 
 func (m *Manager) dial(ctx context.Context, name string, config ServerConfig) (*mcp.ClientSession, error) {
@@ -277,33 +274,31 @@ func (t headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 
 // Tools is the definitions to send with a request, sorted so the prompt prefix is stable and
 // stays cacheable.
-func (m *Manager) Tools() []anthropic.ToolUnionParam {
+func (m *Manager) Tools() []llm.ToolSpec {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	out := make([]anthropic.ToolUnionParam, 0, len(m.tools))
+	out := make([]llm.ToolSpec, 0, len(m.tools))
 	for _, tool := range m.tools {
 		out = append(out, tool.def)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].OfTool.Name < out[j].OfTool.Name })
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
 }
 
 // MainTools is Tools with defer_loading set on the named servers' tools. Only an agent that also
 // carries a tool-search tool may be given it: a deferred tool is otherwise unreachable.
-func (m *Manager) MainTools(deferred []string) []anthropic.ToolUnionParam {
+func (m *Manager) MainTools(deferred []string) []llm.ToolSpec {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	out := make([]anthropic.ToolUnionParam, 0, len(m.tools))
+	out := make([]llm.ToolSpec, 0, len(m.tools))
 	for _, tool := range m.tools {
 		def := tool.def
 		if slices.Contains(deferred, tool.server) {
-			param := *def.OfTool
-			param.DeferLoading = anthropic.Bool(true)
-			def = anthropic.ToolUnionParam{OfTool: &param}
+			def.DeferLoading = true
 		}
 		out = append(out, def)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].OfTool.Name < out[j].OfTool.Name })
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
 }
 
@@ -321,7 +316,7 @@ func (m *Manager) Describe(name string, input json.RawMessage) string {
 // Result is a tool call's output in the two forms the caller needs: blocks for the model, text
 // for the transcript.
 type Result struct {
-	Blocks  []anthropic.ContentBlockParamUnion
+	Blocks  []llm.Block
 	Display string
 	IsError bool
 }
@@ -334,7 +329,7 @@ func (m *Manager) Call(ctx context.Context, name string, input json.RawMessage) 
 	m.mu.RUnlock()
 	if !ok {
 		return Result{
-			Blocks:  []anthropic.ContentBlockParamUnion{anthropic.NewTextBlock("Unknown MCP tool " + name + ".")},
+			Blocks:  []llm.Block{llm.TextBlock("Unknown MCP tool " + name + ".")},
 			Display: "Unknown MCP tool " + name + ".",
 			IsError: true,
 		}
@@ -346,7 +341,7 @@ func (m *Manager) Call(ctx context.Context, name string, input json.RawMessage) 
 	result, err := tool.session.CallTool(ctx, &mcp.CallToolParams{Name: tool.name, Arguments: args})
 	if err != nil {
 		return Result{
-			Blocks:  []anthropic.ContentBlockParamUnion{anthropic.NewTextBlock(err.Error())},
+			Blocks:  []llm.Block{llm.TextBlock(err.Error())},
 			Display: err.Error(),
 			IsError: true,
 		}
@@ -358,9 +353,9 @@ func (m *Manager) Call(ctx context.Context, name string, input json.RawMessage) 
 
 // convert turns MCP content into Anthropic blocks, sharing one character budget across them so a
 // single enormous result cannot swallow the context window.
-func convert(result *mcp.CallToolResult) ([]anthropic.ContentBlockParamUnion, string) {
+func convert(result *mcp.CallToolResult) ([]llm.Block, string) {
 	budget := maxResultChars
-	var blocks []anthropic.ContentBlockParamUnion
+	var blocks []llm.Block
 	var shown []string
 
 	for _, content := range result.Content {
@@ -371,10 +366,10 @@ func convert(result *mcp.CallToolResult) ([]anthropic.ContentBlockParamUnion, st
 				text = text[:max(0, budget)] + "\n[truncated]"
 			}
 			budget -= len(text)
-			blocks = append(blocks, anthropic.NewTextBlock(text))
+			blocks = append(blocks, llm.TextBlock(text))
 			shown = append(shown, text)
 		case *mcp.ImageContent:
-			blocks = append(blocks, anthropic.NewImageBlockBase64(c.MIMEType, base64.StdEncoding.EncodeToString(c.Data)))
+			blocks = append(blocks, llm.ImageBlock(c.MIMEType, base64.StdEncoding.EncodeToString(c.Data)))
 			shown = append(shown, "[image]")
 		default:
 			raw, _ := json.Marshal(content)
@@ -383,18 +378,18 @@ func convert(result *mcp.CallToolResult) ([]anthropic.ContentBlockParamUnion, st
 				text = text[:max(0, budget)] + "\n[truncated]"
 			}
 			budget -= len(text)
-			blocks = append(blocks, anthropic.NewTextBlock(text))
+			blocks = append(blocks, llm.TextBlock(text))
 			shown = append(shown, text)
 		}
 	}
 
 	if len(blocks) == 0 && result.StructuredContent != nil {
 		raw, _ := json.Marshal(result.StructuredContent)
-		blocks = append(blocks, anthropic.NewTextBlock(string(raw)))
+		blocks = append(blocks, llm.TextBlock(string(raw)))
 		shown = append(shown, string(raw))
 	}
 	if len(blocks) == 0 {
-		blocks = append(blocks, anthropic.NewTextBlock("(no output)"))
+		blocks = append(blocks, llm.TextBlock("(no output)"))
 		shown = append(shown, "(no output)")
 	}
 	return blocks, strings.Join(shown, "\n")

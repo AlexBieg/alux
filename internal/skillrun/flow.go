@@ -13,9 +13,9 @@ import (
 
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/flow"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/shell"
 	"github.com/alexbieg/alux/internal/skills"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 // startFlow opens a flow once every checklist it names loads and can run here, and takes it to its first checklist stage.
@@ -342,8 +342,8 @@ func (h *Host) shadowing(name string) string {
 const stepPrefix = "alux_step_"
 
 // stepFailed reads bash's exit from the call, since a non-zero exit is not an error result.
-func stepFailed(call agent.Call, res anthropic.ContentBlockParamUnion) bool {
-	if res.OfToolResult == nil || res.OfToolResult.IsError.Or(false) {
+func stepFailed(call agent.Call, res llm.Block) bool {
+	if res.Kind != llm.BlockToolResult || res.IsError {
 		return true
 	}
 	return call.Name == "bash" && call.Exit != "exit 0"
@@ -373,21 +373,21 @@ func fromRoot(ctx context.Context, input json.RawMessage) json.RawMessage {
 
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
-func resultText(res anthropic.ContentBlockParamUnion) string {
-	if res.OfToolResult == nil {
+func resultText(res llm.Block) string {
+	if res.Kind != llm.BlockToolResult {
 		return ""
 	}
 	var parts []string
-	for _, c := range res.OfToolResult.Content {
-		if c.OfText != nil {
-			parts = append(parts, c.OfText.Text)
+	for _, c := range res.Content {
+		if c.Kind == llm.BlockText {
+			parts = append(parts, c.Text)
 		}
 	}
 	return strings.Join(parts, "\n")
 }
 
 // finishStage ends the open checklist stage once its evidence and out are in, then advances the flow.
-func (h *Host) finishStage(ctx context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+func (h *Host) finishStage(ctx context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 	h.mu.Lock()
 	r := h.open
 	var log []skills.Event
@@ -399,13 +399,13 @@ func (h *Host) finishStage(ctx context.Context, call agent.Call, cb agent.Callba
 	h.mu.Unlock()
 	switch {
 	case r == nil:
-		return anthropic.NewToolResultBlock(call.ID, "No skill run is open.", true)
+		return llm.TextResult(call.ID, "No skill run is open.", true)
 	case r.flow == nil:
-		return anthropic.NewToolResultBlock(call.ID, "The open run is a checklist, not a flow; call "+FinishTool+" once its steps are done.", true)
+		return llm.TextResult(call.ID, "The open run is a checklist, not a flow; call "+FinishTool+" once its steps are done.", true)
 	case closing != "":
-		return anthropic.NewToolResultBlock(call.ID, "The flow is already closed.", true)
+		return llm.TextResult(call.ID, "The flow is already closed.", true)
 	case agent.CallsInMessage(ctx) > 1:
-		return anthropic.NewToolResultBlock(call.ID, "Refused: "+FinishStageTool+" must be the only tool call in its message, "+
+		return llm.TextResult(call.ID, "Refused: "+FinishStageTool+" must be the only tool call in its message, "+
 			"so that no call lands on either side of the stage's edge. Call it again on its own.", true)
 	}
 	var in struct {
@@ -413,7 +413,7 @@ func (h *Host) finishStage(ctx context.Context, call agent.Call, cb agent.Callba
 	}
 	if len(call.Input) > 0 {
 		if err := json.Unmarshal(call.Input, &in); err != nil {
-			return anthropic.NewToolResultBlock(call.ID, "finish_stage input is not valid: "+err.Error(), true)
+			return llm.TextResult(call.ID, "finish_stage input is not valid: "+err.Error(), true)
 		}
 	}
 	acts := r.flow.Actions()
@@ -428,23 +428,23 @@ func (h *Host) finishStage(ctx context.Context, call agent.Call, cb agent.Callba
 	}
 	switch {
 	case open == nil && halt == nil && !slices.ContainsFunc(acts, func(a flow.Action) bool { return a.Kind != flow.Waiting }):
-		return anthropic.NewToolResultBlock(call.ID, "Refused: "+waitingText(r, acts), true)
+		return llm.TextResult(call.ID, "Refused: "+waitingText(r, acts), true)
 	case open != nil:
 		act := *open
 		ws, err := parseWaivers(call.Input, r.run.Skill.Nodes, r.stageName(act.Lane, act.Stage))
 		if err != nil {
-			return anthropic.NewToolResultBlock(call.ID, "Refused: "+err.Error(), true)
+			return llm.TextResult(call.ID, "Refused: "+err.Error(), true)
 		}
 		given := *r.run
 		given.Out = map[string]any{}
 		_ = json.Unmarshal(in.Out, &given.Out)
 		res := skills.Check(&given, log, r.env)
 		if after := skills.Waive(res, steps(ws)); !after.Complete {
-			return anthropic.NewToolResultBlock(call.ID, "Refused: "+skills.Unmet(after)+outSays(&given, after)+
+			return llm.TextResult(call.ID, "Refused: "+skills.Unmet(after)+outSays(&given, after)+
 				"\nOnly calls made since this stage opened count. "+unmetTail, true)
 		}
 		if err := r.flow.FinishIn(act.Lane, act.Epoch, in.Out, waived(res, ws)); err != nil {
-			return anthropic.NewToolResultBlock(call.ID, "Refused: "+err.Error(), true)
+			return llm.TextResult(call.ID, "Refused: "+err.Error(), true)
 		}
 		h.mu.Lock()
 		r.opened = nil
@@ -454,23 +454,23 @@ func (h *Host) finishStage(ctx context.Context, call agent.Call, cb agent.Callba
 		ws, err := parseWaivers(call.Input, nil, "")
 		switch {
 		case err != nil:
-			return anthropic.NewToolResultBlock(call.ID, "Refused: "+err.Error(), true)
+			return llm.TextResult(call.ID, "Refused: "+err.Error(), true)
 		case len(ws) == 0:
 			if err := r.flow.RetryIn(act.Lane, act.Epoch); err != nil {
-				return anthropic.NewToolResultBlock(call.ID, "Refused: "+err.Error(), true)
+				return llm.TextResult(call.ID, "Refused: "+err.Error(), true)
 			}
 		case len(ws) > 1 || ws[0].Step != name:
-			return anthropic.NewToolResultBlock(call.ID, fmt.Sprintf("Refused: stage %s is stopped, and waive names it alone: "+
+			return llm.TextResult(call.ID, fmt.Sprintf("Refused: stage %s is stopped, and waive names it alone: "+
 				"[{\"step\": %q, \"reason\": ...}].", name, name), true)
 		default:
 			var out map[string]any
 			if len(in.Out) > 0 && string(in.Out) != "null" {
 				if err := json.Unmarshal(in.Out, &out); err != nil {
-					return anthropic.NewToolResultBlock(call.ID, "Refused: out is not a JSON object: "+err.Error(), true)
+					return llm.TextResult(call.ID, "Refused: out is not a JSON object: "+err.Error(), true)
 				}
 			}
 			if err := r.flow.WaiveIn(act.Lane, act.Epoch, ws[0].Reason, out); err != nil {
-				return anthropic.NewToolResultBlock(call.ID, "Refused: "+err.Error(), true)
+				return llm.TextResult(call.ID, "Refused: "+err.Error(), true)
 			}
 		}
 	}
@@ -478,7 +478,7 @@ func (h *Host) finishStage(ctx context.Context, call agent.Call, cb agent.Callba
 	notes := r.landed
 	r.landed, r.leading = nil, false
 	h.mu.Unlock()
-	return anthropic.NewToolResultBlock(call.ID, strings.Join(append(notes, h.advance(ctx, r, cb)), "\n\n"), false)
+	return llm.TextResult(call.ID, strings.Join(append(notes, h.advance(ctx, r, cb)), "\n\n"), false)
 }
 
 // sameStage reports whether a and b are the same stage of the same lane at the same epoch.
@@ -726,20 +726,20 @@ func (h *Host) runStage(ctx context.Context, r *run, bound *skills.Run, st *skil
 	}
 	a := h.agent
 	h.mu.Unlock()
-	var res anthropic.ContentBlockParamUnion
+	var res llm.Block
 	call := agent.Call{ID: id, Name: st.Run.Tool}
 	switch {
 	case err != nil:
-		res = anthropic.NewToolResultBlock(id, err.Error(), true)
+		res = llm.TextResult(id, err.Error(), true)
 	case a == nil:
-		res = anthropic.NewToolResultBlock(id, "no agent is wired to make the call", true)
+		res = llm.TextResult(id, "no agent is wired to make the call", true)
 	default:
 		if st.Run.Tool == "bash" {
 			input = fromRoot(ctx, input)
 		}
 		call.Input = input
 		observe := cb.OnCall
-		cb.OnCall = func(c agent.Call, res anthropic.ContentBlockParamUnion) {
+		cb.OnCall = func(c agent.Call, res llm.Block) {
 			call = c
 			if observe != nil {
 				observe(c, res)

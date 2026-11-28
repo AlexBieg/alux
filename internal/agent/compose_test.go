@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/anthropics/anthropic-sdk-go"
+	"github.com/alexbieg/alux/internal/llm"
 )
 
 func TestAComposeStepThePolicyRefusesStopsTheStepsAfterIt(t *testing.T) {
@@ -15,7 +15,7 @@ func TestAComposeStepThePolicyRefusesStopsTheStepsAfterIt(t *testing.T) {
 	a := &Agent{
 		Policy: editorRules(t.TempDir()),
 		Screen: &fakeScreen{verdict: passing},
-		Handlers: map[string]Handler{"bash": func(_ context.Context, call Call, _ Callbacks) anthropic.ContentBlockParamUnion {
+		Handlers: map[string]Handler{"bash": func(_ context.Context, call Call, _ Callbacks) llm.Block {
 			var in struct{ Command string }
 			_ = json.Unmarshal(call.Input, &in)
 			ran = append(ran, in.Command)

@@ -6,8 +6,8 @@ import (
 
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/guardian"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/project"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 // The research agent reads and reports. It is the answer to the most expensive thing the main
@@ -67,8 +67,8 @@ func researchPrompt() string {
 	// subagent was not given: web_fetch is offered always and web_search only with a provider.
 	offered := map[string]bool{}
 	for _, tool := range agent.WebTools() {
-		if tool.OfTool != nil {
-			offered[tool.OfTool.Name] = true
+		if tool.Builtin == "" {
+			offered[tool.Name] = true
 		}
 	}
 	if offered["web_fetch"] {
@@ -85,14 +85,14 @@ func researchPrompt() string {
 
 // readOnlyTools is the repository half of research's tools: view, glob, grep and a shell that may
 // only look.
-func readOnlyTools() []anthropic.ToolUnionParam {
-	return []anthropic.ToolUnionParam{
-		{OfTool: agent.BashTool()},
-		{OfTextEditor20250728: &anthropic.ToolTextEditor20250728Param{Name: "str_replace_based_edit_tool"}},
-		{OfTool: agent.GlobTool()},
-		{OfTool: agent.GrepTool()},
-		{OfTool: agent.DeclineSuggestionTool()},
-		{OfTool: agent.ComposeTool()},
+func readOnlyTools() []llm.ToolSpec {
+	return []llm.ToolSpec{
+		agent.BashTool(),
+		{Name: "str_replace_based_edit_tool", Builtin: llm.BuiltinTextEditor},
+		agent.GlobTool(),
+		agent.GrepTool(),
+		agent.DeclineSuggestionTool(),
+		agent.ComposeTool(),
 	}
 }
 
@@ -121,7 +121,7 @@ const readOnlyShellPrompt = readWithView + " Shell commands are for what those c
 	"The sandbox is on by default, which cannot write the repository or reach the network. Redirection " +
 	"to a file, $(…) and rm are refused (2>&1 and >/dev/null are fine), cd reaches only subdirectories and temp directories, and a command that builds, tests, writes or reaches out to change anything is stopped."
 
-func researchTools() []anthropic.ToolUnionParam {
+func researchTools() []llm.ToolSpec {
 	tools := append(readOnlyTools(), agent.RecordReadTools()...)
 	tools = append(tools, agent.SubagentRecordTools()...)
 	return append(tools, agent.WebTools()...)

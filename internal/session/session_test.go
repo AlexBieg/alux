@@ -202,10 +202,10 @@ func TestSecondCancelDisownsAHungTurn(t *testing.T) {
 	)
 
 	release := make(chan struct{})
-	s.agent.Handlers["hang"] = func(_ context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+	s.agent.Handlers["hang"] = func(_ context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 		<-release // deliberately ignores cancellation
 		cb.OnToolResult(call.ID, "hung tool", "output from the zombie", agent.KindBash)
-		return anthropic.NewToolResultBlock(call.ID, "late", false)
+		return llm.TextResult(call.ID, "late", false)
 	}
 
 	s.Submit("go")
@@ -275,9 +275,9 @@ func TestABoxGoesAwayWhenItsCallReportsNothing(t *testing.T) {
 		mockapi.Turn{Tools: []mockapi.ToolUse{{ID: "t1", Name: "quiet", Input: map[string]any{}}}},
 		mockapi.Turn{Text: "turn over"},
 	)
-	s.agent.Handlers["quiet"] = func(_ context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+	s.agent.Handlers["quiet"] = func(_ context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 		cb.OnToolStart(call.ID, "$ quiet", agent.KindBash)
-		return anthropic.NewToolResultBlock(call.ID, "nothing to report", false)
+		return llm.TextResult(call.ID, "nothing to report", false)
 	}
 
 	s.Submit("go")
@@ -860,9 +860,9 @@ func TestAnAnsweredQuestionCountsTowardsTheRename(t *testing.T) {
 		mockapi.Turn{Text: "turn over"},
 	)
 	s, _ := newTestSession(t, turns...)
-	s.agent.Handlers["asks"] = func(ctx context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+	s.agent.Handlers["asks"] = func(ctx context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 		cb.Ask(ctx, ask.Question{Question: "which?"})
-		return anthropic.NewToolResultBlock(call.ID, "done", false)
+		return llm.TextResult(call.ID, "done", false)
 	}
 	var calls atomic.Int32
 	s.Namer = func(context.Context, string) (string, error) {

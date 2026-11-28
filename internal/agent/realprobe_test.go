@@ -76,8 +76,8 @@ func TestRealAPIAcceptsAndUsesTheGrepFlags(t *testing.T) {
 	a := &Agent{
 		Standing: NewRuleInjector(""),
 		System:   "You are a coding agent. Use the grep tool to look things up; you cannot read files any other way.",
-		Tools:    func() []anthropic.ToolUnionParam { return []anthropic.ToolUnionParam{{OfTool: &grepTool}} },
-		Handlers: map[string]Handler{"grep": func(ctx context.Context, call Call, cb Callbacks) anthropic.ContentBlockParamUnion {
+		Tools:    func() []llm.ToolSpec { return []llm.ToolSpec{grepTool} },
+		Handlers: map[string]Handler{"grep": func(ctx context.Context, call Call, cb Callbacks) llm.Block {
 			inputs = append(inputs, string(call.Input))
 			return RunSearch(ctx, call, cb)
 		}},
@@ -271,7 +271,7 @@ func TestRealAPIAcceptsAStructuredClosingCall(t *testing.T) {
 		MaxTokens: 1000,
 		System:    []anthropic.TextBlockParam{{Text: a.System}},
 		// Both present deliberately: this is exactly what Finalize has to send.
-		Tools:        BuiltinTools(),
+		Tools:        sdkTools(BuiltinTools()),
 		ToolChoice:   anthropic.ToolChoiceUnionParam{OfNone: &anthropic.ToolChoiceNoneParam{}},
 		Messages:     messages,
 		OutputConfig: anthropic.OutputConfigParam{Format: anthropic.JSONOutputFormatParam{Schema: schema}},
@@ -329,7 +329,7 @@ func TestRealAPISchemaAlongsideToolUse(t *testing.T) {
 		Model:     anthropic.Model(llm.Model()),
 		MaxTokens: 1000,
 		System:    []anthropic.TextBlockParam{{Text: "You are a research subagent."}},
-		Tools:     BuiltinTools(),
+		Tools:     sdkTools(BuiltinTools()),
 		// Left at its default, unlike the closing call: the point is whether the model may still
 		// reach for a tool while a schema is in force.
 		Messages:     user("Run `echo schema-and-tools` and report what it printed."),
@@ -442,7 +442,7 @@ func TestRealAPIAcceptsAndUsesASeriesOfQuestions(t *testing.T) {
 		Standing: NewRuleInjector(""),
 		System: "You are a coding agent. Decisions about what the user wants are theirs to make, not yours to guess. " +
 			"You have no access to the project yet, so settle the open questions first.",
-		Tools:    func() []anthropic.ToolUnionParam { return []anthropic.ToolUnionParam{{OfTool: &askTool}} },
+		Tools:    func() []llm.ToolSpec { return []llm.ToolSpec{askTool} },
 		Handlers: map[string]Handler{"ask_user": runAsk},
 	}
 
@@ -534,19 +534,19 @@ func TestRealAPIAcceptsPendingWorkBehindToolResults(t *testing.T) {
 
 // lookupTool is a tool that reaches nothing, so a probe can force a tool round-trip without
 // handing an auto-approving model a shell.
-func lookupTool() []anthropic.ToolUnionParam {
-	return []anthropic.ToolUnionParam{{OfTool: &anthropic.ToolParam{
+func lookupTool() []llm.ToolSpec {
+	return []llm.ToolSpec{{
 		Name:        "lookup",
-		Description: anthropic.String("Look up the value stored under a key."),
-		InputSchema: anthropic.ToolInputSchemaParam{
-			Properties: map[string]any{"key": map[string]any{"type": "string"}},
-			Required:   []string{"key"},
+		Description: "Look up the value stored under a key.",
+		Schema: map[string]any{
+			"properties": map[string]any{"key": map[string]any{"type": "string"}},
+			"required":   []string{"key"},
 		},
-	}}}
+	}}
 }
 
 func lookupHandlers(value string) map[string]Handler {
-	return map[string]Handler{"lookup": func(_ context.Context, call Call, _ Callbacks) anthropic.ContentBlockParamUnion {
+	return map[string]Handler{"lookup": func(_ context.Context, call Call, _ Callbacks) llm.Block {
 		return ok(call.ID, value)
 	}}
 }
@@ -722,7 +722,7 @@ func TestRealAPIReportsUsageAfterClearing(t *testing.T) {
 		res, err := client.Messages.CountTokens(context.Background(), anthropic.MessageCountTokensParams{
 			Model:    anthropic.Model(llm.Model()),
 			System:   anthropic.MessageCountTokensParamsSystemUnion{OfTextBlockArray: []anthropic.TextBlockParam{{Text: a.System}}},
-			Tools:    []anthropic.MessageCountTokensToolUnionParam{{OfTool: lookupTool()[0].OfTool}},
+			Tools:    []anthropic.MessageCountTokensToolUnionParam{{OfTool: sdkTools(lookupTool())[0].OfTool}},
 			Messages: history,
 		}, opts...)
 		if err != nil {

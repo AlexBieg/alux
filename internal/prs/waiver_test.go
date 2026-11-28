@@ -7,12 +7,12 @@ import (
 	"testing"
 
 	"github.com/alexbieg/alux/internal/agent"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/taint"
 	"github.com/alexbieg/alux/internal/tools"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
-type handler func(*Poller, context.Context, agent.Call, agent.Callbacks) anthropic.ContentBlockParamUnion
+type handler func(*Poller, context.Context, agent.Call, agent.Callbacks) llm.Block
 
 func waivedCtx() context.Context { return agent.WithSkillWaiver(context.Background()) }
 
@@ -188,7 +188,7 @@ func TestAWaivedCreateLeavesTheNextStepToTheSkillRun(t *testing.T) {
 		asks := 0
 		res := authorPoller(&fakeGitHub{}, &fakeGh{out: "https://github.com/o/r/pull/9\n"}, "h264").
 			runCreate(ctx, call(`{"head":"h","title":"t","body":"b"}`), counting(&asks))
-		text := res.OfToolResult.Content[0].OfText.Text
+		text := res.Content[0].Text
 		if got := strings.Contains(text, "Run the review bot on it with pr_review_bot_run"); got == waived {
 			t.Errorf("waived=%v: result %q", waived, text)
 		}
@@ -216,7 +216,7 @@ func TestPushTellsOnPushTheChangeTheBookmarkNowPointsAt(t *testing.T) {
 	var heard string
 	p.OnPush = func(change string) string { heard = change; return "Run 13 shipped." }
 	res := p.runPush(waivedCtx(), call(`{"bookmark":"b","rev":"@-"}`), counting(new(int)))
-	text := res.OfToolResult.Content[0].OfText.Text
+	text := res.Content[0].Text
 	if isError(res) || heard != "znlxkrttkyopfull" || !strings.Contains(text, "Run 13 shipped.") {
 		t.Errorf("heard %q, result %q", heard, text)
 	}
@@ -332,7 +332,7 @@ func TestEveryWriteToolRefusesARepoThatIsNotConfigured(t *testing.T) {
 		p.jj = jj.run
 		asks := 0
 		res := tc.run(p, waivedCtx(), call(tc.input), counting(&asks))
-		if !isError(res) || !strings.Contains(res.OfToolResult.Content[0].OfText.Text, "o/r") {
+		if !isError(res) || !strings.Contains(res.Content[0].Text, "o/r") {
 			t.Errorf("%s: not refused with the allowed repos named", name)
 		}
 		if len(gh.calls) != 0 || len(f.sent) != 0 || len(jj.calls) != 0 || asks != 0 {

@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/paths"
 	"github.com/alexbieg/alux/internal/taint"
 	"github.com/alexbieg/alux/internal/web"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 // writeWebSettings puts a settings file in a home of its own, so a test reads its own
@@ -43,18 +43,18 @@ func webCall(t *testing.T, name string, in map[string]any) Call {
 	return Call{ID: "t1", Name: name, Input: raw}
 }
 
-func resultText(t *testing.T, result anthropic.ContentBlockParamUnion) (string, bool) {
+func resultText(t *testing.T, result llm.Block) (string, bool) {
 	t.Helper()
-	if result.OfToolResult == nil {
+	if result.Kind != llm.BlockToolResult {
 		t.Fatal("the handler answered with something other than a tool result")
 	}
 	var text strings.Builder
-	for _, content := range result.OfToolResult.Content {
-		if content.OfText != nil {
-			text.WriteString(content.OfText.Text)
+	for _, content := range result.Content {
+		if content.Kind == llm.BlockText {
+			text.WriteString(content.Text)
 		}
 	}
-	return text.String(), result.OfToolResult.IsError.Or(false)
+	return text.String(), result.IsError
 }
 
 func reach(ctx context.Context, url string) error {
@@ -471,7 +471,7 @@ func TestWebFetchIsOfferedWithoutAProviderAndWebSearchIsNot(t *testing.T) {
 	offered := func() []string {
 		var names []string
 		for _, tool := range WebTools() {
-			names = append(names, tool.OfTool.Name)
+			names = append(names, tool.Name)
 		}
 		return names
 	}
@@ -564,8 +564,8 @@ func TestTheConcurrentSetNamesExactlyTheWebTools(t *testing.T) {
 		}
 	}
 	for _, tool := range WebTools() {
-		if !concurrent[tool.OfTool.Name] {
-			t.Errorf("%s would run on its own while the other calls in its message wait", tool.OfTool.Name)
+		if !concurrent[tool.Name] {
+			t.Errorf("%s would run on its own while the other calls in its message wait", tool.Name)
 		}
 	}
 }

@@ -9,6 +9,7 @@ import (
 
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/ask"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/anthropics/anthropic-sdk-go"
 )
 
@@ -17,16 +18,16 @@ func TestRealAPIAcceptsAndUsesTheLifetimeEnum(t *testing.T) {
 	if os.Getenv("ALUX_REAL_API") == "" {
 		t.Skip("set ALUX_REAL_API=1 to run the run_background lifetime probe")
 	}
-	var run anthropic.ToolUnionParam
+	var run llm.ToolSpec
 	for _, tool := range NewRegistry().Tools() {
-		if tool.OfTool.Name == "run_background" {
+		if tool.Name == "run_background" {
 			run = tool
 		}
 	}
 	a := &agent.Agent{
 		Standing: agent.NewRuleInjector(""),
 		System:   "You are a coding agent. Start what the user asks for with run_background, both in one reply.",
-		Tools:    func() []anthropic.ToolUnionParam { return []anthropic.ToolUnionParam{run} },
+		Tools:    func() []llm.ToolSpec { return []llm.ToolSpec{run} },
 		Handlers: NewRegistry().Handlers(),
 	}
 	lifetimes := map[string]string{}
@@ -35,7 +36,7 @@ func TestRealAPIAcceptsAndUsesTheLifetimeEnum(t *testing.T) {
 		Approve:      func(context.Context, string, string) bool { return true },
 		Ask:          func(context.Context, ask.Question) *ask.Answer { return nil },
 		OnToolResult: func(string, string, string, agent.ToolKind) {},
-		OnCall: func(call agent.Call, _ anthropic.ContentBlockParamUnion) {
+		OnCall: func(call agent.Call, _ llm.Block) {
 			var in struct{ Command, Lifetime string }
 			_ = json.Unmarshal(call.Input, &in)
 			lifetimes[in.Command] = in.Lifetime

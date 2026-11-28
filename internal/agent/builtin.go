@@ -8,22 +8,22 @@ import (
 
 	"github.com/alexbieg/alux/internal/ask"
 	"github.com/alexbieg/alux/internal/clip"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/shell"
 	"github.com/alexbieg/alux/internal/tools"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 // The tools alux always has, whatever MCP servers happen to be configured. The text editor is a
 // server-side type; bash is defined here because the server-side schema cannot carry sandbox.
-func BuiltinTools() []anthropic.ToolUnionParam {
-	tools := []anthropic.ToolUnionParam{
-		{OfTool: BashTool()},
-		{OfTextEditor20250728: &anthropic.ToolTextEditor20250728Param{Name: "str_replace_based_edit_tool"}},
-		{OfTool: &globTool},
-		{OfTool: &grepTool},
-		{OfTool: &askTool},
-		{OfTool: &declineSuggestionTool},
-		{OfTool: &composeTool},
+func BuiltinTools() []llm.ToolSpec {
+	tools := []llm.ToolSpec{
+		BashTool(),
+		{Name: "str_replace_based_edit_tool", Builtin: llm.BuiltinTextEditor},
+		globTool,
+		grepTool,
+		askTool,
+		declineSuggestionTool,
+		composeTool,
 	}
 	tools = append(tools, RecordTools()...)
 	tools = append(tools, RecordReadTools()...)
@@ -42,21 +42,21 @@ var SandboxArg = map[string]any{
 		"or is refused when nobody can be asked.",
 }
 
-var bashSchema = anthropic.ToolParam{
+var bashSchema = llm.ToolSpec{
 	Name: bashTool,
-	Description: anthropic.String("Run a command in your bash shell and get back its combined output and exit status. " +
+	Description: "Run a command in your bash shell and get back its combined output and exit status. " +
 		"The shell persists between calls: a directory change, a variable, a function or an alias carries over. A command " +
-		"that runs past its time limit is stopped, and the shell with it."),
-	InputSchema: anthropic.ToolInputSchemaParam{
-		Properties: map[string]any{
+		"that runs past its time limit is stopped, and the shell with it.",
+	Schema: map[string]any{
+		"properties": map[string]any{
 			"command": map[string]any{"type": "string", "description": "The command to run."},
 			"restart": map[string]any{"type": "boolean", "description": "Start a new shell at the working directory with a clean environment, instead of running a command."},
 			"sandbox": SandboxArg,
 			"head":    headArg,
 			"tail":    tailArg,
 		},
-		Required:    []string{"command"},
-		ExtraFields: map[string]any{"additionalProperties": false},
+		"required":             []string{"command"},
+		"additionalProperties": false,
 	},
 }
 
@@ -82,16 +82,16 @@ func Lines(head, tail *int) (int, int) {
 }
 
 // BashTool is the shell every agent with one is offered.
-func BashTool() *anthropic.ToolParam { return &bashSchema }
+func BashTool() llm.ToolSpec { return bashSchema }
 
 // GlobTool and GrepTool are the search tool schemas, exported so a read-only subagent can be
 // given the same two tools the main agent has rather than a second description of them that
 // drifts.
-func GlobTool() *anthropic.ToolParam { return &globTool }
-func GrepTool() *anthropic.ToolParam { return &grepTool }
+func GlobTool() llm.ToolSpec { return globTool }
+func GrepTool() llm.ToolSpec { return grepTool }
 
 // DeclineSuggestionTool is listed by every agent with a shell, since any of them can be suggested a tool.
-func DeclineSuggestionTool() *anthropic.ToolParam { return &declineSuggestionTool }
+func DeclineSuggestionTool() llm.ToolSpec { return declineSuggestionTool }
 
 // BuiltinHandlers is the dispatch table for those tools. bash is deliberately absent: it is the
 // fallback, so an unrecognised name from a model that has been told about the bash tool still
@@ -133,12 +133,12 @@ var hiddenArg = map[string]any{
 		"match you are confident exists comes back as No matches, or when the target is itself hidden or ignored.",
 }
 
-var globTool = anthropic.ToolParam{
+var globTool = llm.ToolSpec{
 	Name: "glob",
-	Description: anthropic.String("Find files by name, using fd. Hidden files and .gitignored paths are skipped unless " +
-		"hidden is set. Prefer this to running fd or find through bash: the output is capped and sorted."),
-	InputSchema: anthropic.ToolInputSchemaParam{
-		Properties: map[string]any{
+	Description: "Find files by name, using fd. Hidden files and .gitignored paths are skipped unless " +
+		"hidden is set. Prefer this to running fd or find through bash: the output is capped and sorted.",
+	Schema: map[string]any{
+		"properties": map[string]any{
 			"pattern": map[string]any{
 				"type":        "string",
 				"description": "Glob, e.g. *.go matches by file name anywhere, internal/**/*.go matches by path, Dockerfile* by prefix",
@@ -146,17 +146,17 @@ var globTool = anthropic.ToolParam{
 			"path":   dirArg,
 			"hidden": hiddenArg,
 		},
-		Required: []string{"pattern"},
+		"required": []string{"pattern"},
 	},
 }
 
-var grepTool = anthropic.ToolParam{
+var grepTool = llm.ToolSpec{
 	Name: "grep",
-	Description: anthropic.String("Search file contents by regular expression, using ripgrep. Hidden files and .gitignored " +
+	Description: "Search file contents by regular expression, using ripgrep. Hidden files and .gitignored " +
 		"paths are skipped unless hidden is set; binaries always are. Prefer this to running rg or grep through bash: the output " +
-		"is capped and long lines are trimmed. A pattern matches within one line unless multiline is set."),
-	InputSchema: anthropic.ToolInputSchemaParam{
-		Properties: map[string]any{
+		"is capped and long lines are trimmed. A pattern matches within one line unless multiline is set.",
+	Schema: map[string]any{
+		"properties": map[string]any{
 			"pattern": map[string]any{"type": "string", "description": "Rust regex to search for"},
 			"path":    dirArg,
 			"glob": map[string]any{
@@ -193,24 +193,24 @@ var grepTool = anthropic.ToolParam{
 			},
 			"hidden": hiddenArg,
 		},
-		Required: []string{"pattern"},
+		"required": []string{"pattern"},
 	},
 }
 
 const DeclineSuggestion = "decline_suggestion"
 
-var declineSuggestionTool = anthropic.ToolParam{
+var declineSuggestionTool = llm.ToolSpec{
 	Name: DeclineSuggestion,
-	Description: anthropic.String("Decline a tool suggested in place of a blocked shell command. It puts the blocked command, " +
+	Description: "Decline a tool suggested in place of a blocked shell command. It puts the blocked command, " +
 		"exactly as you first wrote it, to the user together with your reason, and runs it only if they approve. Use it only " +
 		"with an id from a blocked call's result in this turn; suggestions lapse when the turn ends, and each id can be " +
-		"declined once."),
-	InputSchema: anthropic.ToolInputSchemaParam{
-		Properties: map[string]any{
+		"declined once.",
+	Schema: map[string]any{
+		"properties": map[string]any{
 			"id":     map[string]any{"type": "string", "description": "The suggestion's id, as the blocked call's result gave it, e.g. s1"},
 			"reason": map[string]any{"type": "string", "description": "Why the suggested tool cannot do this work, for the user to read"},
 		},
-		Required: []string{"id", "reason"},
+		"required": []string{"id", "reason"},
 	},
 }
 
@@ -241,9 +241,9 @@ var askAllowOtherArg = map[string]any{
 	"description": "Offer a free-text choice alongside the options. Defaults to true; set false only when the options genuinely cover the field.",
 }
 
-var askTool = anthropic.ToolParam{
+var askTool = llm.ToolSpec{
 	Name: "ask_user",
-	Description: anthropic.String("Put a question — or a short series of them — to the user and wait for their answers. Use it when a " +
+	Description: "Put a question — or a short series of them — to the user and wait for their answers. Use it when a " +
 		"decision is genuinely theirs: a fork in the approach, a missing requirement, a destructive step worth confirming in words " +
 		"rather than a yes/no, and generally when guessing would risk doing the wrong work. Do not use it for things you can find out " +
 		"by reading the repo, and do not use it to narrate progress.\n\n" +
@@ -256,9 +256,9 @@ var askTool = anthropic.ToolParam{
 		"A later question can be gated on an earlier answer with when, so a branch the user does not take is never put to them; the " +
 		"result says which questions were skipped and why. Gating matches option labels, so a question gated on a free-text answer is " +
 		"skipped. When an answer changes what else needs asking in a way you could not have declared up front — the skipped branch now " +
-		"matters, or their own words opened something new — call this tool again. Do not ask a question whose answer you already have."),
-	InputSchema: anthropic.ToolInputSchemaParam{
-		Properties: map[string]any{
+		"matters, or their own words opened something new — call this tool again. Do not ask a question whose answer you already have.",
+	Schema: map[string]any{
+		"properties": map[string]any{
 			"question":    map[string]any{"type": "string", "description": "The question, in one or two sentences. Use this or questions, not both."},
 			"context":     askContextArg,
 			"options":     askOptionsArg,
@@ -303,11 +303,11 @@ var askTool = anthropic.ToolParam{
 // RunEdit is the editor with every command available. Exported so an editing subagent gets the
 // same handler the main agent has rather than a second one that drifts from it; what an editing
 // subagent may actually write is decided by its policy, not by a different handler.
-func RunEdit(ctx context.Context, call Call, cb Callbacks) anthropic.ContentBlockParamUnion {
+func RunEdit(ctx context.Context, call Call, cb Callbacks) llm.Block {
 	return runEdit(ctx, call, cb)
 }
 
-func runEdit(ctx context.Context, call Call, cb Callbacks) anthropic.ContentBlockParamUnion {
+func runEdit(ctx context.Context, call Call, cb Callbacks) llm.Block {
 	var in tools.EditInput
 	if err := json.Unmarshal(call.Input, &in); err != nil {
 		return failed(call.ID, err)
@@ -347,36 +347,28 @@ func inDir(ctx context.Context, path string) string {
 	return filepath.Join(tools.Dir(ctx), path)
 }
 
-func editResultBlock(id string, in tools.EditInput, res tools.EditResult) anthropic.ContentBlockParamUnion {
+func editResultBlock(id string, in tools.EditInput, res tools.EditResult) llm.Block {
 	if res.Image == nil {
-		return anthropic.NewToolResultBlock(id, markWebContent(in, res.Output), res.IsError)
+		return llm.TextResult(id, markWebContent(in, res.Output), res.IsError)
 	}
 	return imageResultBlock(id, res.Output, res.Image, res.IsError)
 }
 
-func imageResultBlock(id, text string, img *tools.Image, isError bool) anthropic.ContentBlockParamUnion {
-	image := anthropic.NewImageBlockBase64(img.MediaType, img.Data)
-	return anthropic.ContentBlockParamUnion{OfToolResult: &anthropic.ToolResultBlockParam{
-		ToolUseID: id,
-		Content: []anthropic.ToolResultBlockParamContentUnion{
-			{OfText: &anthropic.TextBlockParam{Text: text}},
-			{OfImage: image.OfImage},
-		},
-		IsError: anthropic.Bool(isError),
-	}}
+func imageResultBlock(id, text string, img *tools.Image, isError bool) llm.Block {
+	return llm.ToolResult(id, isError, llm.TextBlock(text), llm.ImageBlock(img.MediaType, img.Data))
 }
 
 // RunView is the editor with everything but view refused. It is what a read-only subagent gets:
 // the restriction is enforced here rather than by asking the model nicely, because "it cannot
 // change anything" is the property that lets several of them run at once without an answer for
 // where an approval prompt would go.
-func RunView(ctx context.Context, call Call, cb Callbacks) anthropic.ContentBlockParamUnion {
+func RunView(ctx context.Context, call Call, cb Callbacks) llm.Block {
 	var in tools.EditInput
 	if err := json.Unmarshal(call.Input, &in); err != nil {
 		return failed(call.ID, err)
 	}
 	if in.Command != "view" {
-		return anthropic.NewToolResultBlock(call.ID,
+		return llm.TextResult(call.ID,
 			"This agent is read-only: only the view command is available. Report what needs changing instead of changing it.", true)
 	}
 	if err := checkPath(ctx, inDir(ctx, in.Path), false); err != nil {
@@ -392,7 +384,7 @@ func RunView(ctx context.Context, call Call, cb Callbacks) anthropic.ContentBloc
 
 // RunSearch is read-only, so it skips the approval prompt. Exported for the same reason RunView
 // is: a read-only subagent runs the same search the main agent does.
-func RunSearch(ctx context.Context, call Call, cb Callbacks) anthropic.ContentBlockParamUnion {
+func RunSearch(ctx context.Context, call Call, cb Callbacks) llm.Block {
 	var in tools.SearchInput
 	if err := json.Unmarshal(call.Input, &in); err != nil {
 		return failed(call.ID, err)
@@ -404,7 +396,7 @@ func RunSearch(ctx context.Context, call Call, cb Callbacks) anthropic.ContentBl
 	cb.toolStart(call.ID, label, KindSearch)
 	output, isError := tools.RunSearch(ctx, call.Name, in)
 	cb.toolResult(call.ID, label, output, KindSearch)
-	return anthropic.NewToolResultBlock(call.ID, output, isError)
+	return llm.TextResult(call.ID, output, isError)
 }
 
 // Asking needs no approval prompt — a question is already the user being asked — and it ignores
@@ -413,7 +405,7 @@ func RunSearch(ctx context.Context, call Call, cb Callbacks) anthropic.ContentBl
 // A series is walked here rather than in the session: one question reaches the snapshot at a
 // time, so the panel, the mirror pane and cancellation all keep working on the shape they already
 // had, and the model is out of the loop until the last answer.
-func runAsk(ctx context.Context, call Call, cb Callbacks) anthropic.ContentBlockParamUnion {
+func runAsk(ctx context.Context, call Call, cb Callbacks) llm.Block {
 	seq := ask.Parse(call.Input)
 	exchanges, cancelled := ask.Run(seq, func(q ask.Question) *ask.Answer { return cb.Ask(ctx, q) })
 	if ctx.Err() != nil {
@@ -431,7 +423,7 @@ func runAsk(ctx context.Context, call Call, cb Callbacks) anthropic.ContentBlock
 }
 
 // RunBash is the fallback handler. Exported so main can install it after the MCP check.
-func RunBash(ctx context.Context, call Call, cb Callbacks) anthropic.ContentBlockParamUnion {
+func RunBash(ctx context.Context, call Call, cb Callbacks) llm.Block {
 	var in struct {
 		Command string `json:"command"`
 		Restart bool   `json:"restart"`

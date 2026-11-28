@@ -9,10 +9,10 @@ import (
 
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/guardian"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/mcpclient"
 	"github.com/alexbieg/alux/internal/paths"
 	"github.com/alexbieg/alux/internal/project"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 // The coder is the first subagent that changes things. Everything that made the read-only agents
@@ -58,7 +58,7 @@ func scopedCoder(root, cwd string, mcp *mcpclient.Manager) *Definition {
 		Seedable: true,
 		// Rebuilt per run, which is what lets a server that connected after startup show up: the
 		// tool list is the rules applied to whatever is connected at dispatch time.
-		Tools:    func() []anthropic.ToolUnionParam { return coderTools(mcp, rules) },
+		Tools:    func() []llm.ToolSpec { return coderTools(mcp, rules) },
 		Handlers: coderHandlers("coder"),
 		// Strict, not the main agent's: an unmatched name becomes an error rather than a shell
 		// command. This is the only route to an MCP tool, whose name is unknown at construction.
@@ -241,14 +241,14 @@ func lookups(mcp *mcpclient.Manager, rules *agent.Rules) string {
 // coderTools is the built-ins plus whichever connected MCP tools the rules permit. Offering only
 // the permitted ones is deliberate: an agent shown a tool it may not call will call it, eat a
 // refusal and spend a turn learning what the list could have told it.
-func coderTools(mcp *mcpclient.Manager, rules *agent.Rules) []anthropic.ToolUnionParam {
-	tools := []anthropic.ToolUnionParam{
-		{OfTool: agent.BashTool()},
-		{OfTextEditor20250728: &anthropic.ToolTextEditor20250728Param{Name: "str_replace_based_edit_tool"}},
-		{OfTool: agent.GlobTool()},
-		{OfTool: agent.GrepTool()},
-		{OfTool: agent.DeclineSuggestionTool()},
-		{OfTool: agent.ComposeTool()},
+func coderTools(mcp *mcpclient.Manager, rules *agent.Rules) []llm.ToolSpec {
+	tools := []llm.ToolSpec{
+		agent.BashTool(),
+		{Name: "str_replace_based_edit_tool", Builtin: llm.BuiltinTextEditor},
+		agent.GlobTool(),
+		agent.GrepTool(),
+		agent.DeclineSuggestionTool(),
+		agent.ComposeTool(),
 	}
 	tools = append(tools, agent.RecordReadTools()...)
 	tools = append(tools, agent.SubagentRecordTools()...)

@@ -17,10 +17,10 @@ import (
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/flow"
 	"github.com/alexbieg/alux/internal/guardian"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/mockapi"
 	"github.com/alexbieg/alux/internal/shell"
 	"github.com/alexbieg/alux/internal/skills"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 type screenPass struct{}
@@ -61,7 +61,7 @@ func coderFlow(t *testing.T, extra map[string]string) *flowRig {
 	h, a := host(t, files, "bash", "str_replace_based_edit_tool")
 	rig := &flowRig{h: h, a: a, passing: func(string) bool { return true }}
 	a.Screen = screenPass{}
-	a.Handlers["bash"] = func(ctx context.Context, c agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+	a.Handlers["bash"] = func(ctx context.Context, c agent.Call, cb agent.Callbacks) llm.Block {
 		var in struct {
 			Command string `json:"command"`
 		}
@@ -81,7 +81,7 @@ func (r *flowRig) call(t *testing.T, name, input string) (string, bool) {
 	t.Helper()
 	r.n++
 	res := r.a.Run(t.Context(), agent.Call{ID: name + string(rune('a'+r.n)), Name: name, Input: []byte(input)}, agent.Callbacks{OnCall: r.h.Observe})
-	return resultText(res), res.OfToolResult.IsError.Or(false)
+	return resultText(res), res.IsError
 }
 
 func (r *flowRig) edit(t *testing.T) {
@@ -129,7 +129,7 @@ func TestVerifyRunsFromTheShellRootWhereverTheAgentLeftIt(t *testing.T) {
 	}
 	defer sh.Close()
 	rig := coderFlow(t, nil)
-	rig.a.Handlers["bash"] = func(ctx context.Context, c agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+	rig.a.Handlers["bash"] = func(ctx context.Context, c agent.Call, cb agent.Callbacks) llm.Block {
 		var in struct {
 			Command string `json:"command"`
 		}
@@ -641,12 +641,12 @@ func TestARunStagesCapturesFillALaterStagesInput(t *testing.T) {
 	a.Screen = screenPass{}
 	a.Handlers["bash"] = ran("exit 0", "acme/web#7\n[exit 0]")
 	var got map[string]any
-	a.Handlers["lookup"] = func(_ context.Context, c agent.Call, _ agent.Callbacks) anthropic.ContentBlockParamUnion {
+	a.Handlers["lookup"] = func(_ context.Context, c agent.Call, _ agent.Callbacks) llm.Block {
 		_ = json.Unmarshal(c.Input, &got)
-		return anthropic.NewToolResultBlock(c.ID, "ok", false)
+		return llm.TextResult(c.ID, "ok", false)
 	}
 	res := a.Run(t.Context(), agent.Call{ID: "s1", Name: StartTool, Input: []byte(`{"skill":"capturing"}`)}, agent.Callbacks{OnCall: h.Observe})
-	if res.OfToolResult.IsError.Or(false) {
+	if res.IsError {
 		t.Fatalf("start_skill failed: %s", resultText(res))
 	}
 	if got["repo"] != "acme/web" || got["number"] != float64(7) || !strings.Contains(fmt.Sprint(got["seen"]), "acme/web#7") {
@@ -731,7 +731,7 @@ func TestAFlowCountsADispatchWhenMadeAndNotAgainWhenItLands(t *testing.T) {
 	a.Handlers["task"] = answer("dispatched")
 	run := func(id, name, input string) (string, bool) {
 		res := a.Run(t.Context(), agent.Call{ID: id, Name: name, Input: []byte(input)}, agent.Callbacks{OnCall: h.Observe})
-		return resultText(res), res.OfToolResult.IsError.Or(false)
+		return resultText(res), res.IsError
 	}
 	if _, err := h.StartInputs("dispatching", nil); err != nil {
 		t.Fatal(err)
@@ -1264,15 +1264,15 @@ func roundsFlow(t *testing.T, reply string) (*flowRig, *[]string) {
 	h, a := host(t, map[string]string{"rounds": rounds, "plan-list": planList}, "bash", "str_replace_based_edit_tool", "ask_user")
 	rig := &flowRig{h: h, a: a}
 	a.Screen = screenPass{}
-	a.Handlers["bash"] = func(ctx context.Context, c agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+	a.Handlers["bash"] = func(ctx context.Context, c agent.Call, cb agent.Callbacks) llm.Block {
 		rig.bash = append(rig.bash, "fix")
 		return ran("exit 0", "ok\n[exit 0]")(ctx, c, cb)
 	}
 	a.Handlers["str_replace_based_edit_tool"] = answer("edited")
 	var asked []string
-	a.Handlers["ask_user"] = func(_ context.Context, c agent.Call, _ agent.Callbacks) anthropic.ContentBlockParamUnion {
+	a.Handlers["ask_user"] = func(_ context.Context, c agent.Call, _ agent.Callbacks) llm.Block {
 		asked = append(asked, string(c.Input))
-		return anthropic.NewToolResultBlock(c.ID, "The user answered: "+reply, false)
+		return llm.TextResult(c.ID, "The user answered: "+reply, false)
 	}
 	h.Closed = func(_ *skills.Skill, res skills.Result, how string) { rig.closed, rig.result = how, res }
 	if _, err := h.StartInputs("rounds", nil); err != nil {
@@ -1375,7 +1375,7 @@ func TestStartSkillLeavesOutChecklistsAFlowNamesAsStages(t *testing.T) {
 	if !ok {
 		t.Fatal("start_skill was not offered")
 	}
-	listed, _ := param.OfTool.InputSchema.Properties.(map[string]any)["skill"].(map[string]any)["enum"].([]string)
+	listed, _ := param.Schema["properties"].(map[string]any)["skill"].(map[string]any)["enum"].([]string)
 	if slices.Contains(listed, "coder-work") || !slices.Contains(listed, "coder-task") || !slices.Contains(listed, "plan-list") {
 		t.Fatalf("start_skill lists %v; want coder-task and plan-list but not coder-work", listed)
 	}

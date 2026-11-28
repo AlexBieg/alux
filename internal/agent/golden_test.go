@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/mockapi"
 	"github.com/anthropics/anthropic-sdk-go"
 )
@@ -27,23 +28,21 @@ func goldenRequests(t *testing.T, name string, server *mockapi.Server) {
 }
 
 var (
-	toolSearchTool = anthropic.ToolUnionParam{OfToolSearchToolRegex20251119: &anthropic.ToolSearchToolRegex20251119Param{
-		Type: anthropic.ToolSearchToolRegex20251119TypeToolSearchToolRegex20251119,
-	}}
-	deferredTool = anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{
+	toolSearchTool = llm.ToolSpec{Name: "tool_search_tool_regex", Builtin: llm.BuiltinToolSearchRegex}
+	deferredTool   = llm.ToolSpec{
 		Name:         "mcp__notes__search",
-		Description:  anthropic.String("Search the notes."),
-		DeferLoading: anthropic.Bool(true),
-		InputSchema: anthropic.ToolInputSchemaParam{
-			Properties:  map[string]any{"query": map[string]any{"type": "string"}},
-			Required:    []string{"query"},
-			ExtraFields: map[string]any{"additionalProperties": false},
+		Description:  "Search the notes.",
+		DeferLoading: true,
+		Schema: map[string]any{
+			"properties":           map[string]any{"query": map[string]any{"type": "string"}},
+			"required":             []string{"query"},
+			"additionalProperties": false,
 		},
-	}}
+	}
 )
 
-func searchingTools() []anthropic.ToolUnionParam {
-	return []anthropic.ToolUnionParam{{OfTool: BashTool()}, toolSearchTool, deferredTool}
+func searchingTools() []llm.ToolSpec {
+	return []llm.ToolSpec{BashTool(), toolSearchTool, deferredTool}
 }
 
 func echo(id string) mockapi.ToolUse {
@@ -93,7 +92,7 @@ func TestGoldenSubagentTurnWithClearToolResultsExcludeToolsAndOutputSchema(t *te
 		mockapi.Turn{Tools: []mockapi.ToolUse{echo("toolu_1")}},
 		mockapi.Turn{Text: `{"summary":"printed golden"}`},
 	)
-	a.Tools = func() []anthropic.ToolUnionParam { return []anthropic.ToolUnionParam{{OfTool: BashTool()}} }
+	a.Tools = func() []llm.ToolSpec { return []llm.ToolSpec{BashTool()} }
 	subagentStyle(a)
 
 	if res := a.RunTurn(context.Background(), user("run echo golden"), (&recorder{}).callbacks()); res.StopReason != "end_turn" {
@@ -114,7 +113,7 @@ func TestGoldenFinalizeWith(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a, server := testAgent(t, mockapi.Turn{Text: "Left: the redirect test."})
-			a.Tools = func() []anthropic.ToolUnionParam { return []anthropic.ToolUnionParam{{OfTool: BashTool()}} }
+			a.Tools = func() []llm.ToolSpec { return []llm.ToolSpec{BashTool()} }
 			if tc.clear {
 				subagentStyle(a)
 			}
@@ -151,8 +150,8 @@ func searchHistory() []anthropic.MessageParam {
 func TestGoldenBreakdownCountsAndReport(t *testing.T) {
 	a, server := testAgent(t)
 	a.Window = 200_000
-	a.Tools = func() []anthropic.ToolUnionParam {
-		return append([]anthropic.ToolUnionParam{BuiltinTools()[1]}, searchingTools()...)
+	a.Tools = func() []llm.ToolSpec {
+		return append([]llm.ToolSpec{BuiltinTools()[1]}, searchingTools()...)
 	}
 
 	report, err := a.Breakdown(context.Background(), searchHistory())

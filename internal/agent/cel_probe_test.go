@@ -12,10 +12,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/paths"
 	"github.com/alexbieg/alux/internal/records"
 	"github.com/alexbieg/alux/internal/rulecel"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 // TestCelProbe replays a candidate condition over every recorded main-session call the rule's trigger matches,
@@ -69,7 +69,7 @@ func TestCelProbe(t *testing.T) {
 	r.userHome = u.HomeDir
 	// The repo today says nothing about a recorded session's stack, so every revision has a descendant.
 	r.descendants = func(_, _ string) ([]string, error) { return []string{"stub"}, nil }
-	noop := func(_ context.Context, call Call, _ Callbacks) anthropic.ContentBlockParamUnion {
+	noop := func(_ context.Context, call Call, _ Callbacks) llm.Block {
 		return ok(call.ID, "")
 	}
 	a := &Agent{Handlers: map[string]Handler{}}
@@ -156,7 +156,7 @@ func probeEvidence(t *testing.T, tool, when string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	noop := func(_ context.Context, call Call, _ Callbacks) anthropic.ContentBlockParamUnion {
+	noop := func(_ context.Context, call Call, _ Callbacks) llm.Block {
 		return ok(call.ID, "")
 	}
 	a := &Agent{Handlers: map[string]Handler{}}

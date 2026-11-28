@@ -99,7 +99,7 @@ type Definition struct {
 	System func() string
 	// Tools and Handlers are the subagent's own. The dispatch tool is deliberately not among
 	// them: a subagent cannot dispatch a subagent.
-	Tools    func() []anthropic.ToolUnionParam
+	Tools    func() []llm.ToolSpec
 	Handlers map[string]agent.Handler
 	// Fallback runs when no handler matches, which is the only way to reach a tool whose name is
 	// not known at construction — every MCP tool, since servers connect late.
@@ -584,9 +584,7 @@ func (m *Manager) CheckSkillAgent(name, skill string) error {
 	var offered []string
 	if def.Tools != nil {
 		for _, t := range def.Tools() {
-			if n := t.GetName(); n != nil {
-				offered = append(offered, *n)
-			}
+			offered = append(offered, t.Name)
 		}
 	}
 	var missing []string
@@ -948,7 +946,7 @@ func (m *Manager) loop(ctx, work context.Context, def *Definition, task, extra s
 				withPlan(promptText(task, extra), plan, def.Peer.Tool)))}
 		}
 		offered, ask := def.Tools, def.Peer.tool()
-		inner.Tools = func() []anthropic.ToolUnionParam { return append(offered(), ask) }
+		inner.Tools = func() []llm.ToolSpec { return append(offered(), ask) }
 		// Safe to write into: wrap builds a fresh map rather than handing back the definition's.
 		inner.Handlers[def.Peer.Tool] = announce(companion.handler(), h)
 		// Asking is not progress on the task, so it does not come out of the budget for making
@@ -991,7 +989,7 @@ func (m *Manager) loop(ctx, work context.Context, def *Definition, task, extra s
 	cb.OnUsage = t.usage
 	if skill != nil {
 		observe := cb.OnCall
-		cb.OnCall = func(call agent.Call, res anthropic.ContentBlockParamUnion) {
+		cb.OnCall = func(call agent.Call, res llm.Block) {
 			if observe != nil {
 				observe(call, res)
 			}
@@ -1157,7 +1155,7 @@ func announce(inner agent.Handler, h *handle) agent.Handler {
 	if inner == nil {
 		return nil
 	}
-	return func(ctx context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+	return func(ctx context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 		h.activity(call.Name)
 		return inner(ctx, call, cb)
 	}
@@ -1174,7 +1172,7 @@ func (m *Manager) callbacks(def *Definition, h *handle, outer agent.Callbacks) a
 	shown, noted := map[string]bool{}, map[string]bool{}
 	return agent.Callbacks{
 		OnStep: h.step,
-		OnCall: func(call agent.Call, res anthropic.ContentBlockParamUnion) {
+		OnCall: func(call agent.Call, res llm.Block) {
 			h.observeCall(call)
 			mu.Lock()
 			label, _ := agent.Describe(call)
@@ -1182,8 +1180,8 @@ func (m *Manager) callbacks(def *Definition, h *handle, outer agent.Callbacks) a
 			delete(shown, call.ID)
 			delete(noted, label)
 			mu.Unlock()
-			if tr := res.OfToolResult; unshown && tr != nil && tr.IsError.Or(false) {
-				h.appendTrail(Entry{Kind: EntryNote, Refused: true, Text: "not run: " + label + " — " + firstLine(toolResultText(tr))})
+			if unshown && res.Kind == llm.BlockToolResult && res.IsError {
+				h.appendTrail(Entry{Kind: EntryNote, Refused: true, Text: "not run: " + label + " — " + firstLine(toolResultText(res))})
 			}
 		},
 		// Attributed and serialised. Attributed because an unlabelled prompt in a pane running

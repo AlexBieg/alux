@@ -7,23 +7,23 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/anthropics/anthropic-sdk-go"
+	"github.com/alexbieg/alux/internal/llm"
 )
 
 // Compose runs tool calls one after another in a single model request; each step passes the
 // rules, policy and approval it would alone.
 const Compose = "compose"
 
-var composeTool = anthropic.ToolParam{
+var composeTool = llm.ToolSpec{
 	Name: Compose,
-	Description: anthropic.String("Run several tool calls in order, in one request, when you already know every step and " +
+	Description: "Run several tool calls in order, in one request, when you already know every step and " +
 		"none needs a result you have not seen yet: an edit then the tests, or a describe then a log. Each step is checked " +
 		"exactly as if you had called it alone. Steps stop at the first refused or erroring step, which comes back in full; " +
 		"a command exiting non-zero is output, not an error, so steps after a failing build still run. Join commands with " +
 		"&& inside one bash step when the rest must not run after a failure, and keep tail off a test command whose exit " +
-		"code you need. Other steps come back as ok unless show is set, so set it on the ones whose output you need to read."),
-	InputSchema: anthropic.ToolInputSchemaParam{
-		Properties: map[string]any{
+		"code you need. Other steps come back as ok unless show is set, so set it on the ones whose output you need to read.",
+	Schema: map[string]any{
+		"properties": map[string]any{
 			"steps": map[string]any{
 				"type":     "array",
 				"minItems": 1,
@@ -38,12 +38,12 @@ var composeTool = anthropic.ToolParam{
 				},
 			},
 		},
-		Required: []string{"steps"},
+		"required": []string{"steps"},
 	},
 }
 
 // ComposeTool is offered only to an agent that lists it; its calls are answered by runTool.
-func ComposeTool() *anthropic.ToolParam { return &composeTool }
+func ComposeTool() llm.ToolSpec { return composeTool }
 
 type composeStep struct {
 	Tool  string          `json:"tool"`
@@ -67,7 +67,7 @@ func ComposeParent(id string) string {
 	return parent
 }
 
-func (a *Agent) compose(ctx context.Context, call Call, cb Callbacks) anthropic.ContentBlockParamUnion {
+func (a *Agent) compose(ctx context.Context, call Call, cb Callbacks) llm.Block {
 	var in struct {
 		Steps []composeStep `json:"steps"`
 	}
@@ -92,7 +92,7 @@ func (a *Agent) compose(ctx context.Context, call Call, cb Callbacks) anthropic.
 			if left := len(in.Steps) - i - 1; left > 0 {
 				fmt.Fprintf(&b, "Stopped here; the %d step(s) after it did not run.\n", left)
 			}
-			return anthropic.NewToolResultBlock(call.ID, b.String(), true)
+			return llm.TextResult(call.ID, b.String(), true)
 		case s.Show:
 			fmt.Fprintf(&b, "%d. %s:\n%s\n", i+1, s.Tool, text)
 		default:
@@ -122,16 +122,15 @@ func withSteps(calls []Call) []Call {
 }
 
 // resultOf is a step's text and error flag; an image or document in it is dropped.
-func resultOf(res anthropic.ContentBlockParamUnion) (string, bool) {
-	tr := res.OfToolResult
-	if tr == nil {
+func resultOf(res llm.Block) (string, bool) {
+	if res.Kind != llm.BlockToolResult {
 		return "", false
 	}
 	var parts []string
-	for _, c := range tr.Content {
-		if c.OfText != nil {
-			parts = append(parts, c.OfText.Text)
+	for _, c := range res.Content {
+		if c.Kind == llm.BlockText {
+			parts = append(parts, c.Text)
 		}
 	}
-	return strings.Join(parts, "\n"), tr.IsError.Or(false)
+	return strings.Join(parts, "\n"), res.IsError
 }

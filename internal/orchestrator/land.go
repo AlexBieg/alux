@@ -15,8 +15,8 @@ import (
 	"time"
 
 	"github.com/alexbieg/alux/internal/agent"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/vcs"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 // LandSessionTool is the main agent's way to land pool work, on the user's ask.
@@ -371,41 +371,41 @@ func withText(with []string) string {
 	return "; lands with " + strings.Join(with, ", ")
 }
 
-func (l *Lander) Tools() []anthropic.ToolUnionParam {
-	return []anthropic.ToolUnionParam{{OfTool: &anthropic.ToolParam{
+func (l *Lander) Tools() []llm.ToolSpec {
+	return []llm.ToolSpec{{
 		Name: LandSessionTool,
-		Description: anthropic.String("Only when the user asks: land described work from this repo's session workspaces under the " +
+		Description: "Only when the user asks: land described work from this repo's session workspaces under the " +
 			"user's working copy in the default workspace, as commits of their own. With no change it lists the unlanded work, " +
 			"newest first. With a change it lands it, stopping for the user's yes; landing this session's own work commits its " +
-			"live change first and carries on in a new one, which then needs jj describe -m before the next edit."),
-		InputSchema: anthropic.ToolInputSchemaParam{
-			Properties: map[string]any{
+			"live change first and carries on in a new one, which then needs jj describe -m before the next edit.",
+		Schema: map[string]any{
+			"properties": map[string]any{
 				"change": str("The change id to land, as the list shows it. Leave it out to list."),
 			},
-			ExtraFields: map[string]any{"additionalProperties": false},
+			"additionalProperties": false,
 		},
-	}}}
+	}}
 }
 
 func (l *Lander) Handlers() map[string]agent.Handler {
 	return map[string]agent.Handler{LandSessionTool: l.run}
 }
 
-func (l *Lander) run(ctx context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+func (l *Lander) run(ctx context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 	var in struct {
 		Change string `json:"change"`
 	}
 	dec := json.NewDecoder(bytes.NewReader(call.Input))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&in); err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
 	if strings.TrimSpace(in.Change) == "" {
 		out, err := l.Command("")
 		if err != nil {
-			return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+			return llm.TextResult(call.ID, err.Error(), true)
 		}
-		return anthropic.NewToolResultBlock(call.ID, out, false)
+		return llm.TextResult(call.ID, out, false)
 	}
 	label := "land " + in.Change + " under your working copy"
 	list, err := l.Candidates()
@@ -419,15 +419,15 @@ func (l *Lander) run(ctx context.Context, call agent.Call, cb agent.Callbacks) a
 	}
 	reason := "landing rewrites your working copy's history"
 	if cb.Require == nil {
-		return anthropic.NewToolResultBlock(call.ID, "Refused: "+reason+", and there is nobody here to approve it.", true)
+		return llm.TextResult(call.ID, "Refused: "+reason+", and there is nobody here to approve it.", true)
 	}
 	if !cb.Require(ctx, label, "jj rebase -r <its work> --insert-before @ in "+l.Pool.Origin, reason) {
-		return anthropic.NewToolResultBlock(call.ID, "The user declined to "+label+"; nothing changed.", true)
+		return llm.TextResult(call.ID, "The user declined to "+label+"; nothing changed.", true)
 	}
 	out, err := l.Pool.Land(ctx, l.Slot, in.Change)
 	l.forget()
 	if err != nil {
-		return anthropic.NewToolResultBlock(call.ID, "Nothing was landed: "+err.Error(), true)
+		return llm.TextResult(call.ID, "Nothing was landed: "+err.Error(), true)
 	}
-	return anthropic.NewToolResultBlock(call.ID, out, false)
+	return llm.TextResult(call.ID, out, false)
 }

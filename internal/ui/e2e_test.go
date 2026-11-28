@@ -12,6 +12,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/guardian"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/mockapi"
 	"github.com/alexbieg/alux/internal/session"
 	"github.com/alexbieg/alux/internal/subagent"
@@ -143,7 +144,7 @@ func TestDispatchedSubagentReachesTheScreen(t *testing.T) {
 
 	a := &agent.Agent{
 		Client: &client, Model: "mock", System: "test", Standing: agent.NewRuleInjector(""),
-		Tools: func() []anthropic.ToolUnionParam {
+		Tools: func() []llm.ToolSpec {
 			return append(agent.BuiltinTools(), agents.Tools()...)
 		},
 		Handlers:   agents.Handlers(),

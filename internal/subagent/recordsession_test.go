@@ -7,15 +7,15 @@ import (
 	"testing"
 
 	"github.com/alexbieg/alux/internal/agent"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/mockapi"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 func TestASubagentRecordWriteCarriesTheDispatchingSession(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "records.db")
 	t.Setenv("ALUX_RECORDS", path)
 	def := echo(false)
-	def.Tools = func() []anthropic.ToolUnionParam { return agent.RecordTools() }
+	def.Tools = func() []llm.ToolSpec { return agent.RecordTools() }
 	def.Handlers = agent.RecordHandlersAs("curator", func() string { return "mock" })
 	m, _ := manager(t, def,
 		mockapi.Turn{Tools: []mockapi.ToolUse{{ID: "t1", Name: "vault_record", Input: map[string]any{

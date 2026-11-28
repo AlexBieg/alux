@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/alexbieg/alux/internal/llm"
 )
 
 func TestASubagentRecordIsConstrainedAndReadsAsUnreviewed(t *testing.T) {
@@ -13,14 +15,14 @@ func TestASubagentRecordIsConstrainedAndReadsAsUnreviewed(t *testing.T) {
 
 	run := func(handler Handler, name string, input map[string]any) (string, bool) {
 		raw, _ := json.Marshal(input)
-		tr := handler(context.Background(), Call{ID: "c", Name: name, Input: raw}, Callbacks{}).OfToolResult
+		res := handler(context.Background(), Call{ID: "c", Name: name, Input: raw}, Callbacks{})
 		var out string
-		for _, c := range tr.Content {
-			if c.OfText != nil {
-				out += c.OfText.Text
+		for _, c := range res.Content {
+			if c.Kind == llm.BlockText {
+				out += c.Text
 			}
 		}
-		return out, tr.IsError.Or(false)
+		return out, res.IsError
 	}
 	main := RecordHandlers()["vault_record"]
 	coder := SubagentRecordHandlers("coder")["vault_record"]

@@ -19,6 +19,7 @@ import (
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/ask"
 	"github.com/alexbieg/alux/internal/desktop"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/orchestrator"
 	"github.com/alexbieg/alux/internal/procs"
 	"github.com/alexbieg/alux/internal/prs"
@@ -32,7 +33,6 @@ import (
 	"github.com/alexbieg/alux/internal/subagent"
 	"github.com/alexbieg/alux/internal/taint"
 	"github.com/alexbieg/alux/internal/workers"
-	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -1550,7 +1550,7 @@ func TestLongTextWrapsOnEverySurface(t *testing.T) {
 		{"declined suggestion", func(m *Model, s *session.Session) {
 			input, _ := json.Marshal(map[string]string{"id": "s1", "reason": words(10, "ENDREASON")})
 			s.CalledForTest(agent.Call{ID: "t2", Name: agent.DeclineSuggestion, Input: input},
-				anthropic.NewToolResultBlock("t2", "Not run: "+words(10, "ENDRESULT"), true))
+				llm.TextResult("t2", "Not run: "+words(10, "ENDRESULT"), true))
 			settle(m)
 		}, []string{"decline suggestion s1", "ENDREASON", "ENDRESULT"}},
 		{"tool group", func(m *Model, s *session.Session) {

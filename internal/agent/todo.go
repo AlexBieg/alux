@@ -6,7 +6,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/anthropics/anthropic-sdk-go"
+	"github.com/alexbieg/alux/internal/llm"
 )
 
 // TodoTool is answered by the harness for any agent with a Todos list, ahead of the policy.
@@ -163,16 +163,16 @@ func TodoMark(s TodoStatus) string {
 	return "☐"
 }
 
-var todoParam = anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{
+var todoParam = llm.ToolSpec{
 	Name: TodoTool,
-	Description: anthropic.String("Keep a checklist of the pieces of work you have taken on, when a task has several steps. " +
+	Description: "Keep a checklist of the pieces of work you have taken on, when a task has several steps. " +
 		"The harness holds the list: add returns a new item's id, and every call returns the whole list. Several ops go in " +
 		"one call and apply all or none. Mark an item in_progress with start when you begin it and done as soon as it is " +
 		"finished, not in a batch at the end. remove needs a reason, for an item that no longer applies. clear empties " +
 		"the whole list, showing the user its final state: call it once the list is done or abandoned. The list is " +
-		"attached to each new user message while anything on it is open."),
-	InputSchema: anthropic.ToolInputSchemaParam{
-		Properties: map[string]any{
+		"attached to each new user message while anything on it is open.",
+	Schema: map[string]any{
+		"properties": map[string]any{
 			"ops": map[string]any{
 				"type":     "array",
 				"minItems": 1,
@@ -188,12 +188,12 @@ var todoParam = anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{
 				},
 			},
 		},
-		Required:    []string{"ops"},
-		ExtraFields: map[string]any{"additionalProperties": false},
+		"required":             []string{"ops"},
+		"additionalProperties": false,
 	},
-}}
+}
 
-func (a *Agent) todo(call Call, cb Callbacks) anthropic.ContentBlockParamUnion {
+func (a *Agent) todo(call Call, cb Callbacks) llm.Block {
 	var in struct {
 		Ops []todoOp `json:"ops"`
 	}
@@ -205,7 +205,7 @@ func (a *Agent) todo(call Call, cb Callbacks) anthropic.ContentBlockParamUnion {
 	}
 	cleared, err := a.Todos.apply(in.Ops)
 	if err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error()+"\n\n"+a.Todos.Render(), true)
+		return llm.TextResult(call.ID, err.Error()+"\n\n"+a.Todos.Render(), true)
 	}
 	for _, items := range cleared {
 		cb.toolResult(call.ID, "todo list cleared", renderTodos(items), KindSkill)

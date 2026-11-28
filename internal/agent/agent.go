@@ -182,7 +182,7 @@ type Callbacks struct {
 	// OnRequest fires once per model request, failed and cancelled ones included.
 	OnRequest func(r Request)
 	// OnCall fires once per tool call with its input and answer, refused or interrupted ones included.
-	OnCall func(call Call, result anthropic.ContentBlockParamUnion)
+	OnCall func(call Call, result llm.Block)
 	// OnScreen carries a shell command's verdict, by call id, before the command's box exists.
 	OnScreen func(id string, v guardian.Verdict)
 	// OnUnsandboxed names, before its box exists, a shell command about to run outside a sandbox the agent has.
@@ -203,9 +203,9 @@ func (cb Callbacks) toolStart(id, label string, kind ToolKind) {
 	}
 }
 
-func (cb Callbacks) toolEnd(id, name string, res anthropic.ContentBlockParamUnion) {
+func (cb Callbacks) toolEnd(id, name string, res llm.Block) {
 	if cb.OnToolEnd != nil {
-		cb.OnToolEnd(id, name, res.OfToolResult != nil && res.OfToolResult.IsError.Or(false))
+		cb.OnToolEnd(id, name, res.Kind == llm.BlockToolResult && res.IsError)
 	}
 }
 
@@ -272,7 +272,7 @@ func SetExit(ctx context.Context, status string) {
 }
 
 // Handler runs one tool and returns the content block that answers it.
-type Handler func(ctx context.Context, call Call, cb Callbacks) anthropic.ContentBlockParamUnion
+type Handler func(ctx context.Context, call Call, cb Callbacks) llm.Block
 
 // Agent is the assembled loop: a system prompt, a tool list that is recomputed per request
 // because MCP servers connect late, and a dispatch table. Handlers for MCP are injected by main.
@@ -288,7 +288,7 @@ type Agent struct {
 	CacheTTL anthropic.CacheControlEphemeralTTL
 	Effort   anthropic.OutputConfigEffort
 	System   string
-	Tools    func() []anthropic.ToolUnionParam
+	Tools    func() []llm.ToolSpec
 	Handlers map[string]Handler
 	// Todos is this agent's checklist, offered as the todo tool; nil offers none.
 	Todos *Todos
@@ -506,7 +506,7 @@ func settled(messages []anthropic.MessageParam, resuming bool) []anthropic.Messa
 			})
 			for _, b := range kept {
 				if b.OfToolUse != nil && !answered[b.OfToolUse.ID] {
-					closing = append(closing, interruptedResult(b.OfToolUse.ID))
+					closing = append(closing, llmanthropic.Block(interruptedResult(b.OfToolUse.ID)))
 				}
 			}
 			if len(kept) == len(m.Content) {
@@ -531,20 +531,20 @@ func settled(messages []anthropic.MessageParam, resuming bool) []anthropic.Messa
 	return out
 }
 
-func ok(id, content string) anthropic.ContentBlockParamUnion {
-	return anthropic.NewToolResultBlock(id, content, false)
+func ok(id, content string) llm.Block {
+	return llm.TextResult(id, content, false)
 }
 
-func failed(id string, err error) anthropic.ContentBlockParamUnion {
-	return anthropic.NewToolResultBlock(id, err.Error(), true)
+func failed(id string, err error) llm.Block {
+	return llm.TextResult(id, err.Error(), true)
 }
 
-func declined(id, what string) anthropic.ContentBlockParamUnion {
-	return anthropic.NewToolResultBlock(id, "User declined this "+what+".", true)
+func declined(id, what string) llm.Block {
+	return llm.TextResult(id, "User declined this "+what+".", true)
 }
 
-func interruptedResult(id string) anthropic.ContentBlockParamUnion {
-	return anthropic.NewToolResultBlock(id, interrupted, true)
+func interruptedResult(id string) llm.Block {
+	return llm.TextResult(id, interrupted, true)
 }
 
 // RunTurn drives the model until it stops asking for tools.
@@ -665,7 +665,7 @@ func (a *Agent) RunTurn(ctx context.Context, history []anthropic.MessageParam, c
 			continue
 		}
 
-		content := a.runTools(ctx, msg, cb)
+		content := sdkBlocks(a.runTools(ctx, msg, cb))
 		if note := a.ruleNote(ctx, withSteps(toolCalls(msg)), cb); note != "" {
 			content = append(content, anthropic.NewTextBlock(note))
 		}
@@ -721,13 +721,13 @@ func (a *Agent) askTrailing(ctx context.Context, id, said string, cb Callbacks) 
 		return ""
 	}
 	res := a.Run(ctx, Call{ID: id, Name: "ask_user", Input: input}, cb)
-	if res.OfToolResult == nil || res.OfToolResult.IsError.Value {
+	if res.Kind != llm.BlockToolResult || res.IsError {
 		return ""
 	}
 	var b strings.Builder
-	for _, c := range res.OfToolResult.Content {
-		if c.OfText != nil {
-			b.WriteString(c.OfText.Text)
+	for _, c := range res.Content {
+		if c.Kind == llm.BlockText {
+			b.WriteString(c.Text)
 		}
 	}
 	return "The harness put the questions your reply asked to the user through ask_user. Their answers:\n\n" + b.String()
@@ -779,13 +779,13 @@ func (a *Agent) allFree(msg anthropic.Message) bool {
 // research subagents in one message and having them run one after another defeats the point of
 // asking for three. It is opt-in rather than the default because the tools that are not on the
 // list stop for approval, and the session has a single approval channel to park on.
-func (a *Agent) runTools(ctx context.Context, msg anthropic.Message, cb Callbacks) []anthropic.ContentBlockParamUnion {
+func (a *Agent) runTools(ctx context.Context, msg anthropic.Message, cb Callbacks) []llm.Block {
 	calls := toolCalls(msg)
 	ctx = context.WithValue(ctx, messageCallsKey{}, len(calls))
 
 	// Indexed rather than appended, so a concurrent answer lands in its own slot and the results
 	// come back in the order the model asked for them.
-	results := make([]anthropic.ContentBlockParamUnion, len(calls))
+	results := make([]llm.Block, len(calls))
 	var wg sync.WaitGroup
 	for i, call := range calls {
 		if !a.Concurrent[call.Name] {
@@ -826,11 +826,11 @@ func toolCalls(msg anthropic.Message) []Call {
 }
 
 // Run answers one call the way a turn would, through the policy and the handler, with no model request.
-func (a *Agent) Run(ctx context.Context, call Call, cb Callbacks) anthropic.ContentBlockParamUnion {
+func (a *Agent) Run(ctx context.Context, call Call, cb Callbacks) llm.Block {
 	return a.runTool(ctx, call, cb)
 }
 
-func (a *Agent) runTool(ctx context.Context, call Call, cb Callbacks) (res anthropic.ContentBlockParamUnion) {
+func (a *Agent) runTool(ctx context.Context, call Call, cb Callbacks) (res llm.Block) {
 	// Deferred first so it runs last, with the ctx and callbacks the call arrived with rather than its approval.
 	if after := a.AfterCall; after != nil {
 		outerCtx, outerCb := ctx, cb
@@ -893,39 +893,30 @@ func (a *Agent) runTool(ctx context.Context, call Call, cb Callbacks) (res anthr
 	return handler(context.WithValue(ctx, exitKey{}, &call.Exit), call, cb)
 }
 
-func withText(res anthropic.ContentBlockParamUnion, text string) anthropic.ContentBlockParamUnion {
-	tr := res.OfToolResult
-	if text == "" || tr == nil {
+func withText(res llm.Block, text string) llm.Block {
+	if text == "" || res.Kind != llm.BlockToolResult {
 		return res
 	}
-	out := *tr
-	out.Content = append(slices.Clone(tr.Content), anthropic.ToolResultBlockParamContentUnion{OfText: &anthropic.TextBlockParam{Text: text}})
-	res.OfToolResult = &out
+	res.Content = append(slices.Clone(res.Content), llm.TextBlock(text))
 	return res
 }
 
 // scrubbed is res with credentials redacted from its text, leaving images and documents as they are.
-func scrubbed(res anthropic.ContentBlockParamUnion) anthropic.ContentBlockParamUnion {
-	tr := res.OfToolResult
-	if tr == nil {
+func scrubbed(res llm.Block) llm.Block {
+	if res.Kind != llm.BlockToolResult {
 		return res
 	}
-	out := *tr
-	out.Content = slices.Clone(tr.Content)
-	for i, c := range out.Content {
-		if c.OfText == nil {
-			continue
+	res.Content = slices.Clone(res.Content)
+	for i, c := range res.Content {
+		if c.Kind == llm.BlockText {
+			res.Content[i].Text = scrub.Text(c.Text)
 		}
-		text := *c.OfText
-		text.Text = scrub.Text(text.Text)
-		out.Content[i].OfText = &text
 	}
-	res.OfToolResult = &out
 	return res
 }
 
 // gate returns the answer for a call that must not run, whether its handler must not ask again, and the ctx it runs under.
-func (a *Agent) gate(ctx context.Context, call Call, cb Callbacks) (*anthropic.ContentBlockParamUnion, bool, context.Context) {
+func (a *Agent) gate(ctx context.Context, call Call, cb Callbacks) (*llm.Block, bool, context.Context) {
 	ctx = context.WithValue(ctx, waiverKey{}, false)
 	// Kept as one call rather than routed through Decide, because Ask needs the intent's label and
 	// body to show the user what it would do, and Decide returns only the verdict.
@@ -1044,7 +1035,7 @@ func (a *Agent) markUnsandboxed(ctx context.Context, call Call, cb Callbacks) {
 }
 
 // screen puts a command outside the criteria, or one guardian could not judge, to the person, or refuses it.
-func (a *Agent) screen(ctx context.Context, call Call, cb Callbacks, in Intent, suggest, unsandboxed bool) *anthropic.ContentBlockParamUnion {
+func (a *Agent) screen(ctx context.Context, call Call, cb Callbacks, in Intent, suggest, unsandboxed bool) *llm.Block {
 	if in.Class != ClassBash {
 		return nil
 	}
@@ -1077,7 +1068,7 @@ func (a *Agent) screen(ctx context.Context, call Call, cb Callbacks, in Intent, 
 	}
 	var s guardian.Suggestion
 	if v.Known() && v.Flagged && suggest {
-		var held *anthropic.ContentBlockParamUnion
+		var held *llm.Block
 		if held, s = a.suggest(ctx, call, cb, in, command, reason, v); held != nil {
 			return held
 		}
@@ -1103,8 +1094,8 @@ func (a *Agent) screen(ctx context.Context, call Call, cb Callbacks, in Intent, 
 	return nil
 }
 
-func notRun(id, reason string) anthropic.ContentBlockParamUnion {
-	return anthropic.NewToolResultBlock(id, "Not run: "+reason+". The user, or the absence of one, did not "+
+func notRun(id, reason string) llm.Block {
+	return llm.TextResult(id, "Not run: "+reason+". The user, or the absence of one, did not "+
 		"allow it. Do the work another way, or stop and report that you could not.", true)
 }
 
@@ -1126,7 +1117,7 @@ func commandOf(call Call) string {
 // may. Deliberately not Approve: a call singled out this way is one something has already decided
 // the user should decide, so auto mode must not answer it for them. Nobody to ask is a refusal
 // rather than a pass, which is what a subagent — no Require channel — gets.
-func require(ctx context.Context, cb Callbacks, call Call, in Intent, reason string) *anthropic.ContentBlockParamUnion {
+func require(ctx context.Context, cb Callbacks, call Call, in Intent, reason string) *llm.Block {
 	if cb.Require == nil {
 		return block(refusedResult(call.ID, reason+" (and there is nobody to ask)"))
 	}
@@ -1139,13 +1130,13 @@ func require(ctx context.Context, cb Callbacks, call Call, in Intent, reason str
 	return nil
 }
 
-func block(b anthropic.ContentBlockParamUnion) *anthropic.ContentBlockParamUnion { return &b }
+func block(b llm.Block) *llm.Block { return &b }
 
 // refusedResult is a structural refusal, and says so. An agent told only "no" treats it as a
 // transient failure and tries the same thing a different way; the one thing it must understand is
 // that there is no version of this call that will be permitted and no user to appeal to.
-func refusedResult(id, reason string) anthropic.ContentBlockParamUnion {
-	return anthropic.NewToolResultBlock(id,
+func refusedResult(id, reason string) llm.Block {
+	return llm.TextResult(id,
 		"Refused: "+reason+". This is a fixed limit on what you are allowed to do, not a prompt you can retry or "+
 			"get approved. Do the work within what you have, or stop and report that you could not.", true)
 }
@@ -1174,7 +1165,7 @@ func (a *Agent) FinalizeWith(ctx context.Context, history []anthropic.MessagePar
 	messages := append([]anthropic.MessageParam(nil), history...)
 	messages = append(messages, anthropic.NewUserMessage(anthropic.NewTextBlock(instruction)))
 
-	tools := a.tools()
+	tools := sdkTools(a.tools())
 	// A history that only fits because the server clears it would overflow here without the edits.
 	var opts []option.RequestOption
 	if a.ClearToolResults {
@@ -1239,7 +1230,7 @@ func (a *Agent) requestOf(msg anthropic.Message, u Usage, took time.Duration) Re
 // stream issues one request and feeds deltas to the callbacks. It returns the accumulated message
 // plus the plain text it streamed, which is all that survives a cancellation.
 func (a *Agent) stream(ctx context.Context, messages []anthropic.MessageParam, cb Callbacks) (anthropic.Message, string, error) {
-	tools := a.tools()
+	tools := sdkTools(a.tools())
 
 	c := a.client()
 	model := a.Model

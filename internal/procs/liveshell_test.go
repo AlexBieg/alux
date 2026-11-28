@@ -10,8 +10,8 @@ import (
 
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/guardian"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/shell"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 func liveShell(t *testing.T) context.Context {
@@ -46,7 +46,7 @@ func TestAFinishedCommandHandsOnCallItsBareExitStatus(t *testing.T) {
 	ctx := liveShell(t)
 	var exit string
 	cb := approving()
-	cb.OnCall = func(c agent.Call, _ anthropic.ContentBlockParamUnion) { exit = c.Exit }
+	cb.OnCall = func(c agent.Call, _ llm.Block) { exit = c.Exit }
 	a := &agent.Agent{Handlers: map[string]agent.Handler{"bash": r.Bash()}, Screen: passAll{}}
 
 	for command, want := range map[string]string{

@@ -11,11 +11,11 @@ import (
 
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/guardian"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/paths"
 	"github.com/alexbieg/alux/internal/project"
 	"github.com/alexbieg/alux/internal/registry"
 	"github.com/alexbieg/alux/internal/skills"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 // No web tools: an unfiled entry or a record it reads may be phi.
@@ -87,7 +87,7 @@ func curatorPrompt() string {
 	}, "\n")
 }
 
-func curatorTools() []anthropic.ToolUnionParam {
+func curatorTools() []llm.ToolSpec {
 	tools := append(readOnlyTools(), agent.RecordTools()...)
 	return append(tools, agent.RecordReadTools()...)
 }

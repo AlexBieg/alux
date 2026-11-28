@@ -10,8 +10,8 @@ import (
 
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/events"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/mockapi"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 func TestATurnWritesItsToolCallAndRequestsToTheEventsLog(t *testing.T) {
@@ -20,10 +20,10 @@ func TestATurnWritesItsToolCallAndRequestsToTheEventsLog(t *testing.T) {
 			Usage: mockapi.Usage{InputTokens: 7, CacheRead: 11, OutputTokens: 13}},
 		mockapi.Turn{Text: "probed"},
 	)
-	s.agent.Handlers["probe"] = func(_ context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+	s.agent.Handlers["probe"] = func(_ context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 		cb.OnToolStart(call.ID, "probe", agent.KindBash)
 		time.Sleep(30 * time.Millisecond)
-		return anthropic.NewToolResultBlock(call.ID, "done", false)
+		return llm.TextResult(call.ID, "done", false)
 	}
 	s.Events = events.New(t.TempDir(), "sess1")
 

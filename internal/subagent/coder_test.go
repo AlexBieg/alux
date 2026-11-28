@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/alexbieg/alux/internal/agent"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/mcpclient"
 	"github.com/alexbieg/alux/internal/mockapi"
 	"github.com/alexbieg/alux/internal/paths"
@@ -526,8 +527,8 @@ const lookupServers = `{"notes": ["notes_list", "notes_read"], "linear": ["list_
 func offeredNames(def *Definition) []string {
 	var offered []string
 	for _, tool := range def.Tools() {
-		if tool.OfTool != nil {
-			offered = append(offered, tool.OfTool.Name)
+		if tool.Builtin == "" {
+			offered = append(offered, tool.Name)
 		}
 	}
 	return offered
@@ -569,8 +570,8 @@ func TestTheCoderGetsReadOnlyMcpToolsOnly(t *testing.T) {
 
 	var offered []string
 	for _, tool := range def.Tools() {
-		if tool.OfTool != nil {
-			offered = append(offered, tool.OfTool.Name)
+		if tool.Builtin == "" {
+			offered = append(offered, tool.Name)
 		}
 	}
 	for _, want := range []string{"mcp__linear__list_issues", "mcp__linear__get_issue", "mcp__notes__notes_read_artifact"} {
@@ -613,7 +614,7 @@ func TestTheCodersFallbackIsStrictNotBash(t *testing.T) {
 			Approve:      func(context.Context, string, string) bool { return true },
 			OnToolResult: func(string, string, string, agent.ToolKind) {},
 		})
-	if result.OfToolResult == nil || !result.OfToolResult.IsError.Or(false) {
+	if result.Kind != llm.BlockToolResult || !result.IsError {
 		t.Error("an unknown tool name was not refused by the coder's fallback")
 	}
 }

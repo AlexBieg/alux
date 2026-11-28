@@ -13,6 +13,7 @@ import (
 
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/guardian"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/mockapi"
 	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/anthropics/anthropic-sdk-go/option"
@@ -24,18 +25,18 @@ func echo(background bool) *Definition {
 		Name:        "echo",
 		Description: "test agent",
 		System:      func() string { return "be a test" },
-		Tools: func() []anthropic.ToolUnionParam {
-			return []anthropic.ToolUnionParam{strict("note", "record something",
+		Tools: func() []llm.ToolSpec {
+			return []llm.ToolSpec{strict("note", "record something",
 				map[string]any{"text": map[string]any{"type": "string"}}, []string{"text"})}
 		},
 		Handlers: map[string]agent.Handler{
-			"note": func(_ context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+			"note": func(_ context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 				var in struct {
 					Text string `json:"text"`
 				}
 				_ = json.Unmarshal(call.Input, &in)
 				cb.OnToolResult(call.ID, "note "+in.Text, "noted "+in.Text, agent.KindVault)
-				return anthropic.NewToolResultBlock(call.ID, "ok", false)
+				return llm.TextResult(call.ID, "ok", false)
 			},
 		},
 		Model:      func() string { return "mock" },
@@ -379,12 +380,12 @@ func TestARefusedDetachDoesNotSilentlyRunInTheForeground(t *testing.T) {
 func gated(use func(context.Context, agent.Callbacks) bool, got *bool, mu *sync.Mutex) *Definition {
 	def := echo(false)
 	def.Handlers = map[string]agent.Handler{
-		"note": func(ctx context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+		"note": func(ctx context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 			allowed := use(ctx, cb)
 			mu.Lock()
 			*got = allowed
 			mu.Unlock()
-			return anthropic.NewToolResultBlock(call.ID, "ok", false)
+			return llm.TextResult(call.ID, "ok", false)
 		},
 	}
 	return def
@@ -616,7 +617,7 @@ func TestSubagentsCannotDispatchSubagents(t *testing.T) {
 	m, _ := manager(t, def, mockapi.Turn{Text: "done"})
 
 	for _, tool := range def.Tools() {
-		if name := tool.GetName(); name != nil && *name == DispatchTool {
+		if tool.Name == DispatchTool {
 			t.Fatalf("the %s tool is in a subagent's own tool list", DispatchTool)
 		}
 	}
@@ -703,11 +704,11 @@ func TestABriefMissingARequiredPartIsRefusedByName(t *testing.T) {
 	} {
 		res := handler(context.Background(), agent.Call{ID: "c", Name: DispatchTool, Input: json.RawMessage(c.input)},
 			agent.Callbacks{})
-		if !res.OfToolResult.IsError.Or(false) {
+		if !res.IsError {
 			t.Errorf("a brief with a blank %s was dispatched", c.missing)
 			continue
 		}
-		if text := res.OfToolResult.Content[0].OfText.Text; !strings.Contains(text, "no "+c.missing) {
+		if text := res.Content[0].Text; !strings.Contains(text, "no "+c.missing) {
 			t.Errorf("the refusal for a blank %s does not name it: %q", c.missing, text)
 		}
 	}
@@ -737,8 +738,8 @@ func TestTheSubagentReadsEveryPartOfTheBrief(t *testing.T) {
 func dispatchDescription(t *testing.T, m *Manager) string {
 	t.Helper()
 	for _, tool := range m.Tools() {
-		if tool.OfTool != nil && tool.OfTool.Name == DispatchTool {
-			return tool.OfTool.Description.Value
+		if tool.Builtin == "" && tool.Name == DispatchTool {
+			return tool.Description
 		}
 	}
 	t.Fatal("no dispatch tool")

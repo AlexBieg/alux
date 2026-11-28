@@ -8,8 +8,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/mcpclient"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 func TestIDsMatchTheThreeShapesAndNothingNearThem(t *testing.T) {
@@ -91,13 +91,13 @@ func TestLookupAnswersALearnedNameWithoutAskingAgain(t *testing.T) {
 
 type fakeMCP struct {
 	tools []mcpclient.ToolInfo
-	defs  []anthropic.ToolUnionParam
+	defs  []llm.ToolSpec
 	calls []string
 	reply string
 }
 
-func (f *fakeMCP) Inventory() []mcpclient.ToolInfo   { return f.tools }
-func (f *fakeMCP) Tools() []anthropic.ToolUnionParam { return f.defs }
+func (f *fakeMCP) Inventory() []mcpclient.ToolInfo { return f.tools }
+func (f *fakeMCP) Tools() []llm.ToolSpec           { return f.defs }
 func (f *fakeMCP) Call(_ context.Context, name string, input json.RawMessage) mcpclient.Result {
 	f.calls = append(f.calls, name+" "+string(input))
 	return mcpclient.Result{Display: f.reply}
@@ -109,10 +109,10 @@ func TestTicketKeysAskTheConfiguredServersReadOnlyIssueTool(t *testing.T) {
 			{Name: "mcp__linear__get_issue", Server: "linear", ReadOnly: true},
 			{Name: "mcp__linear__update_issue", Server: "linear"},
 		},
-		defs: []anthropic.ToolUnionParam{{OfTool: &anthropic.ToolParam{
-			Name:        "mcp__linear__get_issue",
-			InputSchema: anthropic.ToolInputSchemaParam{Properties: map[string]any{"issueId": map[string]any{"type": "string"}}},
-		}}},
+		defs: []llm.ToolSpec{{
+			Name:   "mcp__linear__get_issue",
+			Schema: map[string]any{"properties": map[string]any{"issueId": map[string]any{"type": "string"}}},
+		}},
 		reply: `{"identifier":"ABC-667","title":"Make export rows optional"}`,
 	}
 	unset := &Resolver{MCP: mcp}

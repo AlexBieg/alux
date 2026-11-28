@@ -8,16 +8,16 @@ import (
 	"strings"
 
 	"github.com/alexbieg/alux/internal/agent"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/reviewstore"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 const reviewLoadTool = "review_load"
 
-func reviewLoadParam(target map[string]any) anthropic.ToolUnionParam {
-	return anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{
+func reviewLoadParam(target map[string]any) llm.ToolSpec {
+	return llm.ToolSpec{
 		Name: reviewLoadTool,
-		Description: anthropic.String("Store a finished local review of a pull request so the user sees each finding beside " +
+		Description: "Store a finished local review of a pull request so the user sees each finding beside " +
 			"the code in the PR file graph (/prs, g). It posts nothing to GitHub. One call is the whole review: calling " +
 			"again for the PR replaces what was stored. Pass only the findings that survived triage.\n\n" +
 			"Each finding is checked against the PR's current diff before anything is stored. A path the PR does not " +
@@ -26,9 +26,9 @@ func reviewLoadParam(target map[string]any) anthropic.ToolUnionParam {
 			"off the diff. Lines are the file's line numbers in the PR's new code; omit them for a finding about the " +
 			"whole file. Set continues on a finding that is the same defect as one in the earlier stored review, so the user's " +
 			"dismissal and thread move onto it; the rest are dropped, and the result names them. The review is pinned " +
-			"to the PR's head commit and stops being shown once the PR moves on."),
-		InputSchema: anthropic.ToolInputSchemaParam{
-			Properties: func() map[string]any {
+			"to the PR's head commit and stops being shown once the PR moves on.",
+		Schema: map[string]any{
+			"properties": func() map[string]any {
 				props := map[string]any{
 					"verdict": map[string]any{"type": "string", "enum": reviewstore.Verdicts},
 					"summary": map[string]any{"type": "string", "description": "What the change does and why the verdict, in two or three sentences."},
@@ -60,13 +60,13 @@ func reviewLoadParam(target map[string]any) anthropic.ToolUnionParam {
 				}
 				return props
 			}(),
-			Required:    []string{"number", "verdict", "summary", "findings"},
-			ExtraFields: map[string]any{"additionalProperties": false},
+			"required":             []string{"number", "verdict", "summary", "findings"},
+			"additionalProperties": false,
 		},
-	}}
+	}
 }
 
-func (p *Poller) runReviewLoad(ctx context.Context, call agent.Call, cb agent.Callbacks) anthropic.ContentBlockParamUnion {
+func (p *Poller) runReviewLoad(ctx context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 	var in struct {
 		prTarget
 		Verdict  string `json:"verdict"`
@@ -77,16 +77,16 @@ func (p *Poller) runReviewLoad(ctx context.Context, call agent.Call, cb agent.Ca
 		} `json:"findings"`
 	}
 	if err := decodeStrict(call.Input, &in); err != nil {
-		return anthropic.NewToolResultBlock(call.ID, err.Error(), true)
+		return llm.TextResult(call.ID, err.Error(), true)
 	}
 	review := reviewstore.Review{Verdict: in.Verdict, Summary: in.Summary}
 	continues := map[int]int{}
 	for i, f := range in.Findings {
 		if f.OffDiff || f.Dismissed || len(f.Thread) > 0 {
-			return anthropic.NewToolResultBlock(call.ID, "off_diff, dismissed and thread are set by alux, not passed in", true)
+			return llm.TextResult(call.ID, "off_diff, dismissed and thread are set by alux, not passed in", true)
 		}
 		if f.Text != "" {
-			return anthropic.NewToolResultBlock(call.ID, "text is not taken; give problem, impact, evidence and fix", true)
+			return llm.TextResult(call.ID, "text is not taken; give problem, impact, evidence and fix", true)
 		}
 		review.Findings = append(review.Findings, f.Finding)
 		if f.Continues != nil {
