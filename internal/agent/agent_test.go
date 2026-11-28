@@ -279,7 +279,7 @@ func TestContextUsedCountsCachedTokensAndDoesNotAccumulate(t *testing.T) {
 			Tools: []mockapi.ToolUse{{ID: "t1", Name: "bash", Input: map[string]any{"command": "echo hi"}}},
 		},
 		mockapi.Turn{
-			Usage: mockapi.Usage{InputTokens: 2_000, CacheRead: 48_000, OutputTokens: 500},
+			Usage: mockapi.Usage{InputTokens: 2_000, CacheRead: 38_000, CacheWrite: 10_000, OutputTokens: 500},
 			Text:  "done",
 		},
 	)

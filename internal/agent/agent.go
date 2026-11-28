@@ -16,6 +16,7 @@ import (
 	"github.com/alexbieg/alux/internal/ask"
 	"github.com/alexbieg/alux/internal/guardian"
 	"github.com/alexbieg/alux/internal/llm"
+	llmanthropic "github.com/alexbieg/alux/internal/llm/anthropic"
 	"github.com/alexbieg/alux/internal/sandbox"
 	"github.com/alexbieg/alux/internal/scrub"
 	"github.com/alexbieg/alux/internal/shell"
@@ -224,17 +225,13 @@ type Request struct {
 }
 
 // Reply is the Request for one direct Messages call; model is the one asked for, used when the reply names none.
-func Reply(ctx context.Context, model string, msg *anthropic.Message, err error, took time.Duration) Request {
-	r := Request{Model: model, Latency: took}
-	if msg != nil {
-		if msg.Model != "" {
-			r.Model = string(msg.Model)
-		}
-		u := msg.Usage
-		r.Usage = Usage{Prompt: u.InputTokens + u.CacheReadInputTokens + u.CacheCreationInputTokens, Output: u.OutputTokens,
-			CacheRead: u.CacheReadInputTokens, CacheWrite: u.CacheCreationInputTokens}
-		r.StopReason = string(msg.StopReason)
+func Reply(ctx context.Context, model string, res llm.Response, err error, took time.Duration) Request {
+	r := Request{Model: model, Latency: took, StopReason: string(res.StopReason)}
+	if res.Model != "" {
+		r.Model = res.Model
 	}
+	u := res.Usage
+	r.Usage = Usage{Prompt: u.Prompt(), Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite}
 	if err != nil {
 		return failedRequest(ctx, r, err)
 	}
@@ -407,6 +404,20 @@ func (a *Agent) ModelID() string {
 		return a.Model
 	}
 	return llm.Model()
+}
+
+// client is the agent's SDK client, or the shared one when it has none.
+func (a *Agent) client() *anthropic.Client {
+	if a.Client != nil {
+		return a.Client
+	}
+	shared := llmanthropic.Client()
+	return &shared
+}
+
+// ProviderOrDefault is the provider over the agent's client, for calls made on its behalf.
+func (a *Agent) ProviderOrDefault() llm.Provider {
+	return llmanthropic.New(*a.client())
 }
 
 // networkTool reports the calls that reach outside the machine through something other than a shell.
@@ -1154,11 +1165,7 @@ func (a *Agent) FinalizeWith(ctx context.Context, history []anthropic.MessagePar
 	if a.Standing == nil {
 		return "", errNoRules
 	}
-	c := a.Client
-	if c == nil {
-		shared := llm.Client()
-		c = &shared
-	}
+	c := a.client()
 	model := a.Model
 	if model == "" {
 		model = llm.Model()
@@ -1234,11 +1241,7 @@ func (a *Agent) requestOf(msg anthropic.Message, u Usage, took time.Duration) Re
 func (a *Agent) stream(ctx context.Context, messages []anthropic.MessageParam, cb Callbacks) (anthropic.Message, string, error) {
 	tools := a.tools()
 
-	c := a.Client
-	if c == nil {
-		shared := llm.Client()
-		c = &shared
-	}
+	c := a.client()
 	model := a.Model
 	if model == "" {
 		model = llm.Model()

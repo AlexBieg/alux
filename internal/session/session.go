@@ -27,6 +27,7 @@ import (
 	"github.com/alexbieg/alux/internal/events"
 	"github.com/alexbieg/alux/internal/guardian"
 	"github.com/alexbieg/alux/internal/llm"
+	llmanthropic "github.com/alexbieg/alux/internal/llm/anthropic"
 	"github.com/alexbieg/alux/internal/mine"
 	"github.com/alexbieg/alux/internal/procs"
 	"github.com/alexbieg/alux/internal/report"
@@ -1733,7 +1734,7 @@ func (s *Session) switchModel(id string) (string, error) {
 	}
 	s.update(func(snap *Snapshot) { snap.Busy = true })
 	defer s.update(func(snap *Snapshot) { snap.Busy = false })
-	if err := llm.UseModel(context.Background(), s.agent.Client, id); err != nil {
+	if err := llmanthropic.UseModel(context.Background(), s.agent.Client, id); err != nil {
 		return "", err
 	}
 	s.agent.Model = id

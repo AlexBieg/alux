@@ -1,0 +1,5 @@
+### request 1
+path: /v1/messages
+body:
+{"max_tokens":150,"messages":[{"content":[{"text":"rm -rf build","type":"text"}],"role":"user"}],"model":"claude-haiku-4-5","system":[{"text":"You explain a shell command to a user deciding whether to allow it to run.\nAnswer with one plain sentence under 200 characters saying what it does, naming anything it deletes, overwrites, pushes or sends over the network. No preamble.","type":"text"}]}
+

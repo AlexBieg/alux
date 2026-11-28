@@ -1,21 +1,17 @@
-// Package llm owns the Anthropic client, so the coding loop and its subagents share
-// one configuration and tests can point both at a local mock.
+// Package llm owns model configuration and the provider-neutral request and reply types, so the
+// coding loop and its subagents share one configuration and never speak a vendor SDK directly.
 package llm
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"sync/atomic"
 
 	"github.com/alexbieg/alux/internal/paths"
-	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/option"
 )
 
 const DefaultModel = "claude-opus-5-5"
@@ -24,29 +20,8 @@ const DefaultModel = "claude-opus-5-5"
 // under-promises rather than overshooting.
 const DefaultContextWindow = 200_000
 
-var (
-	once   sync.Once
-	client anthropic.Client
-	// What the API reported for this model, zero until it answers.
-	discovered atomic.Int64
-)
-
-// Client is created lazily so that importing this package never reaches for an API key.
-func Client() anthropic.Client {
-	once.Do(func() {
-		var opts []option.RequestOption
-		if base := os.Getenv("ANTHROPIC_BASE_URL"); base != "" {
-			opts = append(opts, option.WithBaseURL(base))
-		}
-		// Left unset when nothing resolved, so a missing credential fails inside the SDK the
-		// way it always has rather than as an empty key.
-		if key := apiKey(); key != "" {
-			opts = append(opts, option.WithAPIKey(key))
-		}
-		client = anthropic.NewClient(opts...)
-	})
-	return client
-}
+// What the API reported for this model, zero until it answers.
+var discovered atomic.Int64
 
 // AuthFile is where a key lives when it is not in the environment.
 const AuthFile = paths.Config + "/auth.json"
@@ -141,43 +116,9 @@ func ContextWindow() int64 {
 	return DefaultContextWindow
 }
 
-// DiscoverContextWindow caches what the configured model really holds; windows span a factor of
-// five across the lineup, so a constant mis-calibrates the gauge badly. Call it in a goroutine and
-// never await it: ContextWindow is read per request, so a late value lands on the next turn.
-func DiscoverContextWindow(ctx context.Context) {
-	_ = UseModel(ctx, nil, Model())
-}
-
-// UseModel errors when the API does not know model, and otherwise makes its window the one ContextWindow
-// reports. A nil client is the shared one.
-func UseModel(ctx context.Context, client *anthropic.Client, model string) error {
-	if client == nil {
-		shared := Client()
-		client = &shared
-	}
-	n, err := fetchModel(ctx, *client, model)
-	if err != nil {
-		return err
-	}
-	if n > 0 {
-		discovered.Store(n)
-	}
-	return nil
-}
-
-func fetchContextWindow(ctx context.Context, client anthropic.Client, model string) int64 {
-	n, _ := fetchModel(ctx, client, model)
-	return n
-}
-
-// Split out so a test can drive it without the package's cached client.
-func fetchModel(ctx context.Context, client anthropic.Client, model string) (int64, error) {
-	info, err := client.Models.Get(ctx, model, anthropic.ModelGetParams{})
-	if err != nil || info == nil {
-		return 0, err
-	}
-	return info.MaxInputTokens, nil
-}
+// SetDiscoveredWindow records the window the provider reported for the model; windows span a
+// factor of five across the lineup, so a constant mis-calibrates the gauge badly. Zero forgets it.
+func SetDiscoveredWindow(n int64) { discovered.Store(max(n, 0)) }
 
 // DefaultAliasModel is the cheapest fast model in the lineup, which is what short labelling
 // calls such as topics, recaps and explanations ask for: small inputs, nothing to reason about.

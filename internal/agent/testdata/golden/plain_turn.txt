@@ -1,0 +1,6 @@
+### request 1
+path: /v1/messages
+anthropic-beta: context-management-2025-06-27
+body:
+{"max_tokens":64000,"messages":[{"content":[{"text":"hi","type":"text"}],"role":"user"}],"model":"mock","cache_control":{"type":"ephemeral"},"system":[{"text":"test","type":"text"}],"thinking":{"display":"summarized","type":"adaptive"},"context_management":{"edits":[{"keep":{"value":2,"type":"thinking_turns"},"type":"clear_thinking_20251015"}]},"stream":true}
+

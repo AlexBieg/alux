@@ -7,20 +7,28 @@
 package mockapi
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"sync"
+	"testing"
 	"time"
 )
 
-// Turn is one scripted reply. Blocks are emitted in the order thinking, text, tools.
+// Turn is one scripted reply. Blocks are emitted in the order thinking, redacted thinking, server
+// tools, text, tools.
 type Turn struct {
 	Thinking string
-	Text     string
-	Tools    []ToolUse
+	// RedactedThinking is a redacted_thinking block's data; empty emits none.
+	RedactedThinking string
+	ServerTools      []ServerToolUse
+	Text             string
+	Tools            []ToolUse
 	// PauseMidThinking holds the stream open partway through the thinking block. Pausing after
 	// the block closes is too late to observe anything streaming, because the UI has already
 	// collapsed it.
@@ -31,6 +39,43 @@ type Turn struct {
 	Usage Usage
 	// Stop overrides the stop reason, which otherwise follows from whether Tools is empty.
 	Stop string
+	// Model, when set, is the model the reply names in place of "mock"; pointing at "" names none.
+	Model *string
+}
+
+func (t Turn) model() string {
+	if t.Model != nil {
+		return *t.Model
+	}
+	return "mock"
+}
+
+// ServerToolUse is a server_tool_use block, followed by its tool_search_tool_result unless Unanswered.
+type ServerToolUse struct {
+	ID    string
+	Name  string
+	Input any
+	// References are the tool names the search result returns.
+	References []string
+	Unanswered bool
+}
+
+func (u ServerToolUse) result() map[string]any {
+	refs := []any{}
+	for _, name := range u.References {
+		refs = append(refs, map[string]any{"type": "tool_reference", "tool_name": name})
+	}
+	return map[string]any{
+		"type": "tool_search_tool_result", "tool_use_id": u.ID,
+		"content": map[string]any{"type": "tool_search_tool_search_result", "tool_references": refs},
+	}
+}
+
+func inputOf(v any) any {
+	if v == nil {
+		return map[string]any{}
+	}
+	return v
 }
 
 func (t Turn) stop() string {
@@ -48,6 +93,7 @@ func (t Turn) stop() string {
 type Usage struct {
 	InputTokens  int64
 	CacheRead    int64
+	CacheWrite   int64
 	OutputTokens int64
 }
 
@@ -59,16 +105,17 @@ const (
 // usage fills in the defaults for whatever the turn left at zero.
 func (u Usage) usage() map[string]any {
 	input, output := u.InputTokens, u.OutputTokens
-	if input == 0 && u.CacheRead == 0 {
+	if input == 0 && u.CacheRead == 0 && u.CacheWrite == 0 {
 		input = defaultInputTokens
 	}
 	if output == 0 {
 		output = defaultOutputTokens
 	}
 	return map[string]any{
-		"input_tokens":            input,
-		"cache_read_input_tokens": u.CacheRead,
-		"output_tokens":           output,
+		"input_tokens":                input,
+		"cache_read_input_tokens":     u.CacheRead,
+		"cache_creation_input_tokens": u.CacheWrite,
+		"output_tokens":               output,
 	}
 }
 
@@ -87,6 +134,7 @@ type Server struct {
 	at       int
 	Requests []json.RawMessage
 	headers  []http.Header
+	captured []Captured
 
 	// Models maps each model id the Models API knows to its input window; any other id is a 404. Set before use.
 	Models map[string]int64
@@ -120,8 +168,7 @@ func (s *Server) model(w http.ResponseWriter, r *http.Request) {
 func (s *Server) countTokens(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	s.mu.Lock()
-	s.Requests = append(s.Requests, body)
-	s.headers = append(s.headers, r.Header)
+	s.record(r, body)
 	s.mu.Unlock()
 
 	w.Header().Set("Content-Type", "application/json")
@@ -131,17 +178,74 @@ func (s *Server) countTokens(w http.ResponseWriter, r *http.Request) {
 // Next returns the turn for this request and records the body and headers, so a test can assert
 // what history was sent back — where the extended-thinking replay rules bite — and which betas
 // the request opted into.
-func (s *Server) next(body json.RawMessage, header http.Header) Turn {
+func (s *Server) next(r *http.Request, body json.RawMessage) Turn {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.Requests = append(s.Requests, body)
-	s.headers = append(s.headers, header)
+	s.record(r, body)
 	if len(s.turns) == 0 {
 		return Turn{Text: "ok"}
 	}
 	t := s.turns[min(s.at, len(s.turns)-1)]
 	s.at++
 	return t
+}
+
+// Captured is one request as it arrived: its path and query, its anthropic-beta values, and its body byte for byte.
+type Captured struct {
+	Path string
+	Beta []string
+	Body []byte
+}
+
+// record is called with mu held.
+func (s *Server) record(r *http.Request, body []byte) {
+	header := r.Header.Clone()
+	s.Requests = append(s.Requests, body)
+	s.headers = append(s.headers, header)
+	s.captured = append(s.captured, Captured{Path: r.URL.RequestURI(), Beta: header.Values("anthropic-beta"), Body: body})
+}
+
+// Captured returns every request so far, in arrival order.
+func (s *Server) Captured() []Captured {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]Captured(nil), s.captured...)
+}
+
+// Render lays requests out as a golden file: per request its path, each anthropic-beta value, then the raw body.
+func Render(reqs []Captured) []byte {
+	var b bytes.Buffer
+	for i, r := range reqs {
+		fmt.Fprintf(&b, "### request %d\npath: %s\n", i+1, r.Path)
+		for _, beta := range r.Beta {
+			fmt.Fprintf(&b, "anthropic-beta: %s\n", beta)
+		}
+		b.WriteString("body:\n")
+		b.Write(r.Body)
+		b.WriteString("\n\n")
+	}
+	return b.Bytes()
+}
+
+// CheckGolden fails t unless got equals the file at path; with update it rewrites the file instead.
+func CheckGolden(t testing.TB, path string, got []byte, update bool) {
+	t.Helper()
+	if update {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, got, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("%v; regenerate with -update", err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Errorf("%s differs from what was captured; got:\n%s", path, got)
+	}
 }
 
 // RequestCount is how many times the model was called.
@@ -175,9 +279,8 @@ func (s *Server) LastHeaderValues(name string) []string {
 }
 
 func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
-	var body json.RawMessage
-	_ = json.NewDecoder(r.Body).Decode(&body)
-	turn := s.next(body, r.Header.Clone())
+	body, _ := io.ReadAll(r.Body)
+	turn := s.next(r, body)
 
 	if turn.Status != 0 {
 		w.WriteHeader(turn.Status)
@@ -212,7 +315,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	send("message_start", map[string]any{
 		"type": "message_start",
 		"message": map[string]any{
-			"id": "msg_mock", "type": "message", "role": "assistant", "model": "mock",
+			"id": "msg_mock", "type": "message", "role": "assistant", "model": turn.model(),
 			"content": []any{}, "stop_reason": nil, "stop_sequence": nil,
 			// Prompt tokens arrive here; message_delta below corrects the output count, as the
 			// real API does.
@@ -252,6 +355,23 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		})
 		send("content_block_stop", map[string]any{"type": "content_block_stop", "index": index})
 		index++
+	}
+
+	if turn.RedactedThinking != "" {
+		block(map[string]any{"content_block": map[string]any{"type": "redacted_thinking", "data": turn.RedactedThinking}}, nil)
+	}
+
+	for _, use := range turn.ServerTools {
+		input, _ := json.Marshal(inputOf(use.Input))
+		block(
+			map[string]any{"content_block": map[string]any{
+				"type": "server_tool_use", "id": use.ID, "name": use.Name, "input": map[string]any{},
+			}},
+			[]any{map[string]any{"delta": map[string]any{"type": "input_json_delta", "partial_json": string(input)}}},
+		)
+		if !use.Unanswered {
+			block(map[string]any{"content_block": use.result()}, nil)
+		}
 	}
 
 	if turn.Text != "" {
@@ -300,6 +420,17 @@ func message(turn Turn) map[string]any {
 			"type": "thinking", "thinking": turn.Thinking, "signature": "mock-signature",
 		})
 	}
+	if turn.RedactedThinking != "" {
+		content = append(content, map[string]any{"type": "redacted_thinking", "data": turn.RedactedThinking})
+	}
+	for _, use := range turn.ServerTools {
+		content = append(content, map[string]any{
+			"type": "server_tool_use", "id": use.ID, "name": use.Name, "input": inputOf(use.Input),
+		})
+		if !use.Unanswered {
+			content = append(content, use.result())
+		}
+	}
 	if turn.Text != "" {
 		content = append(content, map[string]any{"type": "text", "text": turn.Text})
 	}
@@ -313,7 +444,7 @@ func message(turn Turn) map[string]any {
 		})
 	}
 	return map[string]any{
-		"id": "msg_mock", "type": "message", "role": "assistant", "model": "mock",
+		"id": "msg_mock", "type": "message", "role": "assistant", "model": turn.model(),
 		"content": content, "stop_reason": turn.stop(), "stop_sequence": nil,
 		"usage": turn.Usage.usage(),
 	}

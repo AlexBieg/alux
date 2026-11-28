@@ -8,7 +8,6 @@ import (
 
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/llm"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 const (
@@ -33,23 +32,18 @@ func (s *Session) Recap(ctx context.Context) error {
 	if excerpt == "" {
 		return nil
 	}
-	c := s.agent.Client
-	if c == nil {
-		shared := llm.Client()
-		c = &shared
-	}
 	sent := time.Now()
-	msg, err := c.Messages.New(ctx, anthropic.MessageNewParams{
-		Model:     anthropic.Model(llm.DefaultAliasModel),
+	res, err := s.agent.ProviderOrDefault().Complete(ctx, llm.Request{
+		Model:     llm.DefaultAliasModel,
 		MaxTokens: 200,
-		System:    []anthropic.TextBlockParam{{Text: recapSystem}},
-		Messages:  []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock("<transcript>\n" + excerpt + "</transcript>\n\n" + recapAsk))},
+		System:    recapSystem,
+		Messages:  []llm.Message{llm.UserText("<transcript>\n" + excerpt + "</transcript>\n\n" + recapAsk)},
 	})
-	s.Events.Request("recap", agent.Reply(ctx, llm.DefaultAliasModel, msg, err, time.Since(sent)))
+	s.Events.Request("recap", agent.Reply(ctx, llm.DefaultAliasModel, res, err, time.Since(sent)))
 	if err != nil {
 		return err
 	}
-	line, err := replyLine(msg, recapMaxChars)
+	line, err := replyLine(res, recapMaxChars)
 	if err != nil {
 		return err
 	}
@@ -58,16 +52,10 @@ func (s *Session) Recap(ctx context.Context) error {
 }
 
 // replyLine is a reply's text on one line, cut to limit characters.
-func replyLine(msg *anthropic.Message, limit int) (string, error) {
-	var b strings.Builder
-	for _, block := range msg.Content {
-		if block.Type == "text" {
-			b.WriteString(block.Text)
-		}
-	}
-	line := strings.Join(strings.Fields(b.String()), " ")
+func replyLine(res llm.Response, limit int) (string, error) {
+	line := strings.Join(strings.Fields(res.Text()), " ")
 	if line == "" {
-		return "", fmt.Errorf("no text in the reply (stop: %s)", msg.StopReason)
+		return "", fmt.Errorf("no text in the reply (stop: %s)", res.StopReason)
 	}
 	if r := []rune(line); len(r) > limit {
 		line = string(r[:limit-1]) + "…"

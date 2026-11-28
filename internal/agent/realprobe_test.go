@@ -18,6 +18,7 @@ import (
 
 	"github.com/alexbieg/alux/internal/ask"
 	"github.com/alexbieg/alux/internal/llm"
+	llmanthropic "github.com/alexbieg/alux/internal/llm/anthropic"
 	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/anthropics/anthropic-sdk-go/option"
 )
@@ -264,7 +265,7 @@ func TestRealAPIAcceptsAStructuredClosingCall(t *testing.T) {
 	messages := append([]anthropic.MessageParam(nil), run.History...)
 	messages = append(messages, user("Report what you found.")...)
 
-	client := llm.Client()
+	client := llmanthropic.Client()
 	msg, err := client.Messages.New(context.Background(), anthropic.MessageNewParams{
 		Model:     anthropic.Model(llm.Model()),
 		MaxTokens: 1000,
@@ -323,7 +324,7 @@ func TestRealAPISchemaAlongsideToolUse(t *testing.T) {
 		"additionalProperties": false,
 	}
 
-	client := llm.Client()
+	client := llmanthropic.Client()
 	msg, err := client.Messages.New(context.Background(), anthropic.MessageNewParams{
 		Model:     anthropic.Model(llm.Model()),
 		MaxTokens: 1000,
@@ -716,7 +717,7 @@ func TestRealAPIReportsUsageAfterClearing(t *testing.T) {
 		anthropic.NewUserMessage(anthropic.NewTextBlock("Reply with the single word ok.")),
 	)
 
-	client := llm.Client()
+	client := llmanthropic.Client()
 	count := func(opts ...option.RequestOption) (int64, string) {
 		res, err := client.Messages.CountTokens(context.Background(), anthropic.MessageCountTokensParams{
 			Model:    anthropic.Model(llm.Model()),

@@ -16,9 +16,9 @@ import (
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/guardian"
 	"github.com/alexbieg/alux/internal/llm"
+	llmanthropic "github.com/alexbieg/alux/internal/llm/anthropic"
 	"github.com/alexbieg/alux/internal/sandbox"
 	"github.com/alexbieg/alux/internal/subagent"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 func main() {
@@ -142,23 +142,23 @@ func declares(fieldFile string, rewrite *strings.Replacer, ids []string) error {
 	if err != nil {
 		return err
 	}
-	client := llm.Client()
+	provider := llmanthropic.Default()
 	for _, id := range ids {
 		d := briefs[id]
 		ask := "You are dispatching this brief to the " + d.Agent + " subagent. The dispatch tool has a field " +
 			"described as:\n\n" + strings.TrimSpace(string(field)) + "\n\nWhat value would you give it for this brief? Answer with the value only." +
 			"\n\n<brief>\n" + rewrite.Replace(d.Task) + "\n" + rewrite.Replace(d.Context) + "\n</brief>"
-		msg, err := client.Messages.New(context.Background(), anthropic.MessageNewParams{
-			Model:     anthropic.Model(llm.Model()),
+		res, err := provider.Complete(context.Background(), llm.Request{
+			Model:     llm.Model(),
 			MaxTokens: 400,
-			Messages:  []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock(ask))},
+			Messages:  []llm.Message{llm.UserText(ask)},
 		})
 		if err != nil {
 			return fmt.Errorf("%s: %w", id, err)
 		}
 		answer := "?"
-		for _, b := range msg.Content {
-			if words := strings.Fields(b.Text); b.Type == "text" && len(words) > 0 {
+		for _, b := range res.Blocks {
+			if words := strings.Fields(b.Text); b.Kind == llm.BlockText && len(words) > 0 {
 				answer = strings.ToLower(strings.Trim(words[0], ".,!*"))
 			}
 		}

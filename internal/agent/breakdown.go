@@ -317,11 +317,7 @@ func (a *Agent) count(ctx context.Context, messages []anthropic.MessageParam, sy
 	if len(messages) == 0 {
 		return 0, nil
 	}
-	c := a.Client
-	if c == nil {
-		shared := llm.Client()
-		c = &shared
-	}
+	c := a.client()
 	model := a.Model
 	if model == "" {
 		model = llm.Model()

@@ -28,6 +28,7 @@ import (
 	"github.com/alexbieg/alux/internal/guardian"
 	"github.com/alexbieg/alux/internal/jobs"
 	"github.com/alexbieg/alux/internal/llm"
+	llmanthropic "github.com/alexbieg/alux/internal/llm/anthropic"
 	"github.com/alexbieg/alux/internal/mcpclient"
 	"github.com/alexbieg/alux/internal/mine"
 	"github.com/alexbieg/alux/internal/orchestrator"
@@ -455,8 +456,8 @@ func run() error {
 	s.Agents = agents
 	s.WireDispatches()
 	s.Procs = shells
-	s.Explain = session.ExplainCommand(llm.Client(), usage)
-	s.Namer = session.NameSession(llm.Client(), usage)
+	s.Explain = session.ExplainCommand(llmanthropic.Default(), usage)
+	s.Namer = session.NameSession(llmanthropic.Default(), usage)
 	s.Awake = keeper
 	s.ID = sessionID
 	s.Transcript = subagent.NewTranscript(subagent.DefaultSessionDir(), sessionID)
@@ -771,7 +772,7 @@ func run() error {
 	// After the window lookup, so it is never shown against the fallback; again once MCP tools exist.
 	go func() {
 		ctx := context.Background()
-		llm.DiscoverContextWindow(ctx)
+		llmanthropic.DiscoverContextWindow(ctx)
 		s.MeasureBaseline(ctx)
 		mcp.Ready(ctx)
 		s.MeasureBaseline(ctx)

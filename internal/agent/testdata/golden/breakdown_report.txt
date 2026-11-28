@@ -1,0 +1,12 @@
+system prompt	10
+built-in tools	419
+notes tools	52
+your messages	6
+replies	40
+mcp__notes__search calls	61
+tool_search_tool_regex calls	75
+thinking	32
+request framing	21
+total	716
+managed	744
+window	200000

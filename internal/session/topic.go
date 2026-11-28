@@ -11,7 +11,6 @@ import (
 	"github.com/alexbieg/alux/internal/compact"
 	"github.com/alexbieg/alux/internal/events"
 	"github.com/alexbieg/alux/internal/llm"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 const (
@@ -34,20 +33,20 @@ Answer with a 2 to 4 word lowercase name and nothing else, such as: status borde
 const topicMaxWords = 5
 
 // NameSession asks a cheap model for a 2–4 word name from a session's history.
-func NameSession(c anthropic.Client, log *events.Log) func(context.Context, string) (string, error) {
+func NameSession(p llm.Provider, log *events.Log) func(context.Context, string) (string, error) {
 	return func(ctx context.Context, history string) (string, error) {
 		model, sent := llm.AliasModel(), time.Now()
-		msg, err := c.Messages.New(ctx, anthropic.MessageNewParams{
-			Model:     anthropic.Model(model),
+		res, err := p.Complete(ctx, llm.Request{
+			Model:     model,
 			MaxTokens: 20,
-			System:    []anthropic.TextBlockParam{{Text: topicSystem}},
-			Messages:  []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock("<session>\n" + history + "\n</session>"))},
+			System:    topicSystem,
+			Messages:  []llm.Message{llm.UserText("<session>\n" + history + "\n</session>")},
 		})
-		log.Request("namer", agent.Reply(ctx, model, msg, err, time.Since(sent)))
+		log.Request("namer", agent.Reply(ctx, model, res, err, time.Since(sent)))
 		if err != nil {
 			return "", err
 		}
-		line, err := replyLine(msg, topicMaxChars)
+		line, err := replyLine(res, topicMaxChars)
 		if err != nil {
 			return "", err
 		}
