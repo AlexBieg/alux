@@ -11,7 +11,6 @@ import (
 	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/mockapi"
 	"github.com/alexbieg/alux/internal/taint"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 var (
@@ -66,13 +65,13 @@ func lastResult(t *testing.T, a *Agent, r *recorder) string {
 	return toolText(a.RunTurn(context.Background(), user("go"), r.callbacks()).History)
 }
 
-func toolText(history []anthropic.MessageParam) string {
+func toolText(history []llm.Message) string {
 	for _, m := range history {
-		for _, b := range m.Content {
-			if b.OfToolResult != nil {
-				for _, c := range b.OfToolResult.Content {
-					if c.OfText != nil {
-						return c.OfText.Text
+		for _, b := range m.Blocks {
+			if b.Kind == llm.BlockToolResult {
+				for _, c := range b.Content {
+					if c.Kind == llm.BlockText {
+						return c.Text
 					}
 				}
 			}

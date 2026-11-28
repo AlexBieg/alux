@@ -14,9 +14,8 @@ import (
 
 	"github.com/alexbieg/alux/internal/ask"
 	"github.com/alexbieg/alux/internal/llm"
+	llmanthropic "github.com/alexbieg/alux/internal/llm/anthropic"
 	"github.com/alexbieg/alux/internal/mockapi"
-	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/option"
 )
 
 // recorder collects everything a turn pushed at the pane.
@@ -82,9 +81,9 @@ func testAgent(t *testing.T, turns ...mockapi.Turn) (*Agent, *mockapi.Server) {
 	t.Helper()
 	server := mockapi.New(turns...)
 	t.Cleanup(server.Close)
-	client := anthropic.NewClient(option.WithBaseURL(server.URL), option.WithAPIKey("test"))
+	provider := llmanthropic.NewAt(server.URL, "test", false)
 	return &Agent{
-		Client:   &client,
+		Provider: provider,
 		Model:    "mock",
 		System:   "test",
 		Standing: NewRuleInjector(""),
@@ -95,8 +94,14 @@ func testAgent(t *testing.T, turns ...mockapi.Turn) (*Agent, *mockapi.Server) {
 	}, server
 }
 
-func user(text string) []anthropic.MessageParam {
-	return []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock(text))}
+func user(text string) []llm.Message {
+	return []llm.Message{llm.UserText(text)}
+}
+
+// serverCall is a tool search call as a reply carries it, replay bytes and all.
+func serverCall(id string) llm.Block {
+	return llm.Block{Kind: llm.BlockOpaque, Type: "server_tool_use", ID: id, Name: "tool_search_tool_regex",
+		Raw: []byte(`{"id":"` + id + `","input":{},"name":"tool_search_tool_regex","type":"server_tool_use"}`)}
 }
 
 func TestPlainReplyStreamsAndStops(t *testing.T) {
@@ -142,35 +147,30 @@ func TestAPausedTurnIsResentAsIsAndCarriesOn(t *testing.T) {
 }
 
 func TestAPausedServerToolCallLeftUnresumedIsDroppedFromHistory(t *testing.T) {
-	paused := anthropic.MessageParam{
-		Role: anthropic.MessageParamRoleAssistant,
-		Content: []anthropic.ContentBlockParamUnion{
-			anthropic.NewTextBlock("Searching."),
-			{OfServerToolUse: &anthropic.ServerToolUseBlockParam{ID: "srvtoolu_1", Name: "tool_search_tool_regex", Input: map[string]any{}}},
-		},
+	paused := llm.Message{
+		Role:   llm.RoleAssistant,
+		Blocks: []llm.Block{llm.TextBlock("Searching."), serverCall("srvtoolu_1")},
 	}
 
 	got := result(append(user("hi"), paused), StepLimit, nil, Usage{}).History
 
-	for _, b := range got[len(got)-1].Content {
-		if b.OfServerToolUse != nil {
+	for _, b := range got[len(got)-1].Blocks {
+		if b.Type == "server_tool_use" {
 			t.Fatalf("history keeps a server_tool_use with no result: %+v", got[len(got)-1])
 		}
 	}
-	if text := got[len(got)-1].Content[0].GetText(); text == nil || *text != "Searching." {
+	if b := got[len(got)-1].Blocks[0]; b.Kind != llm.BlockText || b.Text != "Searching." {
 		t.Errorf("the reply's text should survive, got %+v", got[len(got)-1])
 	}
 }
 
 func TestAServerToolCallLeftUnansweredBehindALaterReplyIsNotResent(t *testing.T) {
 	a, server := testAgent(t, mockapi.Turn{Text: "answering"})
-	history := []anthropic.MessageParam{
-		anthropic.NewUserMessage(anthropic.NewTextBlock("find it")),
-		{Role: anthropic.MessageParamRoleAssistant, Content: []anthropic.ContentBlockParamUnion{
-			{OfServerToolUse: &anthropic.ServerToolUseBlockParam{ID: "srvtoolu_1", Name: "tool_search_tool_regex", Input: map[string]any{}}},
-		}},
-		anthropic.NewAssistantMessage(anthropic.NewTextBlock("Cancelled while resuming.")),
-		anthropic.NewUserMessage(anthropic.NewTextBlock("and now?")),
+	history := []llm.Message{
+		llm.UserText("find it"),
+		{Role: llm.RoleAssistant, Blocks: []llm.Block{serverCall("srvtoolu_1")}},
+		llm.AssistantText("Cancelled while resuming."),
+		llm.UserText("and now?"),
 	}
 
 	res := a.RunTurn(context.Background(), history, (&recorder{}).callbacks())
@@ -185,10 +185,12 @@ func TestAServerToolCallLeftUnansweredBehindALaterReplyIsNotResent(t *testing.T)
 
 func TestAClientToolCallLeftUnansweredIsClosedAsInterruptedBeforeTheNextRequest(t *testing.T) {
 	a, server := testAgent(t, mockapi.Turn{Text: "answering"})
-	history := []anthropic.MessageParam{
-		anthropic.NewUserMessage(anthropic.NewTextBlock("run it")),
-		anthropic.NewAssistantMessage(anthropic.NewToolUseBlock("toolu_1", map[string]any{"command": "true"}, "bash")),
-		anthropic.NewUserMessage(anthropic.NewTextBlock("and now?")),
+	history := []llm.Message{
+		llm.UserText("run it"),
+		{Role: llm.RoleAssistant, Blocks: []llm.Block{
+			{Kind: llm.BlockToolUse, ID: "toolu_1", Name: "bash", Input: json.RawMessage(`{"command":"true"}`)},
+		}},
+		llm.UserText("and now?"),
 	}
 
 	a.RunTurn(context.Background(), history, (&recorder{}).callbacks())
@@ -214,13 +216,11 @@ func TestAClientToolCallLeftUnansweredIsClosedAsInterruptedBeforeTheNextRequest(
 }
 
 func TestAPauseBeingResumedKeepsItsUnansweredServerCall(t *testing.T) {
-	paused := anthropic.MessageParam{Role: anthropic.MessageParamRoleAssistant, Content: []anthropic.ContentBlockParamUnion{
-		{OfServerToolUse: &anthropic.ServerToolUseBlockParam{ID: "srvtoolu_1", Name: "tool_search_tool_regex", Input: map[string]any{}}},
-	}}
+	paused := llm.Message{Role: llm.RoleAssistant, Blocks: []llm.Block{serverCall("srvtoolu_1")}}
 
 	got := settled(append(user("hi"), paused), true)
 
-	if last := got[len(got)-1]; last.Content[0].OfServerToolUse == nil {
+	if last := got[len(got)-1]; last.Blocks[0].Type != "server_tool_use" {
 		t.Errorf("the resend must carry the paused call as-is, got %+v", last)
 	}
 }
@@ -252,7 +252,7 @@ func TestAToolCallCutOffAtMaxTokensDoesNotPoisonHistory(t *testing.T) {
 	if res.StopReason != "end_turn" {
 		t.Fatalf("stop reason = %q", res.StopReason)
 	}
-	next := append(res.History, anthropic.NewUserMessage(anthropic.NewTextBlock("and now?")))
+	next := append(res.History, llm.UserText("and now?"))
 	a.RunTurn(context.Background(), next, (&recorder{}).callbacks())
 
 	if _, err := os.Stat(marker); err == nil {
@@ -348,6 +348,8 @@ func TestThinkingBlocksAreReplayedWithTheirSignature(t *testing.T) {
 		t.Errorf("second request dropped the thinking block: %s", body)
 	}
 }
+
+const contextManagementBeta = "context-management-2025-06-27"
 
 // Both halves matter: the field without the header is a 400, the header without the field clears
 // nothing.
@@ -730,17 +732,17 @@ func TestRunTurnDoesNotMutateTheCallersHistory(t *testing.T) {
 	}
 }
 
-func assertEveryToolUseAnswered(t *testing.T, messages []anthropic.MessageParam) {
+func assertEveryToolUseAnswered(t *testing.T, messages []llm.Message) {
 	t.Helper()
 	answered := map[string]bool{}
 	var opened []string
 	for _, m := range messages {
-		for _, b := range m.Content {
-			if b.OfToolUse != nil {
-				opened = append(opened, b.OfToolUse.ID)
+		for _, b := range m.Blocks {
+			if b.Kind == llm.BlockToolUse {
+				opened = append(opened, b.ID)
 			}
-			if b.OfToolResult != nil {
-				answered[b.OfToolResult.ToolUseID] = true
+			if b.Kind == llm.BlockToolResult {
+				answered[b.ToolUseID] = true
 			}
 		}
 	}

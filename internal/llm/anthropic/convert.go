@@ -227,6 +227,10 @@ func Response(msg sdk.Message) (llm.Response, error) {
 		if err != nil {
 			return r, err
 		}
+		// The reply's own bytes, since re-encoding HTML-escapes them and a call's input is shown verbatim.
+		if c.Type == "tool_use" {
+			b.Input = c.Input
+		}
 		r.Blocks = append(r.Blocks, b)
 	}
 	return r, nil

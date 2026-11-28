@@ -12,7 +12,6 @@ import (
 	"github.com/alexbieg/alux/internal/guardian"
 	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/mockapi"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 var (
@@ -33,14 +32,14 @@ func declineTurn(id, reason string) mockapi.Turn {
 	return mockapi.Turn{Tools: []mockapi.ToolUse{{ID: "t2", Name: DeclineSuggestion, Input: map[string]any{"id": id, "reason": reason}}}}
 }
 
-func toolTexts(history []anthropic.MessageParam) []string {
+func toolTexts(history []llm.Message) []string {
 	var texts []string
 	for _, m := range history {
-		for _, b := range m.Content {
-			if b.OfToolResult != nil {
-				for _, c := range b.OfToolResult.Content {
-					if c.OfText != nil {
-						texts = append(texts, c.OfText.Text)
+		for _, b := range m.Blocks {
+			if b.Kind == llm.BlockToolResult {
+				for _, c := range b.Content {
+					if c.Kind == llm.BlockText {
+						texts = append(texts, c.Text)
 					}
 				}
 			}

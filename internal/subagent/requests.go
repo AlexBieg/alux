@@ -9,7 +9,6 @@ import (
 
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/llm"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 // RequestKind is what a detached run is blocked on the main agent for; foreground runs never ask.
@@ -229,7 +228,7 @@ func (m *Manager) askMain(h *handle) agent.Handler {
 const wantMore = `You have used all your turns and the task is unfinished. Do not call tools. Reply with one short paragraph for the agent that dispatched you, who will decide whether you get more: what you completed, then "Still unfinished:" and what remains, and roughly how many more turns you need.`
 
 // extend asks for another budget, returning the grant and the run's account, its report on a no.
-func (m *Manager) extend(ctx context.Context, inner *agent.Agent, history []anthropic.MessageParam, h *handle, cb agent.Callbacks) (bool, string) {
+func (m *Manager) extend(ctx context.Context, inner *agent.Agent, history []llm.Message, h *handle, cb agent.Callbacks) (bool, string) {
 	account := inner.Finalize(ctx, history, wantMore, cb)
 	h.activity("asking for more turns")
 	ch, err := m.Roster.post(h, KindExtension, account)
@@ -249,14 +248,14 @@ func (m *Manager) extend(ctx context.Context, inner *agent.Agent, history []anth
 }
 
 // resumed is the history a granted run carries on from, told it has more turns.
-func resumed(history []anthropic.MessageParam, steps int) []anthropic.MessageParam {
-	note := anthropic.NewTextBlock(fmt.Sprintf("You have been given %d more turns. Carry on with the task.", steps))
-	out := append([]anthropic.MessageParam(nil), history...)
-	if n := len(out); n > 0 && out[n-1].Role == anthropic.MessageParamRoleUser {
-		out[n-1].Content = append(append([]anthropic.ContentBlockParamUnion(nil), out[n-1].Content...), note)
+func resumed(history []llm.Message, steps int) []llm.Message {
+	note := llm.TextBlock(fmt.Sprintf("You have been given %d more turns. Carry on with the task.", steps))
+	out := append([]llm.Message(nil), history...)
+	if n := len(out); n > 0 && out[n-1].Role == llm.RoleUser {
+		out[n-1].Blocks = append(append([]llm.Block(nil), out[n-1].Blocks...), note)
 		return out
 	}
-	return append(out, anthropic.NewUserMessage(note))
+	return append(out, llm.Message{Role: llm.RoleUser, Blocks: []llm.Block{note}})
 }
 
 func (m *Manager) runReply(_ context.Context, call agent.Call, _ agent.Callbacks) llm.Block {

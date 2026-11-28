@@ -7,9 +7,8 @@ import (
 
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/llm"
+	llmanthropic "github.com/alexbieg/alux/internal/llm/anthropic"
 	"github.com/alexbieg/alux/internal/mockapi"
-	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/option"
 )
 
 func watched(t *testing.T, turns ...mockapi.Turn) (*agent.Agent, *Log, agent.Callbacks) {
@@ -17,8 +16,8 @@ func watched(t *testing.T, turns ...mockapi.Turn) (*agent.Agent, *Log, agent.Cal
 	t.Setenv("ALUX_RECORDS", "off")
 	server := mockapi.New(turns...)
 	t.Cleanup(server.Close)
-	client := anthropic.NewClient(option.WithBaseURL(server.URL), option.WithAPIKey("test"), option.WithMaxRetries(0))
-	a := &agent.Agent{Client: &client, Model: "asked-model", Window: 200_000, Standing: agent.NewRuleInjector("")}
+	provider := llmanthropic.NewAt(server.URL, "test", true)
+	a := &agent.Agent{Provider: provider, Model: "asked-model", Window: 200_000, Standing: agent.NewRuleInjector("")}
 	log := New(t.TempDir(), "sess1")
 	var cb agent.Callbacks
 	log.Watch(&cb, Who{Agent: Main, Turn: 1})
@@ -59,7 +58,7 @@ func TestRequestEventsReportTheModelStopAndTokenSplit(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a, log, cb := watched(t, tc.turn)
-			a.RunTurn(t.Context(), []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock("go"))}, cb)
+			a.RunTurn(t.Context(), []llm.Message{llm.UserText("go")}, cb)
 
 			got := lines(t, log)
 			if len(got) != 1 {
@@ -80,7 +79,7 @@ func TestACancelledStreamLogsThePartialReply(t *testing.T) {
 	defer cancel()
 	cb.OnThinking = func(string) { cancel() }
 
-	res := a.RunTurn(ctx, []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock("go"))}, cb)
+	res := a.RunTurn(ctx, []llm.Message{llm.UserText("go")}, cb)
 	if res.StopReason != agent.Cancelled {
 		t.Fatalf("stop reason = %q", res.StopReason)
 	}
@@ -116,7 +115,7 @@ func TestToolEventsMarkErrorResultsAndRefusedCallsFailed(t *testing.T) {
 		return llm.TextResult(call.ID, "ran", false)
 	}
 
-	a.RunTurn(t.Context(), []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock("go"))}, cb)
+	a.RunTurn(t.Context(), []llm.Message{llm.UserText("go")}, cb)
 	if ran {
 		t.Fatal("the PR-posting command was not refused")
 	}

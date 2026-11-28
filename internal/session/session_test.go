@@ -16,11 +16,10 @@ import (
 	"github.com/alexbieg/alux/internal/ask"
 	"github.com/alexbieg/alux/internal/compact"
 	"github.com/alexbieg/alux/internal/llm"
+	llmanthropic "github.com/alexbieg/alux/internal/llm/anthropic"
 	"github.com/alexbieg/alux/internal/mockapi"
 	"github.com/alexbieg/alux/internal/procs"
 	"github.com/alexbieg/alux/internal/subagent"
-	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/option"
 )
 
 // HOME is redirected before any test runs, so no test reads the user's real settings or records.
@@ -40,9 +39,9 @@ func newTestSession(t *testing.T, turns ...mockapi.Turn) (*Session, *mockapi.Ser
 	t.Helper()
 	server := mockapi.New(turns...)
 	t.Cleanup(server.Close)
-	client := anthropic.NewClient(option.WithBaseURL(server.URL), option.WithAPIKey("test"))
+	provider := llmanthropic.NewAt(server.URL, "test", false)
 	a := &agent.Agent{
-		Client:   &client,
+		Provider: provider,
 		Model:    "mock",
 		System:   "test",
 		Standing: agent.NewRuleInjector(""),

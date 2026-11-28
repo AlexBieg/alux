@@ -14,9 +14,8 @@ import (
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/guardian"
 	"github.com/alexbieg/alux/internal/llm"
+	llmanthropic "github.com/alexbieg/alux/internal/llm/anthropic"
 	"github.com/alexbieg/alux/internal/mockapi"
-	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/option"
 )
 
 // echo is a definition with one tool, enough to drive the loop without touching the disk.
@@ -71,12 +70,12 @@ func managerWith(t *testing.T, defs []*Definition, turns ...mockapi.Turn) (*Mana
 	t.Helper()
 	server := mockapi.New(turns...)
 	t.Cleanup(server.Close)
-	client := anthropic.NewClient(option.WithBaseURL(server.URL), option.WithAPIKey("test"))
+	provider := llmanthropic.NewAt(server.URL, "test", false)
 	m, err := NewManager(NewRoster(nil), defs...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.Client = &client
+	m.Provider = provider
 	m.screener = func(guardian.Criteria, func() bool) agent.Screener { return passAll{} }
 	return m, server
 }

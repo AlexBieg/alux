@@ -17,9 +17,8 @@ import (
 	"github.com/alexbieg/alux/internal/events"
 	"github.com/alexbieg/alux/internal/guardian"
 	"github.com/alexbieg/alux/internal/llm"
+	llmanthropic "github.com/alexbieg/alux/internal/llm/anthropic"
 	"github.com/alexbieg/alux/internal/mockapi"
-	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/option"
 )
 
 // A pair can be detached. A conversation nobody is watching bills for both halves of itself, but
@@ -709,7 +708,7 @@ func TestThePeerDoesNotRewindTheDriversProgress(t *testing.T) {
 		mockapi.Turn{Text: "Nothing outstanding."},
 	)
 	t.Cleanup(server.Close)
-	client := anthropic.NewClient(option.WithBaseURL(server.URL), option.WithAPIKey("test"))
+	provider := llmanthropic.NewAt(server.URL, "test", false)
 
 	var mu sync.Mutex
 	var seen []int
@@ -728,7 +727,7 @@ func TestThePeerDoesNotRewindTheDriversProgress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.Client = &client
+	m.Provider = provider
 	dispatch(t, m)
 
 	mu.Lock()

@@ -44,6 +44,15 @@ type Provider struct {
 
 func New(c sdk.Client) *Provider { return &Provider{client: c} }
 
+// NewAt is a provider at baseURL with apiKey, such as a test's mock server; noRetries fails on the first error.
+func NewAt(baseURL, apiKey string, noRetries bool) *Provider {
+	opts := []option.RequestOption{option.WithBaseURL(baseURL), option.WithAPIKey(apiKey)}
+	if noRetries {
+		opts = append(opts, option.WithMaxRetries(0))
+	}
+	return New(sdk.NewClient(opts...))
+}
+
 // Default is the provider over the shared client, for any caller not given one.
 func Default() *Provider { return New(Client()) }
 
@@ -155,6 +164,11 @@ func UseModel(ctx context.Context, c *sdk.Client, model string) error {
 		llm.SetDiscoveredWindow(n)
 	}
 	return nil
+}
+
+// UseModel is UseModel over this provider's client.
+func (p *Provider) UseModel(ctx context.Context, model string) error {
+	return UseModel(ctx, &p.client, model)
 }
 
 // DiscoverContextWindow caches what the configured model really holds. Call it in a goroutine and

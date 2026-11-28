@@ -11,9 +11,8 @@ import (
 
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/llm"
+	llmanthropic "github.com/alexbieg/alux/internal/llm/anthropic"
 	"github.com/alexbieg/alux/internal/mockapi"
-	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/option"
 )
 
 const ordered = `schema: 2
@@ -66,11 +65,11 @@ func talking(t *testing.T, h *Host, a *agent.Agent, turns ...mockapi.Turn) (*moc
 	t.Setenv("ALUX_RECORDS_EMBED", "off")
 	server := mockapi.New(turns...)
 	t.Cleanup(server.Close)
-	client := anthropic.NewClient(option.WithBaseURL(server.URL), option.WithAPIKey("test"))
-	a.Client, a.Model, a.System, a.Standing = &client, "mock", "test", agent.NewRuleInjector("")
+	provider := llmanthropic.NewAt(server.URL, "test", false)
+	a.Provider, a.Model, a.System, a.Standing = provider, "mock", "test", agent.NewRuleInjector("")
 	approve := func(context.Context, string, string) bool { return true }
 	return server, func(ctx context.Context) {
-		res := a.RunTurn(ctx, []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock("go"))},
+		res := a.RunTurn(ctx, []llm.Message{llm.UserText("go")},
 			agent.Callbacks{OnCall: h.Observe, Approve: approve})
 		if strings.HasPrefix(res.StopReason, "error") {
 			t.Fatal(res.StopReason)

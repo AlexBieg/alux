@@ -32,7 +32,6 @@ import (
 	"github.com/alexbieg/alux/internal/skillrun"
 	"github.com/alexbieg/alux/internal/skills"
 	"github.com/alexbieg/alux/internal/tools"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 const (
@@ -392,9 +391,9 @@ type Manager struct {
 	// approving serialises the approval prompt across concurrent dispatches. See dispatch.
 	approving sync.Mutex
 
-	// Client is explicit for the same reason the agent's is: a package singleton binds to the
+	// Provider is explicit for the same reason the agent's is: a package singleton binds to the
 	// first base URL it ever sees, which makes the loop untestable.
-	Client *anthropic.Client
+	Provider llm.Provider
 
 	// Notify puts a line in the ambient notice strip, for a background run reporting in long
 	// after its turn ended. Nil is fine.
@@ -867,7 +866,7 @@ func (m *Manager) loop(ctx, work context.Context, def *Definition, task, extra s
 	defer sh.Close()
 	work = shell.With(work, sh)
 	inner := &agent.Agent{
-		Client:   m.Client,
+		Provider: m.Provider,
 		System:   def.System() + "\n\n" + def.contract(),
 		Standing: agent.NewRuleInjector(def.Name),
 		Tools:    def.Tools,
@@ -942,8 +941,7 @@ func (m *Manager) loop(ctx, work context.Context, def *Definition, task, extra s
 		}
 		defer companion.shell.Close()
 		if plan := companion.plan(work, promptText(task, extra), def.seeds); plan != "" {
-			first = []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock(
-				withPlan(promptText(task, extra), plan, def.Peer.Tool)))}
+			first = []llm.Message{llm.UserText(withPlan(promptText(task, extra), plan, def.Peer.Tool))}
 		}
 		offered, ask := def.Tools, def.Peer.tool()
 		inner.Tools = func() []llm.ToolSpec { return append(offered(), ask) }
@@ -1112,8 +1110,8 @@ func withParting(report string, def *Definition, parting string) string {
 
 // prompt is what the subagent is handed: the task, and whatever verbatim material came with it.
 // Never the parent's history — keeping that out is the point of delegating.
-func prompt(task, extra string) []anthropic.MessageParam {
-	return []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock(promptText(task, extra)))}
+func prompt(task, extra string) []llm.Message {
+	return []llm.Message{llm.UserText(promptText(task, extra))}
 }
 
 func promptText(task, extra string) string {

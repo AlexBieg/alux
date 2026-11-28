@@ -13,11 +13,10 @@ import (
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/guardian"
 	"github.com/alexbieg/alux/internal/llm"
+	llmanthropic "github.com/alexbieg/alux/internal/llm/anthropic"
 	"github.com/alexbieg/alux/internal/mockapi"
 	"github.com/alexbieg/alux/internal/session"
 	"github.com/alexbieg/alux/internal/subagent"
-	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/option"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -52,9 +51,9 @@ func TestEndToEndTurnReachesTheScreen(t *testing.T) {
 	)
 	defer server.Close()
 
-	client := anthropic.NewClient(option.WithBaseURL(server.URL), option.WithAPIKey("test"))
+	provider := llmanthropic.NewAt(server.URL, "test", false)
 	a := &agent.Agent{
-		Client:   &client,
+		Provider: provider,
 		Model:    "mock",
 		System:   "test",
 		Standing: agent.NewRuleInjector(""),
@@ -125,7 +124,7 @@ func TestDispatchedSubagentReachesTheScreen(t *testing.T) {
 	)
 	defer server.Close()
 
-	client := anthropic.NewClient(option.WithBaseURL(server.URL), option.WithAPIKey("test"))
+	provider := llmanthropic.NewAt(server.URL, "test", false)
 	roster := subagent.NewRoster(nil)
 	// A foreground definition with no tools: it replies once and is done, which is all this
 	// test needs the subagent itself to do.
@@ -140,10 +139,10 @@ func TestDispatchedSubagentReachesTheScreen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	agents.Client = &client
+	agents.Provider = provider
 
 	a := &agent.Agent{
-		Client: &client, Model: "mock", System: "test", Standing: agent.NewRuleInjector(""),
+		Provider: provider, Model: "mock", System: "test", Standing: agent.NewRuleInjector(""),
 		Tools: func() []llm.ToolSpec {
 			return append(agent.BuiltinTools(), agents.Tools()...)
 		},
@@ -204,8 +203,8 @@ func TestContextUsedReachesTheStatusLine(t *testing.T) {
 	})
 	defer server.Close()
 
-	client := anthropic.NewClient(option.WithBaseURL(server.URL), option.WithAPIKey("test"))
-	a := &agent.Agent{Client: &client, Model: "mock", System: "test", Tools: agent.BuiltinTools, Window: 200_000,
+	provider := llmanthropic.NewAt(server.URL, "test", false)
+	a := &agent.Agent{Provider: provider, Model: "mock", System: "test", Tools: agent.BuiltinTools, Window: 200_000,
 		Standing: agent.NewRuleInjector("")}
 
 	var program *tea.Program
@@ -254,8 +253,8 @@ func TestContextUsedReachesTheStatusLine(t *testing.T) {
 func TestTheMouseIsTakenOnStartupAndNeverGivenBack(t *testing.T) {
 	server := mockapi.New(mockapi.Turn{Text: "enter still submits"})
 	defer server.Close()
-	client := anthropic.NewClient(option.WithBaseURL(server.URL), option.WithAPIKey("test"))
-	a := &agent.Agent{Client: &client, Model: "mock", System: "test", Tools: agent.BuiltinTools, Standing: agent.NewRuleInjector("")}
+	provider := llmanthropic.NewAt(server.URL, "test", false)
+	a := &agent.Agent{Provider: provider, Model: "mock", System: "test", Tools: agent.BuiltinTools, Standing: agent.NewRuleInjector("")}
 
 	var program *tea.Program
 	s := session.New(a, func() {
@@ -311,8 +310,8 @@ const (
 func TestDraggingSelectsAndCopiesOverTheWire(t *testing.T) {
 	server := mockapi.New(mockapi.Turn{Text: "pick me up"})
 	defer server.Close()
-	client := anthropic.NewClient(option.WithBaseURL(server.URL), option.WithAPIKey("test"))
-	a := &agent.Agent{Client: &client, Model: "mock", System: "test", Tools: agent.BuiltinTools, Standing: agent.NewRuleInjector("")}
+	provider := llmanthropic.NewAt(server.URL, "test", false)
+	a := &agent.Agent{Provider: provider, Model: "mock", System: "test", Tools: agent.BuiltinTools, Standing: agent.NewRuleInjector("")}
 
 	var program *tea.Program
 	s := session.New(a, func() {

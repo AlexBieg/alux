@@ -14,9 +14,7 @@ import (
 
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/llm"
-	llmanthropic "github.com/alexbieg/alux/internal/llm/anthropic"
 	"github.com/alexbieg/alux/internal/tools"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 const (
@@ -125,32 +123,27 @@ func mergeSeeds(lists ...[]seedFile) []seedFile {
 	return settled(files)
 }
 
-func viewedFiles(history []anthropic.MessageParam, dir string) []*seedFile {
+func viewedFiles(history []llm.Message, dir string) []*seedFile {
 	failed := map[string]bool{}
 	for _, msg := range history {
-		for _, block := range msg.Content {
-			if r := block.OfToolResult; r != nil && r.IsError.Or(false) {
-				failed[r.ToolUseID] = true
+		for _, block := range msg.Blocks {
+			if block.Kind == llm.BlockToolResult && block.IsError {
+				failed[block.ToolUseID] = true
 			}
 		}
 	}
 
 	var files []*seedFile
 	for _, msg := range history {
-		if msg.Role != anthropic.MessageParamRoleAssistant {
+		if msg.Role != llm.RoleAssistant {
 			continue
 		}
-		for _, block := range msg.Content {
-			use := block.OfToolUse
-			if use == nil || use.Name != editorName || failed[use.ID] {
-				continue
-			}
-			raw, err := json.Marshal(use.Input)
-			if err != nil {
+		for _, block := range msg.Blocks {
+			if block.Kind != llm.BlockToolUse || block.Name != editorName || failed[block.ID] {
 				continue
 			}
 			var in tools.EditInput
-			if json.Unmarshal(raw, &in) != nil || in.Command != "view" || in.Path == "" {
+			if json.Unmarshal(block.Input, &in) != nil || in.Command != "view" || in.Path == "" {
 				continue
 			}
 			path := in.Path
@@ -164,7 +157,7 @@ func viewedFiles(history []anthropic.MessageParam, dir string) []*seedFile {
 }
 
 // selectSeeds is the files viewed in history that the plan names; dir is where the viewer resolved relative paths.
-func selectSeeds(history []anthropic.MessageParam, plan, root, dir string) []seedFile {
+func selectSeeds(history []llm.Message, plan, root, dir string) []seedFile {
 	files := slices.DeleteFunc(viewedFiles(history, dir), func(f *seedFile) bool { return !existingFile(f.path) })
 	names := map[string]int{}
 	for _, f := range files {
@@ -244,7 +237,7 @@ func seededNote(n int, from string) string {
 	return "seeded " + strconv.Itoa(n) + " reads from " + from
 }
 
-func (p *peer) seedReads(ctx context.Context, driver *agent.Agent) ([]anthropic.MessageParam, []Seed) {
+func (p *peer) seedReads(ctx context.Context, driver *agent.Agent) ([]llm.Message, []Seed) {
 	p.mu.Lock()
 	files := p.seeds
 	p.mu.Unlock()
@@ -252,12 +245,12 @@ func (p *peer) seedReads(ctx context.Context, driver *agent.Agent) ([]anthropic.
 }
 
 // seedViews re-reads files through a's own editor as call and result pairs, and lists what it read.
-func seedViews(ctx context.Context, a *agent.Agent, files []seedFile) ([]anthropic.MessageParam, []Seed) {
+func seedViews(ctx context.Context, a *agent.Agent, files []seedFile) ([]llm.Message, []Seed) {
 	if len(files) == 0 || !offers(a, editorName) {
 		return nil, nil
 	}
 
-	var out []anthropic.MessageParam
+	var out []llm.Message
 	var read []Seed
 	total := 0
 	for _, f := range files {
@@ -282,8 +275,8 @@ func seedViews(ctx context.Context, a *agent.Agent, files []seedFile) ([]anthrop
 			}
 			total += len(text)
 			out = append(out,
-				anthropic.NewAssistantMessage(anthropic.NewToolUseBlock(id, json.RawMessage(raw), editorName)),
-				anthropic.NewUserMessage(llmanthropic.Block(res)))
+				llm.Message{Role: llm.RoleAssistant, Blocks: []llm.Block{{Kind: llm.BlockToolUse, ID: id, Name: editorName, Input: raw}}},
+				llm.Message{Role: llm.RoleUser, Blocks: []llm.Block{res}})
 			read = append(read, Seed{Path: in.Path, ViewRange: in.ViewRange})
 		}
 	}

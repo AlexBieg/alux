@@ -10,7 +10,6 @@ import (
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/ask"
 	"github.com/alexbieg/alux/internal/llm"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 // Nothing runs: with no command criteria every shell call is refused, and OnCall still sees the lifetime the model chose.
@@ -42,8 +41,8 @@ func TestRealAPIAcceptsAndUsesTheLifetimeEnum(t *testing.T) {
 			lifetimes[in.Command] = in.Lifetime
 		},
 	}
-	res := a.RunTurn(context.Background(), []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock(
-		"Start `go test ./...` and `npm run dev` in the background, then stop."))}, cb)
+	res := a.RunTurn(context.Background(), []llm.Message{llm.UserText(
+		"Start `go test ./...` and `npm run dev` in the background, then stop.")}, cb)
 	if strings.HasPrefix(res.StopReason, "error:") {
 		t.Fatalf("the real API rejected the run_background schema: %s", res.StopReason)
 	}

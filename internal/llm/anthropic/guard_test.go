@@ -13,16 +13,7 @@ const (
 )
 
 // stillImporting shrinks as each package moves to llm's neutral types; it must end empty.
-var stillImporting = []string{
-	"cmd/alux",
-	"internal/agent",
-	"internal/events",
-	"internal/procs",
-	"internal/session",
-	"internal/skillrun",
-	"internal/subagent",
-	"internal/ui",
-}
+var stillImporting = []string{}
 
 // Direct imports only: every package that builds a provider reaches the SDK transitively.
 func TestOnlyTheAdapterImportsTheSDK(t *testing.T) {

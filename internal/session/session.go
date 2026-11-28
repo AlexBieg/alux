@@ -38,7 +38,6 @@ import (
 	"github.com/alexbieg/alux/internal/subagent"
 	"github.com/alexbieg/alux/internal/taint"
 	"github.com/alexbieg/alux/internal/workers"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 type Kind string
@@ -216,7 +215,7 @@ type Session struct {
 
 	mu       sync.Mutex
 	snap     Snapshot
-	history  []anthropic.MessageParam
+	history  []llm.Message
 	nextID   int
 	approval chan bool
 	answer   chan *ask.Answer
@@ -1233,10 +1232,10 @@ func (s *Session) resume() {
 // and one alux raised for itself.
 func (s *Session) turn(prompt string) agent.Result {
 	s.mu.Lock()
-	history := append([]anthropic.MessageParam(nil), s.history...)
-	msg := anthropic.NewUserMessage(anthropic.NewTextBlock(prompt))
+	history := append([]llm.Message(nil), s.history...)
+	msg := llm.UserText(prompt)
 	if list := s.agent.Todos.Reminder(); list != "" {
-		msg.Content = append(msg.Content, anthropic.NewTextBlock(list))
+		msg.Blocks = append(msg.Blocks, llm.TextBlock(list))
 	}
 	history = append(history, msg)
 	ctx, cancel := context.WithCancel(agent.WithRecordSession(context.Background(), s.ID))
@@ -1734,7 +1733,7 @@ func (s *Session) switchModel(id string) (string, error) {
 	}
 	s.update(func(snap *Snapshot) { snap.Busy = true })
 	defer s.update(func(snap *Snapshot) { snap.Busy = false })
-	if err := llmanthropic.UseModel(context.Background(), s.agent.Client, id); err != nil {
+	if err := useModel(context.Background(), s.agent.Provider, id); err != nil {
 		return "", err
 	}
 	s.agent.Model = id
@@ -1742,6 +1741,16 @@ func (s *Session) switchModel(id string) (string, error) {
 		s.OnModel(id)
 	}
 	return id, nil
+}
+
+// useModel looks model's window up through p when p can, and through the shared client otherwise.
+func useModel(ctx context.Context, p llm.Provider, model string) error {
+	if u, ok := p.(interface {
+		UseModel(ctx context.Context, model string) error
+	}); ok {
+		return u.UseModel(ctx, model)
+	}
+	return llmanthropic.UseModel(ctx, nil, model)
 }
 
 // Chat is a conversation with one agent, one message and reply at a time.
@@ -1788,7 +1797,7 @@ func (s *Session) agents() report.Table {
 // busy for the duration rather than appearing to have ignored the command.
 func (s *Session) breakdown() (string, error) {
 	s.mu.Lock()
-	history := append([]anthropic.MessageParam(nil), s.history...)
+	history := append([]llm.Message(nil), s.history...)
 	s.mu.Unlock()
 
 	s.update(func(snap *Snapshot) { snap.Busy = true })
@@ -1803,7 +1812,7 @@ func (s *Session) breakdown() (string, error) {
 	return report.String(), nil
 }
 
-func (s *Session) finish(res agent.Result, sent []anthropic.MessageParam) {
+func (s *Session) finish(res agent.Result, sent []llm.Message) {
 	s.flushThinking()
 	s.flush()
 

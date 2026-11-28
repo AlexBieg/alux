@@ -48,7 +48,6 @@ import (
 	"github.com/alexbieg/alux/internal/subagent"
 	"github.com/alexbieg/alux/internal/ui"
 	"github.com/alexbieg/alux/internal/workers"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 // Streaming deltas arrive far faster than a terminal can usefully redraw, so notifications are
@@ -378,7 +377,7 @@ func run() error {
 	a := &agent.Agent{
 		System:   agent.SystemPrompt(agents.SystemNote()),
 		Standing: agent.NewRuleInjector(""),
-		CacheTTL: anthropic.CacheControlEphemeralTTLTTL1h,
+		CacheTTL: "1h",
 		// Recomputed per request rather than captured: MCP servers connect after the first
 		// turn has already started, and a slow one should cost that turn, not the boot.
 		Tools: func() []llm.ToolSpec {

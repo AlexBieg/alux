@@ -8,10 +8,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/guardian"
+	llmanthropic "github.com/alexbieg/alux/internal/llm/anthropic"
 	"github.com/alexbieg/alux/internal/mockapi"
 	"github.com/alexbieg/alux/internal/session"
-	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/option"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -37,9 +36,9 @@ func declined(t *testing.T, width int, approve bool) (approval, after string) {
 		mockapi.Turn{Text: "turn over"},
 	)
 	t.Cleanup(server.Close)
-	client := anthropic.NewClient(option.WithBaseURL(server.URL), option.WithAPIKey("test"))
+	provider := llmanthropic.NewAt(server.URL, "test", false)
 	s := session.New(&agent.Agent{
-		Client: &client, Model: "mock", System: "test", Standing: agent.NewRuleInjector(""),
+		Provider: provider, Model: "mock", System: "test", Standing: agent.NewRuleInjector(""),
 		Tools: agent.BuiltinTools, Handlers: agent.BuiltinHandlers(), Fallback: agent.RunBash, Screen: suggestView{},
 	}, nil)
 	m := New(s)

@@ -13,8 +13,6 @@ import (
 	"charm.land/bubbles/v2/progress"
 	"charm.land/lipgloss/v2"
 	"github.com/alexbieg/alux/internal/llm"
-	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/option"
 )
 
 // Row is one line of a Report: what occupies the prompt, and how much of it.
@@ -141,11 +139,11 @@ func commas(n int64) string {
 
 // probe stands in for the conversation while the fixed parts are measured; count_tokens rejects
 // a request with no messages at all.
-var probe = []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock("."))}
+var probe = []llm.Message{llm.UserText(".")}
 
 // Breakdown measures the prompt a turn would send, a part at a time, on the count_tokens
 // endpoint. Counting is not billed, so this costs latency only.
-func (a *Agent) Breakdown(ctx context.Context, history []anthropic.MessageParam) (Report, error) {
+func (a *Agent) Breakdown(ctx context.Context, history []llm.Message) (Report, error) {
 	tools := a.tools()
 	groups := groupTools(tools)
 
@@ -210,13 +208,13 @@ func (a *Agent) Baseline(ctx context.Context) (Usage, error) {
 
 type layer struct {
 	label    string
-	messages []anthropic.MessageParam
+	messages []llm.Message
 }
 
 // layers rebuilds the history one kind of content at a time — the user's messages, then the
 // replies, then each tool's calls and results, then thinking — so each layer's row is a measured
 // difference and the last layer is the whole conversation. Kinds absent from the history get none.
-func layers(history []anthropic.MessageParam) []layer {
+func layers(history []llm.Message) []layer {
 	if len(history) == 0 {
 		return nil
 	}
@@ -224,14 +222,14 @@ func layers(history []anthropic.MessageParam) []layer {
 	var tools []string
 	thinking := false
 	for _, m := range history {
-		for _, b := range m.Content {
-			if id, name := b.GetID(), b.GetName(); id != nil && name != nil {
-				names[*id] = *name
-				if !slices.Contains(tools, *name) {
-					tools = append(tools, *name)
+		for _, b := range m.Blocks {
+			if b.ID != "" && b.Name != "" {
+				names[b.ID] = b.Name
+				if !slices.Contains(tools, b.Name) {
+					tools = append(tools, b.Name)
 				}
 			}
-			thinking = thinking || b.OfThinking != nil || b.OfRedactedThinking != nil
+			thinking = thinking || b.Kind == llm.BlockThinking
 		}
 	}
 	slices.Sort(tools)
@@ -259,31 +257,31 @@ func layers(history []anthropic.MessageParam) []layer {
 
 // keep is the history with only the blocks whose kind is kept, dropping messages left empty. The
 // API merges the same-role neighbours that dropping leaves behind.
-func keep(history []anthropic.MessageParam, kept map[string]bool, names map[string]string) []anthropic.MessageParam {
-	var out []anthropic.MessageParam
+func keep(history []llm.Message, kept map[string]bool, names map[string]string) []llm.Message {
+	var out []llm.Message
 	for _, m := range history {
-		var blocks []anthropic.ContentBlockParamUnion
-		for _, b := range m.Content {
+		var blocks []llm.Block
+		for _, b := range m.Blocks {
 			if kept[blockKind(m.Role, b, names)] {
 				blocks = append(blocks, b)
 			}
 		}
 		if len(blocks) > 0 {
-			out = append(out, anthropic.MessageParam{Role: m.Role, Content: blocks})
+			out = append(out, llm.Message{Role: m.Role, Blocks: blocks})
 		}
 	}
 	return out
 }
 
-func blockKind(role anthropic.MessageParamRole, b anthropic.ContentBlockParamUnion, names map[string]string) string {
+func blockKind(role llm.Role, b llm.Block, names map[string]string) string {
 	switch {
-	case b.OfThinking != nil || b.OfRedactedThinking != nil:
+	case b.Kind == llm.BlockThinking:
 		return "thinking"
-	case b.GetID() != nil && b.GetName() != nil:
-		return *b.GetName() + " calls"
-	case b.GetToolUseID() != nil:
-		return names[*b.GetToolUseID()] + " calls"
-	case role == anthropic.MessageParamRoleAssistant:
+	case b.ID != "" && b.Name != "":
+		return b.Name + " calls"
+	case b.ToolUseID != "":
+		return names[b.ToolUseID] + " calls"
+	case role == llm.RoleAssistant:
 		return "replies"
 	}
 	return "your messages"
@@ -294,7 +292,7 @@ type step struct {
 	label    string
 	system   string
 	tools    []llm.ToolSpec
-	messages []anthropic.MessageParam
+	messages []llm.Message
 }
 
 // tally is one measurement in flight; each goroutine owns exactly one, so no lock is needed.
@@ -310,40 +308,21 @@ func (a *Agent) window() int64 {
 	return llm.ContextWindow()
 }
 
-// count measures one slice of a request. Tools and the context edits go in through WithJSONSet:
-// the count_tokens params carry their own tool type, and context_management is Beta-only.
-func (a *Agent) count(ctx context.Context, messages []anthropic.MessageParam, system string,
+// count measures one slice of a request; managed adds the server-side context edits.
+func (a *Agent) count(ctx context.Context, messages []llm.Message, system string,
 	tools []llm.ToolSpec, managed bool) (int64, error) {
 	if len(messages) == 0 {
 		return 0, nil
 	}
-	c := a.client()
 	model := a.Model
 	if model == "" {
 		model = llm.Model()
 	}
-
-	params := anthropic.MessageCountTokensParams{Model: anthropic.Model(model), Messages: messages}
-	if system != "" {
-		params.System = anthropic.MessageCountTokensParamsSystemUnion{
-			OfTextBlockArray: []anthropic.TextBlockParam{{Text: system}},
-		}
-	}
-	var opts []option.RequestOption
-	if len(tools) > 0 {
-		opts = append(opts, option.WithJSONSet("tools", sdkTools(tools)))
-	}
+	req := llm.Request{Model: model, System: system, Messages: messages, Tools: tools}
 	if managed {
-		opts = append(opts,
-			option.WithHeaderAdd("anthropic-beta", contextManagementBeta),
-			option.WithJSONSet("context_management", a.contextEdits()))
+		req.ContextEdits = a.contextEdits()
 	}
-
-	res, err := c.Messages.CountTokens(ctx, params, opts...)
-	if err != nil {
-		return 0, err
-	}
-	return res.InputTokens, nil
+	return a.provider().CountTokens(ctx, req)
 }
 
 type toolGroup struct {

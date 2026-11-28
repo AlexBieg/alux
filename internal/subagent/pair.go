@@ -16,7 +16,6 @@ import (
 	"github.com/alexbieg/alux/internal/shell"
 	"github.com/alexbieg/alux/internal/tools"
 	"github.com/alexbieg/alux/internal/vcs"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 // A pair is two agents on one piece of work. The driver has the editing tools. The peer reads the
@@ -143,7 +142,7 @@ type peer struct {
 	// mu guards everything below. The driver is sequential, so it is never contended in
 	// practice; it is here because OnCall is reachable from the agent's concurrent tool path.
 	mu      sync.Mutex
-	history []anthropic.MessageParam
+	history []llm.Message
 	// preface is the task, sent ahead of the first review when there is no planning conversation to carry on.
 	preface string
 	// seeds are the dispatch's seeds and the files the planner viewed and the plan names, re-read into the driver's first request.
@@ -184,7 +183,7 @@ func (m *Manager) newPeer(spec *PeerSpec, h, driver *handle, maxSteps int, choic
 		rec:      newRecorder(m.Transcripts, h.run.Dispatch),
 	}
 	reviewer := agent.Agent{
-		Client:   m.Client,
+		Provider: m.Provider,
 		Model:    peerModel(def, choice),
 		Effort:   peerEffort(def, choice),
 		System:   def.System() + "\n\n" + peerContract,
@@ -223,7 +222,7 @@ func peerModel(def *Definition, choice Pick) string {
 	return def.model()
 }
 
-func peerEffort(def *Definition, choice Pick) anthropic.OutputConfigEffort {
+func peerEffort(def *Definition, choice Pick) string {
 	if def.routed() {
 		return choice.Effort
 	}
@@ -246,7 +245,7 @@ func (p *peer) plan(ctx context.Context, task string, seeds []seedFile) string {
 	if p.planner != nil {
 		p.h.consulting(true)
 		p.rec.add(TranscriptEvent{Kind: TranscriptTask, Name: p.spec.Def.Name, Text: task})
-		first := []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock(task))}
+		first := []llm.Message{llm.UserText(task)}
 		seeded, _ := seedViews(p.own(ctx), p.planner, seeds)
 		res := p.planner.RunTurn(p.own(ctx), append(first, seeded...), p.toolTrail())
 		p.rec.flush()
@@ -309,7 +308,7 @@ func (p *peer) who() events.Who {
 }
 
 // settle is settle with the instruction and answer in the peer's transcript, which no callback streams them to.
-func (p *peer) settle(ctx context.Context, a *agent.Agent, history []anthropic.MessageParam, instruction string) (string, []anthropic.MessageParam, error) {
+func (p *peer) settle(ctx context.Context, a *agent.Agent, history []llm.Message, instruction string) (string, []llm.Message, error) {
 	p.rec.add(TranscriptEvent{Kind: TranscriptUser, Text: instruction})
 	said, out, err := settle(ctx, a, history, instruction, p.requests())
 	if err == nil {
@@ -322,14 +321,12 @@ func (p *peer) settle(ctx context.Context, a *agent.Agent, history []anthropic.M
 const settleTokens = 12000
 
 // settle asks an agent out of turns for its answer and keeps the exchange so the conversation can go on.
-func settle(ctx context.Context, a *agent.Agent, history []anthropic.MessageParam, instruction string, cb agent.Callbacks) (string, []anthropic.MessageParam, error) {
+func settle(ctx context.Context, a *agent.Agent, history []llm.Message, instruction string, cb agent.Callbacks) (string, []llm.Message, error) {
 	said, err := a.FinalizeWith(ctx, history, instruction, settleTokens, cb)
 	if err != nil {
 		return "", history, err
 	}
-	out := append(append([]anthropic.MessageParam(nil), history...),
-		anthropic.NewUserMessage(anthropic.NewTextBlock(instruction)),
-		anthropic.NewAssistantMessage(anthropic.NewTextBlock(said)))
+	out := append(append([]llm.Message(nil), history...), llm.UserText(instruction), llm.AssistantText(said))
 	return said, out, nil
 }
 
@@ -565,8 +562,7 @@ func (p *peer) exchange(ctx context.Context, kind, text string) (agent.Result, e
 	p.h.consulting(true)
 	defer p.h.consulting(false)
 
-	next := append(append([]anthropic.MessageParam(nil), p.history...),
-		anthropic.NewUserMessage(anthropic.NewTextBlock(text)))
+	next := append(append([]llm.Message(nil), p.history...), llm.UserText(text))
 	p.rec.add(TranscriptEvent{Kind: TranscriptUser, Text: text})
 	res := p.agent.RunTurn(p.own(ctx), next, p.toolTrail())
 	p.rec.flush()
@@ -631,14 +627,14 @@ func (p *peer) logExchange(kind, sent, reply string, res agent.Result, err error
 }
 
 // lastThinking is the thinking in the conversation's last message, when that message is a reply.
-func lastThinking(history []anthropic.MessageParam) string {
-	if len(history) == 0 || history[len(history)-1].Role != anthropic.MessageParamRoleAssistant {
+func lastThinking(history []llm.Message) string {
+	if len(history) == 0 || history[len(history)-1].Role != llm.RoleAssistant {
 		return ""
 	}
 	var parts []string
-	for _, block := range history[len(history)-1].Content {
-		if t := block.OfThinking; t != nil && t.Thinking != "" {
-			parts = append(parts, t.Thinking)
+	for _, block := range history[len(history)-1].Blocks {
+		if block.Kind == llm.BlockThinking && block.Text != "" {
+			parts = append(parts, block.Text)
 		}
 	}
 	return strings.Join(parts, "\n\n")

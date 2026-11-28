@@ -8,7 +8,6 @@ import (
 
 	"github.com/alexbieg/alux/internal/guardian"
 	"github.com/alexbieg/alux/internal/paths"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 // Routing names the models for guardian's small and medium tiers; large work stays on the agent's own model.
@@ -49,7 +48,7 @@ func LoadRouting() (Routing, bool) {
 // Pick is one run's model and effort, the tier that chose them, guardian's scores for each tier and the dispatch's declared tier.
 type Pick struct {
 	Model    string
-	Effort   anthropic.OutputConfigEffort
+	Effort   string
 	Tier     string
 	Scores   map[string]float64
 	Declared string
@@ -88,12 +87,12 @@ func (d *Definition) pick(ctx context.Context, routing func() (Routing, bool), t
 	if top == "" {
 		return fallback
 	}
-	var effort anthropic.OutputConfigEffort
+	var effort string
 	switch top {
 	case guardian.TierSmall:
-		model, effort = r.Small, anthropic.OutputConfigEffortLow
+		model, effort = r.Small, "low"
 	case guardian.TierMedium:
-		model, effort = r.Medium, anthropic.OutputConfigEffortMedium
+		model, effort = r.Medium, "medium"
 	}
 	return Pick{Model: model, Effort: effort, Tier: top, Scores: scores, Declared: d.declared}
 }

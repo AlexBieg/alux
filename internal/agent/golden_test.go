@@ -12,7 +12,6 @@ import (
 
 	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/mockapi"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files under testdata/golden")
@@ -54,8 +53,8 @@ func TestGoldenMainTurnWithToolsThinkingEffortAndCacheTTL(t *testing.T) {
 		mockapi.Turn{Thinking: "planning the run", Text: "Running it.", Tools: []mockapi.ToolUse{echo("toolu_1")}},
 		mockapi.Turn{Text: "It printed golden."},
 	)
-	a.Effort = anthropic.OutputConfigEffortHigh
-	a.CacheTTL = anthropic.CacheControlEphemeralTTLTTL1h
+	a.Effort = "high"
+	a.CacheTTL = "1h"
 
 	if res := a.RunTurn(context.Background(), user("run echo golden"), (&recorder{}).callbacks()); res.StopReason != "end_turn" {
 		t.Fatalf("stop reason = %q", res.StopReason)
@@ -103,7 +102,7 @@ func TestGoldenSubagentTurnWithClearToolResultsExcludeToolsAndOutputSchema(t *te
 
 func TestGoldenFinalizeWith(t *testing.T) {
 	history := append(user("fix the login redirect in acme/app"),
-		anthropic.NewAssistantMessage(anthropic.NewTextBlock("I changed the handler; tests remain.")))
+		llm.AssistantText("I changed the handler; tests remain."))
 	for _, tc := range []struct {
 		name  string
 		clear bool
@@ -128,21 +127,21 @@ func TestGoldenFinalizeWith(t *testing.T) {
 }
 
 // searchHistory holds every block kind the breakdown labels, server tool search included.
-func searchHistory() []anthropic.MessageParam {
-	return []anthropic.MessageParam{
-		anthropic.NewUserMessage(anthropic.NewTextBlock("find my notes on acme/app")),
-		anthropic.NewAssistantMessage(
-			anthropic.NewThinkingBlock("sig-1", "the notes tool is deferred"),
-			anthropic.ContentBlockParamUnion{OfRedactedThinking: &anthropic.RedactedThinkingBlockParam{Data: "redacted-1"}},
-			anthropic.ContentBlockParamUnion{OfServerToolUse: &anthropic.ServerToolUseBlockParam{
-				ID: "srvtoolu_1", Name: "tool_search_tool_regex", Input: map[string]any{"pattern": "notes"}}},
-			anthropic.NewToolSearchToolResultBlock(anthropic.ToolSearchToolSearchResultBlockParam{
-				ToolReferences: []anthropic.ToolReferenceBlockParam{{ToolName: "mcp__notes__search"}}}, "srvtoolu_1"),
-			anthropic.NewTextBlock("Searching the notes."),
-			anthropic.NewToolUseBlock("toolu_1", map[string]any{"query": "acme/app"}, "mcp__notes__search"),
-		),
-		anthropic.NewUserMessage(anthropic.NewToolResultBlock("toolu_1", "acme/app: deploy notes", false)),
-		anthropic.NewAssistantMessage(anthropic.NewTextBlock("Found the deploy notes.")),
+func searchHistory() []llm.Message {
+	return []llm.Message{
+		llm.UserText("find my notes on acme/app"),
+		{Role: llm.RoleAssistant, Blocks: []llm.Block{
+			{Kind: llm.BlockThinking, Signature: "sig-1", Text: "the notes tool is deferred"},
+			{Kind: llm.BlockThinking, Type: "redacted_thinking", Raw: []byte(`{"data":"redacted-1","type":"redacted_thinking"}`)},
+			{Kind: llm.BlockOpaque, Type: "server_tool_use", ID: "srvtoolu_1", Name: "tool_search_tool_regex",
+				Raw: []byte(`{"id":"srvtoolu_1","input":{"pattern":"notes"},"name":"tool_search_tool_regex","type":"server_tool_use"}`)},
+			{Kind: llm.BlockOpaque, Type: "tool_search_tool_result", ToolUseID: "srvtoolu_1",
+				Raw: []byte(`{"content":{"tool_references":[{"tool_name":"mcp__notes__search","type":"tool_reference"}],"type":"tool_search_tool_search_result"},"tool_use_id":"srvtoolu_1","type":"tool_search_tool_result"}`)},
+			llm.TextBlock("Searching the notes."),
+			{Kind: llm.BlockToolUse, ID: "toolu_1", Name: "mcp__notes__search", Input: []byte(`{"query":"acme/app"}`)},
+		}},
+		{Role: llm.RoleUser, Blocks: []llm.Block{llm.TextResult("toolu_1", "acme/app: deploy notes", false)}},
+		llm.AssistantText("Found the deploy notes."),
 	}
 }
 
@@ -188,7 +187,7 @@ func TestGoldenServerBlocksReplayOnTheNextRequest(t *testing.T) {
 	if res.StopReason != "end_turn" {
 		t.Fatalf("stop reason = %q", res.StopReason)
 	}
-	next := append(res.History, anthropic.NewUserMessage(anthropic.NewTextBlock("and now?")))
+	next := append(res.History, llm.UserText("and now?"))
 	if res := a.RunTurn(context.Background(), next, (&recorder{}).callbacks()); res.StopReason != "end_turn" {
 		t.Fatalf("second stop reason = %q", res.StopReason)
 	}
@@ -218,7 +217,7 @@ func TestGoldenAnUnansweredServerCallAcrossAPauseAndACancel(t *testing.T) {
 		t.Fatalf("stop reason = %q, want cancelled", res.StopReason)
 	}
 
-	next := append(res.History, anthropic.NewUserMessage(anthropic.NewTextBlock("and now?")))
+	next := append(res.History, llm.UserText("and now?"))
 	if res := a.RunTurn(context.Background(), next, (&recorder{}).callbacks()); res.StopReason != "end_turn" {
 		t.Fatalf("stop reason after the cancel = %q", res.StopReason)
 	}

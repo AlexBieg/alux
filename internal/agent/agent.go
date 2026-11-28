@@ -22,8 +22,6 @@ import (
 	"github.com/alexbieg/alux/internal/shell"
 	"github.com/alexbieg/alux/internal/taint"
 	"github.com/alexbieg/alux/internal/tools"
-	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/option"
 )
 
 const (
@@ -37,9 +35,6 @@ const (
 	ContextFull = "context_full"
 	interrupted = "Interrupted by the user."
 
-	// Load-bearing: without this header context_management is rejected outright.
-	contextManagementBeta = "context-management-2025-06-27"
-
 	// Replayed thinking is billed its original tokens, and the API strips none of it by itself.
 	// keep counts the in-progress turn as turn 1, so 2 keeps the live turn's blocks, which a tool
 	// loop requires, plus the last answered turn's reasoning for follow-ups. 0 is rejected.
@@ -52,8 +47,7 @@ const (
 	contextFullFraction  = 0.9
 )
 
-// Applied server-side, which is what keeps stored history replayable verbatim. Injected with
-// WithJSONSet because ContextManagement is on the SDK's Beta params only.
+// Applied server-side, which is what keeps stored history replayable verbatim.
 //
 // For the main agent, clearing thinking is the whole of it, deliberately. clear_tool_uses_20250919
 // was wired here and removed: it cleared everything but the last three tool results once the
@@ -65,30 +59,18 @@ const (
 // sized against the real window, and only a subagent, whose history is bounded by its task, sets it.
 //
 // The API requires clear_thinking first and rejects any other order, so a second edit appends.
-func (a *Agent) contextEdits() anthropic.BetaContextManagementConfigParam {
-	edits := []anthropic.BetaContextManagementConfigEditUnionParam{
-		{
-			OfClearThinking20251015: &anthropic.BetaClearThinking20251015EditParam{
-				Keep: anthropic.BetaClearThinking20251015EditKeepUnionParam{
-					OfThinkingTurns: &anthropic.BetaThinkingTurnsParam{Value: keepThinkingTurns},
-				},
-			},
-		},
-	}
+func (a *Agent) contextEdits() *llm.ContextEdits {
+	edits := &llm.ContextEdits{KeepThinkingTurns: keepThinkingTurns}
 	if a.ClearToolResults {
 		window := float64(a.window())
-		edits = append(edits, anthropic.BetaContextManagementConfigEditUnionParam{
-			OfClearToolUses20250919: &anthropic.BetaClearToolUses20250919EditParam{
-				Trigger: anthropic.BetaClearToolUses20250919EditTriggerUnionParam{
-					OfInputTokens: &anthropic.BetaInputTokensTriggerParam{Value: int64(window * clearTriggerFraction)},
-				},
-				Keep:         anthropic.BetaToolUsesKeepParam{Value: keepToolUses},
-				ClearAtLeast: anthropic.BetaInputTokensClearAtLeastParam{Value: int64(window * clearAtLeastFraction)},
-				ExcludeTools: a.ExcludeTools,
-			},
-		})
+		edits.ClearToolUses = &llm.ClearToolUses{
+			TriggerInputTokens: int64(window * clearTriggerFraction),
+			Keep:               keepToolUses,
+			ClearAtLeast:       int64(window * clearAtLeastFraction),
+			ExcludeTools:       a.ExcludeTools,
+		}
 	}
-	return anthropic.BetaContextManagementConfigParam{Edits: edits}
+	return edits
 }
 
 // ToolKind is what the transcript colours a box by. The agent says what happened; the UI picks
@@ -277,16 +259,16 @@ type Handler func(ctx context.Context, call Call, cb Callbacks) llm.Block
 // Agent is the assembled loop: a system prompt, a tool list that is recomputed per request
 // because MCP servers connect late, and a dispatch table. Handlers for MCP are injected by main.
 type Agent struct {
-	// Client and Model are explicit rather than read from a package singleton, so a test can
+	// Provider and Model are explicit rather than read from a package singleton, so a test can
 	// point one agent at a mock without every other agent in the process following it.
-	Client *anthropic.Client
-	Model  string
+	Provider llm.Provider
+	Model    string
 	// Window overrides the assumed context window; zero takes the configured default.
 	Window int64
 	// CacheTTL is the prompt cache's lifetime; empty is the API's 5m. An hour costs 2x to write
 	// against 1.25x, so it suits a session that idles between turns.
-	CacheTTL anthropic.CacheControlEphemeralTTL
-	Effort   anthropic.OutputConfigEffort
+	CacheTTL string
+	Effort   string
 	System   string
 	Tools    func() []llm.ToolSpec
 	Handlers map[string]Handler
@@ -388,13 +370,12 @@ type Agent struct {
 }
 
 // toLastUser adds text to the last message when it is the user's, and as a new user message otherwise.
-func toLastUser(messages []anthropic.MessageParam, text string) []anthropic.MessageParam {
-	block := anthropic.NewTextBlock(text)
+func toLastUser(messages []llm.Message, text string) []llm.Message {
 	last := len(messages) - 1
-	if last < 0 || messages[last].Role != anthropic.MessageParamRoleUser {
-		return append(messages, anthropic.NewUserMessage(block))
+	if last < 0 || messages[last].Role != llm.RoleUser {
+		return append(messages, llm.UserText(text))
 	}
-	messages[last].Content = append(slices.Clone(messages[last].Content), block)
+	messages[last].Blocks = append(slices.Clone(messages[last].Blocks), llm.TextBlock(text))
 	return messages
 }
 
@@ -406,18 +387,17 @@ func (a *Agent) ModelID() string {
 	return llm.Model()
 }
 
-// client is the agent's SDK client, or the shared one when it has none.
-func (a *Agent) client() *anthropic.Client {
-	if a.Client != nil {
-		return a.Client
+// provider is the agent's provider, or the shared one when it has none.
+func (a *Agent) provider() llm.Provider {
+	if a.Provider != nil {
+		return a.Provider
 	}
-	shared := llmanthropic.Client()
-	return &shared
+	return llmanthropic.Default()
 }
 
-// ProviderOrDefault is the provider over the agent's client, for calls made on its behalf.
+// ProviderOrDefault is the agent's provider, for calls made on its behalf.
 func (a *Agent) ProviderOrDefault() llm.Provider {
-	return llmanthropic.New(*a.client())
+	return a.provider()
 }
 
 // networkTool reports the calls that reach outside the machine through something other than a shell.
@@ -443,7 +423,7 @@ type Screener interface {
 // mutates the one it was given, so a disowned turn cannot write into the session's conversation
 // after the session has walked away from it.
 type Result struct {
-	History    []anthropic.MessageParam
+	History    []llm.Message
 	StopReason string
 	// Text is every reply the turn produced, in order, blank-line separated. It is the turn as
 	// the user watched it happen, narration and all.
@@ -458,7 +438,7 @@ type Result struct {
 
 // result packages a turn's outcome. Every exit from the loop goes through it, so Text and Final
 // cannot drift apart as the exits multiply.
-func result(messages []anthropic.MessageParam, stop string, replies []string, usage Usage) Result {
+func result(messages []llm.Message, stop string, replies []string, usage Usage) Result {
 	return Result{
 		History:    settled(messages, false),
 		StopReason: stop,
@@ -471,59 +451,59 @@ func result(messages []anthropic.MessageParam, stop string, replies []string, us
 // settled is messages with every tool call answered, since one left unanswered fails every later
 // request with a 400: a client call is closed as interrupted (cutting it would break thinking
 // signatures) and a server call is dropped. While resuming, the trailing run is the pause itself.
-func settled(messages []anthropic.MessageParam, resuming bool) []anthropic.MessageParam {
-	out := make([]anthropic.MessageParam, 0, len(messages)+1)
+func settled(messages []llm.Message, resuming bool) []llm.Message {
+	out := make([]llm.Message, 0, len(messages)+1)
 	for start := 0; start < len(messages); {
-		if messages[start].Role != anthropic.MessageParamRoleAssistant {
+		if messages[start].Role != llm.RoleAssistant {
 			out = append(out, messages[start])
 			start++
 			continue
 		}
 		// The API joins adjacent assistant messages into one turn, so the run is the unit.
 		end := start + 1
-		for end < len(messages) && messages[end].Role == anthropic.MessageParamRoleAssistant {
+		for end < len(messages) && messages[end].Role == llm.RoleAssistant {
 			end++
 		}
 		if resuming && end == len(messages) {
 			return append(out, messages[start:]...)
 		}
-		var reply []anthropic.ContentBlockParamUnion
+		var reply []llm.Block
 		if end < len(messages) {
-			reply = messages[end].Content
+			reply = messages[end].Blocks
 		}
 		answered := map[string]bool{}
-		for _, m := range append(slices.Clone(messages[start:end]), anthropic.MessageParam{Content: reply}) {
-			for _, b := range m.Content {
-				if id := b.GetToolUseID(); id != nil {
-					answered[*id] = true
+		for _, m := range append(slices.Clone(messages[start:end]), llm.Message{Blocks: reply}) {
+			for _, b := range m.Blocks {
+				if b.ToolUseID != "" {
+					answered[b.ToolUseID] = true
 				}
 			}
 		}
-		var closing []anthropic.ContentBlockParamUnion
+		var closing []llm.Block
 		for _, m := range messages[start:end] {
-			kept := slices.DeleteFunc(slices.Clone(m.Content), func(b anthropic.ContentBlockParamUnion) bool {
-				return b.OfServerToolUse != nil && !answered[b.OfServerToolUse.ID]
+			kept := slices.DeleteFunc(slices.Clone(m.Blocks), func(b llm.Block) bool {
+				return b.Type == "server_tool_use" && !answered[b.ID]
 			})
 			for _, b := range kept {
-				if b.OfToolUse != nil && !answered[b.OfToolUse.ID] {
-					closing = append(closing, llmanthropic.Block(interruptedResult(b.OfToolUse.ID)))
+				if b.Kind == llm.BlockToolUse && !answered[b.ID] {
+					closing = append(closing, interruptedResult(b.ID))
 				}
 			}
-			if len(kept) == len(m.Content) {
+			if len(kept) == len(m.Blocks) {
 				out = append(out, m)
 				continue
 			}
-			if !slices.ContainsFunc(kept, func(b anthropic.ContentBlockParamUnion) bool { return b.OfText != nil }) {
-				kept = append(kept, anthropic.NewTextBlock("[My tool search was interrupted and never finished.]"))
+			if !slices.ContainsFunc(kept, func(b llm.Block) bool { return b.Kind == llm.BlockText }) {
+				kept = append(kept, llm.TextBlock("[My tool search was interrupted and never finished.]"))
 			}
-			out = append(out, anthropic.MessageParam{Role: m.Role, Content: kept})
+			out = append(out, llm.Message{Role: m.Role, Blocks: kept})
 		}
 		start = end
 		if len(closing) == 0 {
 			continue
 		}
 		// tool_result blocks must open the user turn that follows the call.
-		out = append(out, anthropic.MessageParam{Role: anthropic.MessageParamRoleUser, Content: append(closing, reply...)})
+		out = append(out, llm.Message{Role: llm.RoleUser, Blocks: append(closing, reply...)})
 		if end < len(messages) {
 			start++
 		}
@@ -548,9 +528,9 @@ func interruptedResult(id string) llm.Block {
 }
 
 // RunTurn drives the model until it stops asking for tools.
-func (a *Agent) RunTurn(ctx context.Context, history []anthropic.MessageParam, cb Callbacks) Result {
+func (a *Agent) RunTurn(ctx context.Context, history []llm.Message, cb Callbacks) Result {
 	if a.Standing == nil {
-		return result(append([]anthropic.MessageParam(nil), history...), "error: "+errNoRules.Error(), nil, Usage{})
+		return result(append([]llm.Message(nil), history...), "error: "+errNoRules.Error(), nil, Usage{})
 	}
 	if a.BeforeTurn != nil {
 		a.BeforeTurn(ctx)
@@ -560,7 +540,7 @@ func (a *Agent) RunTurn(ctx context.Context, history []anthropic.MessageParam, c
 	defer a.lapse(cb.suggestions)
 
 	// Copied once, up front: everything below appends to this slice and only this slice.
-	messages := append([]anthropic.MessageParam(nil), history...)
+	messages := append([]llm.Message(nil), history...)
 	if a.OnTurnStart != nil {
 		if text := a.OnTurnStart(ctx, cb); text != "" {
 			messages = toLastUser(messages, text)
@@ -606,7 +586,7 @@ func (a *Agent) RunTurn(ctx context.Context, history []anthropic.MessageParam, c
 				// half-built tool_use blocks around it cannot be replayed — no signature, and
 				// truncated JSON — but a text-only assistant turn is always valid to send back.
 				if said != "" {
-					messages = append(messages, anthropic.NewAssistantMessage(anthropic.NewTextBlock(said)))
+					messages = append(messages, llm.AssistantText(said))
 					replies = append(replies, said)
 				}
 				return result(messages, Cancelled, replies, usage)
@@ -626,22 +606,22 @@ func (a *Agent) RunTurn(ctx context.Context, history []anthropic.MessageParam, c
 		if said != "" {
 			replies = append(replies, said)
 		}
-		if msg.StopReason != anthropic.StopReasonToolUse && asksForTools(msg) {
+		if msg.StopReason != llm.StopToolUse && asksForTools(msg) {
 			// A truncated tool call has no result and can't be replayed, so keep it as text like a cancelled turn.
-			messages = append(messages, anthropic.NewAssistantMessage(anthropic.NewTextBlock(cutOff(said))))
+			messages = append(messages, llm.AssistantText(cutOff(said)))
 		} else {
-			// ToParam preserves thinking blocks and their signatures, which is what makes extended
+			// Raw preserves thinking blocks and their signatures, which is what makes extended
 			// thinking survive a tool call.
-			messages = append(messages, msg.ToParam())
+			messages = append(messages, msg.Message())
 		}
 
 		// A paused server-tool loop ends on a server_tool_use with no result yet; anything but
 		// resending it as-is, a user message included, is rejected with a 400.
-		if msg.StopReason == anthropic.StopReasonPauseTurn {
+		if msg.StopReason == llm.StopPauseTurn {
 			continue
 		}
 
-		if msg.StopReason != anthropic.StopReasonToolUse {
+		if msg.StopReason != llm.StopToolUse {
 			// The turn is over unless something landed behind it. Draining here rather than
 			// letting the result wait for the user is the difference between an agent that
 			// dispatched work and an agent that can act on what the work found.
@@ -661,17 +641,17 @@ func (a *Agent) RunTurn(ctx context.Context, history []anthropic.MessageParam, c
 			if block == "" {
 				return result(messages, string(msg.StopReason), replies, usage)
 			}
-			messages = append(messages, anthropic.NewUserMessage(anthropic.NewTextBlock(block)))
+			messages = append(messages, llm.UserText(block))
 			continue
 		}
 
-		content := sdkBlocks(a.runTools(ctx, msg, cb))
+		content := a.runTools(ctx, msg, cb)
 		if note := a.ruleNote(ctx, withSteps(toolCalls(msg)), cb); note != "" {
-			content = append(content, anthropic.NewTextBlock(note))
+			content = append(content, llm.TextBlock(note))
 		}
 		if notices := a.SkillNotices; notices != nil && ctx.Err() == nil {
 			if text := notices(); text != "" {
-				content = append(content, anthropic.NewTextBlock(a.Standing.tag("skill-notice")+"\n"+text+"\n</skill-notice>"))
+				content = append(content, llm.TextBlock(a.Standing.tag("skill-notice")+"\n"+text+"\n</skill-notice>"))
 			}
 		}
 		// Riding the tool-result message rather than following it: tool_result blocks must open
@@ -682,12 +662,12 @@ func (a *Agent) RunTurn(ctx context.Context, history []anthropic.MessageParam, c
 		// nobody reads.
 		if ctx.Err() == nil {
 			if block := a.pending(); block != "" {
-				content = append(content, anthropic.NewTextBlock(block))
+				content = append(content, llm.TextBlock(block))
 			}
 		}
-		messages = append(messages, anthropic.MessageParam{
-			Role:    anthropic.MessageParamRoleUser,
-			Content: content,
+		messages = append(messages, llm.Message{
+			Role:   llm.RoleUser,
+			Blocks: content,
 		})
 		// Refunded after the fact rather than predicted: the turn being refunded is the one whose
 		// only product was a question to a peer, and that is not known until its calls are read.
@@ -701,9 +681,9 @@ func (a *Agent) RunTurn(ctx context.Context, history []anthropic.MessageParam, c
 	}
 }
 
-func asksForTools(msg anthropic.Message) bool {
-	for _, block := range msg.Content {
-		if block.Type == "tool_use" {
+func asksForTools(msg llm.Response) bool {
+	for _, block := range msg.Blocks {
+		if block.Kind == llm.BlockToolUse {
 			return true
 		}
 	}
@@ -755,13 +735,13 @@ func (a *Agent) pending() string {
 // the budget. False when there are none named, so an agent without Free behaves exactly as it
 // did before — and false when a free call is mixed with a real one, which is what stops a model
 // from batching its edits alongside a question and getting the turn for nothing.
-func (a *Agent) allFree(msg anthropic.Message) bool {
+func (a *Agent) allFree(msg llm.Response) bool {
 	if len(a.Free) == 0 {
 		return false
 	}
 	found := false
-	for _, block := range msg.Content {
-		if block.Type != "tool_use" {
+	for _, block := range msg.Blocks {
+		if block.Kind != llm.BlockToolUse {
 			continue
 		}
 		if !a.Free[block.Name] {
@@ -779,7 +759,7 @@ func (a *Agent) allFree(msg anthropic.Message) bool {
 // research subagents in one message and having them run one after another defeats the point of
 // asking for three. It is opt-in rather than the default because the tools that are not on the
 // list stop for approval, and the session has a single approval channel to park on.
-func (a *Agent) runTools(ctx context.Context, msg anthropic.Message, cb Callbacks) []llm.Block {
+func (a *Agent) runTools(ctx context.Context, msg llm.Response, cb Callbacks) []llm.Block {
 	calls := toolCalls(msg)
 	ctx = context.WithValue(ctx, messageCallsKey{}, len(calls))
 
@@ -815,10 +795,10 @@ func CallsInMessage(ctx context.Context) int {
 	return n
 }
 
-func toolCalls(msg anthropic.Message) []Call {
+func toolCalls(msg llm.Response) []Call {
 	var calls []Call
-	for _, block := range msg.Content {
-		if block.Type == "tool_use" {
+	for _, block := range msg.Blocks {
+		if block.Kind == llm.BlockToolUse {
 			calls = append(calls, Call{ID: block.ID, Name: block.Name, Input: block.Input})
 		}
 	}
@@ -1146,52 +1126,48 @@ func refusedResult(id, reason string) llm.Block {
 // It is how a subagent that ran out of budget is made to say what it did not finish: stopping
 // mid-task is survivable, but only if the remainder is named precisely enough that another run
 // could be handed it. Empty on any error, since a failed report must not read as a finished one.
-func (a *Agent) Finalize(ctx context.Context, history []anthropic.MessageParam, instruction string, cb Callbacks) string {
+func (a *Agent) Finalize(ctx context.Context, history []llm.Message, instruction string, cb Callbacks) string {
 	said, _ := a.FinalizeWith(ctx, history, instruction, 1000, cb)
 	return said
 }
 
 // FinalizeWith is Finalize with its output cap given and its error returned.
-func (a *Agent) FinalizeWith(ctx context.Context, history []anthropic.MessageParam, instruction string, limit int64, cb Callbacks) (string, error) {
+func (a *Agent) FinalizeWith(ctx context.Context, history []llm.Message, instruction string, limit int64, cb Callbacks) (string, error) {
 	if a.Standing == nil {
 		return "", errNoRules
 	}
-	c := a.client()
 	model := a.Model
 	if model == "" {
 		model = llm.Model()
 	}
 
-	messages := append([]anthropic.MessageParam(nil), history...)
-	messages = append(messages, anthropic.NewUserMessage(anthropic.NewTextBlock(instruction)))
+	messages := append([]llm.Message(nil), history...)
+	messages = append(messages, llm.UserText(instruction))
 
-	tools := sdkTools(a.tools())
-	// A history that only fits because the server clears it would overflow here without the edits.
-	var opts []option.RequestOption
-	if a.ClearToolResults {
-		opts = append(opts,
-			option.WithHeaderAdd("anthropic-beta", contextManagementBeta),
-			option.WithJSONSet("context_management", a.contextEdits()))
-	}
-	sent := time.Now()
-	msg, err := c.Messages.New(ctx, anthropic.MessageNewParams{
-		Model:     anthropic.Model(model),
+	req := llm.Request{
+		Model:     model,
 		MaxTokens: limit,
-		System:    []anthropic.TextBlockParam{{Text: a.system()}},
+		System:    a.system(),
 		// Withheld rather than omitted: a model sent a history full of tool_use blocks with no
 		// tool list in the request is being sent something the API does not accept.
-		Tools:      tools,
-		ToolChoice: anthropic.ToolChoiceUnionParam{OfNone: &anthropic.ToolChoiceNoneParam{}},
-		Messages:   messages,
-	}, opts...)
+		Tools:          a.tools(),
+		ToolChoiceNone: true,
+		Messages:       messages,
+	}
+	// A history that only fits because the server clears it would overflow here without the edits.
+	if a.ClearToolResults {
+		req.ContextEdits = a.contextEdits()
+	}
+	sent := time.Now()
+	msg, err := a.provider().Complete(ctx, req)
 	if err != nil {
-		cb.request(failedRequest(ctx, a.requestOf(anthropic.Message{}, Usage{}, time.Since(sent)), err))
+		cb.request(failedRequest(ctx, a.requestOf(llm.Response{}, Usage{}, time.Since(sent)), err))
 		return "", err
 	}
-	cb.request(a.requestOf(*msg, a.usageOf(*msg), time.Since(sent)))
+	cb.request(a.requestOf(msg, a.usageOf(msg), time.Since(sent)))
 	var b strings.Builder
-	for _, block := range msg.Content {
-		if block.Type == "text" {
+	for _, block := range msg.Blocks {
+		if block.Kind == llm.BlockText {
 			b.WriteString(block.Text)
 		}
 	}
@@ -1204,23 +1180,23 @@ func (a *Agent) FinalizeWith(ctx context.Context, history []anthropic.MessagePar
 
 // usageOf reads what this request's prompt came to. Cached tokens count with the fresh ones: a
 // cached token is cheaper, not absent, and input_tokens alone reads a full window as empty.
-func (a *Agent) usageOf(msg anthropic.Message) Usage {
+func (a *Agent) usageOf(msg llm.Response) Usage {
 	window := a.Window
 	if window <= 0 {
 		window = llm.ContextWindow()
 	}
 	return Usage{
-		Prompt:     msg.Usage.InputTokens + msg.Usage.CacheReadInputTokens + msg.Usage.CacheCreationInputTokens,
-		Output:     msg.Usage.OutputTokens,
+		Prompt:     msg.Usage.Prompt(),
+		Output:     msg.Usage.Output,
 		Window:     window,
-		CacheRead:  msg.Usage.CacheReadInputTokens,
-		CacheWrite: msg.Usage.CacheCreationInputTokens,
+		CacheRead:  msg.Usage.CacheRead,
+		CacheWrite: msg.Usage.CacheWrite,
 	}
 }
 
 // requestOf names the model the reply reports, or the one asked for when it reports none.
-func (a *Agent) requestOf(msg anthropic.Message, u Usage, took time.Duration) Request {
-	model := string(msg.Model)
+func (a *Agent) requestOf(msg llm.Response, u Usage, took time.Duration) Request {
+	model := msg.Model
 	if model == "" {
 		model = a.ModelID()
 	}
@@ -1229,79 +1205,45 @@ func (a *Agent) requestOf(msg anthropic.Message, u Usage, took time.Duration) Re
 
 // stream issues one request and feeds deltas to the callbacks. It returns the accumulated message
 // plus the plain text it streamed, which is all that survives a cancellation.
-func (a *Agent) stream(ctx context.Context, messages []anthropic.MessageParam, cb Callbacks) (anthropic.Message, string, error) {
-	tools := sdkTools(a.tools())
-
-	c := a.client()
+func (a *Agent) stream(ctx context.Context, messages []llm.Message, cb Callbacks) (llm.Response, string, error) {
 	model := a.Model
 	if model == "" {
 		model = llm.Model()
 	}
-	// Omitted entirely when there is no schema: an empty OutputConfig marshals to nothing, but
-	// building it conditionally keeps the unconstrained request byte-identical to before.
-	var output anthropic.OutputConfigParam
-	if a.OutputSchema != nil {
-		output.Format = anthropic.JSONOutputFormatParam{Schema: a.OutputSchema}
-	}
-	output.Effort = a.Effort
-	cache := anthropic.NewCacheControlEphemeralParam()
-	cache.TTL = a.CacheTTL
-
-	stream := c.Messages.NewStreaming(ctx, anthropic.MessageNewParams{
-		Model:     anthropic.Model(model),
-		MaxTokens: maxTokens,
-		System:    []anthropic.TextBlockParam{{Text: a.system()}},
-		// The SDK documents summarized as the default, but without it the model returns a
-		// signature and no thinking text.
-		Thinking: anthropic.ThinkingConfigParamUnion{
-			OfAdaptive: &anthropic.ThinkingConfigAdaptiveParam{
-				Display: anthropic.ThinkingConfigAdaptiveDisplaySummarized,
-			},
-		},
-		Tools:        tools,
+	req := llm.Request{
+		Model:        model,
+		System:       a.system(),
 		Messages:     messages,
-		CacheControl: cache,
-		OutputConfig: output,
-	},
-		option.WithHeaderAdd("anthropic-beta", contextManagementBeta),
-		option.WithJSONSet("context_management", a.contextEdits()),
-	)
-
-	var acc anthropic.Message
+		Tools:        a.tools(),
+		MaxTokens:    maxTokens,
+		Thinking:     true,
+		OutputSchema: a.OutputSchema,
+		Effort:       a.Effort,
+		Cache:        &llm.CacheSpec{TTL: a.CacheTTL},
+		ContextEdits: a.contextEdits(),
+	}
 	var said string
-	for stream.Next() {
-		event := stream.Current()
-		if err := acc.Accumulate(event); err != nil {
-			return acc, said, err
-		}
-		switch event.Type {
-		case "content_block_delta":
-			switch event.Delta.Type {
-			case "text_delta":
-				said += event.Delta.Text
-				if cb.OnText != nil {
-					cb.OnText(event.Delta.Text)
-				}
-			case "thinking_delta":
-				if cb.OnThinking != nil {
-					cb.OnThinking(event.Delta.Thinking)
-				}
+	res, err := a.provider().Stream(ctx, req, llm.StreamHandler{
+		OnText: func(delta string) {
+			said += delta
+			if cb.OnText != nil {
+				cb.OnText(delta)
 			}
-		case "content_block_stop":
-			// Driven by the block that just closed rather than inferred from reply text starting
-			// to arrive, so a thought that is followed by a tool call still ends cleanly.
-			i := int(event.Index)
-			if i >= 0 && i < len(acc.Content) && acc.Content[i].Type == "thinking" {
-				if cb.OnThinkingEnd != nil {
-					cb.OnThinkingEnd()
-				}
+		},
+		OnThinking: func(delta string) {
+			if cb.OnThinking != nil {
+				cb.OnThinking(delta)
 			}
-		}
-	}
-	if err := stream.Err(); err != nil {
-		return acc, said, err
-	}
-	return acc, said, nil
+		},
+		// Driven by the block that just closed rather than inferred from reply text starting
+		// to arrive, so a thought that is followed by a tool call still ends cleanly.
+		OnBlockEnd: func(kind llm.BlockKind) {
+			if kind == llm.BlockThinking && cb.OnThinkingEnd != nil {
+				cb.OnThinkingEnd()
+			}
+		},
+	})
+	return res, said, err
 }
 
 // last is the final reply, or "" from a turn that never said anything. Only non-empty replies

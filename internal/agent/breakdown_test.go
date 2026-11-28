@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/alexbieg/alux/internal/llm"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 func namedTool(name string) llm.ToolSpec {
@@ -80,26 +79,26 @@ func TestBreakdownSeparatesEachMcpServerFromTheBuiltins(t *testing.T) {
 // to be one the API accepts: a tool result whose call was stripped is a 400 the mock cannot raise.
 func TestTheConversationIsSplitByKindWithEveryResultBesideItsCall(t *testing.T) {
 	a, _ := testAgent(t)
-	history := []anthropic.MessageParam{
-		anthropic.NewUserMessage(anthropic.NewTextBlock("find the bug")),
-		anthropic.NewAssistantMessage(
-			anthropic.NewThinkingBlock("sig", strings.Repeat("pondering ", 30)),
-			anthropic.NewTextBlock("Looking."),
-			anthropic.NewToolUseBlock("t1", map[string]any{"pattern": "bug"}, "grep"),
-		),
-		anthropic.NewUserMessage(anthropic.NewToolResultBlock("t1", strings.Repeat("match ", 40), false)),
-		anthropic.NewAssistantMessage(anthropic.NewTextBlock("Found it.")),
+	history := []llm.Message{
+		llm.UserText("find the bug"),
+		{Role: llm.RoleAssistant, Blocks: []llm.Block{
+			{Kind: llm.BlockThinking, Signature: "sig", Text: strings.Repeat("pondering ", 30)},
+			llm.TextBlock("Looking."),
+			{Kind: llm.BlockToolUse, ID: "t1", Name: "grep", Input: []byte(`{"pattern":"bug"}`)},
+		}},
+		{Role: llm.RoleUser, Blocks: []llm.Block{llm.TextResult("t1", strings.Repeat("match ", 40), false)}},
+		llm.AssistantText("Found it."),
 	}
 
 	for _, l := range layers(history) {
 		calls := map[string]bool{}
 		for _, m := range l.messages {
-			for _, b := range m.Content {
-				if b.OfToolUse != nil {
-					calls[b.OfToolUse.ID] = true
+			for _, b := range m.Blocks {
+				if b.Kind == llm.BlockToolUse {
+					calls[b.ID] = true
 				}
-				if b.OfToolResult != nil && !calls[b.OfToolResult.ToolUseID] {
-					t.Errorf("the %q layer sends a result for %s without its call", l.label, b.OfToolResult.ToolUseID)
+				if b.Kind == llm.BlockToolResult && !calls[b.ToolUseID] {
+					t.Errorf("the %q layer sends a result for %s without its call", l.label, b.ToolUseID)
 				}
 			}
 		}

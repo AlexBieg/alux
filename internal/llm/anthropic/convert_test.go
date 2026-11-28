@@ -79,6 +79,26 @@ func TestReplyBlocksCarryTheirKindTypeAndIDs(t *testing.T) {
 	}
 }
 
+// The approval prompt shows a call's input as sent; re-encoding it would show && as \u0026\u0026.
+func TestAToolCallKeepsItsInputBytes(t *testing.T) {
+	input := `{"command": "make && make test"}`
+	reply := `{"id":"msg_1","type":"message","role":"assistant","model":"m","stop_reason":"tool_use","usage":{"input_tokens":1,"output_tokens":1},"content":[
+		{"type":"tool_use","id":"toolu_1","name":"bash","input":` + input + `}]}`
+	var msg sdk.Message
+	if err := json.Unmarshal([]byte(reply), &msg); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := Response(msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := string(res.Blocks[0].Input); got != input {
+		t.Errorf("input = %s, want %s", got, input)
+	}
+}
+
 // Thirty-odd tools send additionalProperties:false; a schema split that dropped it would loosen them all.
 func TestAWholeSchemaSendsTheSameToolAsTheSDKShape(t *testing.T) {
 	spec := llm.ToolSpec{Name: "grep", Description: "Search.", Schema: map[string]any{

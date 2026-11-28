@@ -15,9 +15,8 @@ import (
 
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/llm"
+	llmanthropic "github.com/alexbieg/alux/internal/llm/anthropic"
 	"github.com/alexbieg/alux/internal/mockapi"
-	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/option"
 )
 
 // stuck is an agent whose one tool blocks until its run is cancelled.
@@ -119,8 +118,8 @@ func TestAStoppedRunWhoseClosingReportHangsStillEnds(t *testing.T) {
 
 	started := make(chan struct{}, 1)
 	m, _ := manager(t, stuck(started))
-	client := anthropic.NewClient(option.WithBaseURL(hang.URL), option.WithAPIKey("test"), option.WithMaxRetries(0))
-	m.Client = &client
+	provider := llmanthropic.NewAt(hang.URL, "test", true)
+	m.Provider = provider
 
 	if _, err := m.Dispatch(context.Background(), "echo", "rewrite view.go", "", agent.Callbacks{}); err != nil {
 		t.Fatal(err)

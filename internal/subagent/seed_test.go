@@ -15,7 +15,6 @@ import (
 	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/mockapi"
 	"github.com/alexbieg/alux/internal/tools"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 func sourceFile(t *testing.T, dir, name string) string {
@@ -34,16 +33,17 @@ func sourceFile(t *testing.T, dir, name string) string {
 	return path
 }
 
-func viewTurn(id, path string, viewRange ...int) anthropic.MessageParam {
+func viewTurn(id, path string, viewRange ...int) llm.Message {
 	input := map[string]any{"command": "view", "path": path}
 	if viewRange != nil {
 		input["view_range"] = viewRange
 	}
-	return anthropic.NewAssistantMessage(anthropic.NewToolUseBlock(id, input, editorName))
+	raw, _ := json.Marshal(input)
+	return llm.Message{Role: llm.RoleAssistant, Blocks: []llm.Block{{Kind: llm.BlockToolUse, ID: id, Name: editorName, Input: raw}}}
 }
 
-func viewResult(id string, failed bool) anthropic.MessageParam {
-	return anthropic.NewUserMessage(anthropic.NewToolResultBlock(id, "seen", failed))
+func viewResult(id string, failed bool) llm.Message {
+	return llm.Message{Role: llm.RoleUser, Blocks: []llm.Block{llm.TextResult(id, "seen", failed)}}
 }
 
 func seedPaths(files []seedFile) []string {
@@ -79,7 +79,7 @@ func TestOnlyFilesTheWholePlanNamesAreSeeded(t *testing.T) {
 		{"nothing named", []string{pair}, "Refactor the planner.", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var history []anthropic.MessageParam
+			var history []llm.Message
 			for i, path := range tc.viewed {
 				history = append(history, viewTurn(fmt.Sprint("v", i), path), viewResult(fmt.Sprint("v", i), false))
 			}
@@ -94,7 +94,7 @@ func TestAFileTheModelNamesButNeverViewedIsNotSeeded(t *testing.T) {
 	root := t.TempDir()
 	viewed := sourceFile(t, root, "a.go")
 	unviewed := sourceFile(t, root, "b.go")
-	history := []anthropic.MessageParam{viewTurn("v1", viewed), viewResult("v1", false)}
+	history := []llm.Message{viewTurn("v1", viewed), viewResult("v1", false)}
 
 	got := seedPaths(selectSeeds(history, "Change "+viewed+" and "+unviewed+".", root, root))
 	if !slices.Equal(got, []string{viewed}) {
@@ -108,7 +108,7 @@ func TestDirectoriesMissingFilesAndFailedViewsAreNotSeeded(t *testing.T) {
 	sourceFile(t, root, "pkg/x.go")
 	missing := filepath.Join(root, "gone.go")
 	failedView := sourceFile(t, root, "failed.go")
-	history := []anthropic.MessageParam{
+	history := []llm.Message{
 		viewTurn("v1", dir), viewResult("v1", false),
 		viewTurn("v2", missing), viewResult("v2", false),
 		viewTurn("v3", failedView, 500, 600), viewResult("v3", true),
@@ -122,7 +122,7 @@ func TestDirectoriesMissingFilesAndFailedViewsAreNotSeeded(t *testing.T) {
 func TestSeedsComeInTheOrderTheyWereFirstViewed(t *testing.T) {
 	root := t.TempDir()
 	a, b, c := sourceFile(t, root, "a.go"), sourceFile(t, root, "b.go"), sourceFile(t, root, "c.go")
-	history := []anthropic.MessageParam{
+	history := []llm.Message{
 		viewTurn("v1", c), viewTurn("v2", a), viewTurn("v3", b), viewTurn("v4", c, 1, 5),
 	}
 
@@ -152,7 +152,7 @@ func TestViewedRangesMergeAndAWholeViewAbsorbsThem(t *testing.T) {
 		{"a view from the first line to the end", [][]int{{5, 10}, {1, -1}}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var history []anthropic.MessageParam
+			var history []llm.Message
 			for i, r := range tc.views {
 				history = append(history, viewTurn(fmt.Sprint("v", i), path, r...), viewResult(fmt.Sprint("v", i), false))
 			}

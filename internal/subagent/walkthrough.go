@@ -12,9 +12,9 @@ import (
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/events"
 	"github.com/alexbieg/alux/internal/guardian"
+	"github.com/alexbieg/alux/internal/llm"
 	"github.com/alexbieg/alux/internal/shell"
 	"github.com/alexbieg/alux/internal/tools"
-	"github.com/anthropics/anthropic-sdk-go"
 )
 
 const (
@@ -114,7 +114,7 @@ type Chat struct {
 	h       *handle
 	rec     *recorder
 	inner   *agent.Agent
-	history []anthropic.MessageParam
+	history []llm.Message
 	shell   *shell.Shell
 
 	state sync.Mutex
@@ -145,7 +145,7 @@ func (c *Chat) Send(ctx context.Context, text string) (string, error) {
 	if first {
 		msg = promptText(text, c.brief)
 	}
-	history := append(c.history, anthropic.NewUserMessage(anthropic.NewTextBlock(msg)))
+	history := append(c.history, llm.UserText(msg))
 
 	work, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
@@ -195,7 +195,7 @@ func (c *Chat) start(ctx context.Context, text string) {
 	c.rec.add(TranscriptEvent{Kind: TranscriptTask, Name: WalkthroughName, Text: c.task, Output: c.brief})
 	c.rec.add(TranscriptEvent{Kind: TranscriptModel, Name: choice.Model})
 	c.inner = &agent.Agent{
-		Client:   m.Client,
+		Provider: m.Provider,
 		Model:    choice.Model,
 		Effort:   choice.Effort,
 		System:   def.System(),

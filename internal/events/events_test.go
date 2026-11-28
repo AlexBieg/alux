@@ -10,10 +10,9 @@ import (
 
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/llm"
+	llmanthropic "github.com/alexbieg/alux/internal/llm/anthropic"
 	"github.com/alexbieg/alux/internal/mockapi"
 	"github.com/alexbieg/alux/internal/records"
-	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/option"
 )
 
 var tokenFields = []string{"input_tokens", "cache_read_tokens", "cache_write_tokens", "output_tokens"}
@@ -63,12 +62,12 @@ func TestAFailedRequestWritesARequestEventWithItsError(t *testing.T) {
 	t.Setenv("ALUX_RECORDS", "off")
 	server := mockapi.New(mockapi.Turn{Status: 400})
 	t.Cleanup(server.Close)
-	client := anthropic.NewClient(option.WithBaseURL(server.URL), option.WithAPIKey("test"), option.WithMaxRetries(0))
-	a := &agent.Agent{Client: &client, Model: "mock", Standing: agent.NewRuleInjector("")}
+	provider := llmanthropic.NewAt(server.URL, "test", true)
+	a := &agent.Agent{Provider: provider, Model: "mock", Standing: agent.NewRuleInjector("")}
 	log := New(t.TempDir(), "sess1")
 	var cb agent.Callbacks
 	log.Watch(&cb, Who{Agent: Main, Turn: 1})
-	a.RunTurn(t.Context(), []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock("go"))}, cb)
+	a.RunTurn(t.Context(), []llm.Message{llm.UserText("go")}, cb)
 
 	got := lines(t, log)
 	if len(got) != 1 || got[0]["kind"] != KindRequest || got[0]["stop_reason"] != "error" || got[0]["error"] == nil ||

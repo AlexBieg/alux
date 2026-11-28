@@ -11,10 +11,9 @@ import (
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/guardian"
 	"github.com/alexbieg/alux/internal/llm"
+	llmanthropic "github.com/alexbieg/alux/internal/llm/anthropic"
 	"github.com/alexbieg/alux/internal/mockapi"
 	"github.com/alexbieg/alux/internal/subagent"
-	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/option"
 )
 
 // following builds a session with a real subagent manager on a server of its own, so a subagent's
@@ -27,7 +26,7 @@ func following(t *testing.T, mainTurns []mockapi.Turn, subTurns ...mockapi.Turn)
 
 	sub := mockapi.New(subTurns...)
 	t.Cleanup(sub.Close)
-	client := anthropic.NewClient(option.WithBaseURL(sub.URL), option.WithAPIKey("test"))
+	provider := llmanthropic.NewAt(sub.URL, "test", false)
 	m, err := subagent.NewManager(roster, &subagent.Definition{
 		Name:        "research",
 		Description: "test agent",
@@ -40,7 +39,7 @@ func following(t *testing.T, mainTurns []mockapi.Turn, subTurns ...mockapi.Turn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.Client = &client
+	m.Provider = provider
 	maps.Copy(s.agent.Handlers, m.Handlers())
 	s.agent.Handlers["probe"] = func(_ context.Context, call agent.Call, cb agent.Callbacks) llm.Block {
 		var in struct {

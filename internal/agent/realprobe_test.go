@@ -9,8 +9,6 @@ import (
 	"image/color"
 	"image/draw"
 	"image/png"
-	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,8 +17,6 @@ import (
 	"github.com/alexbieg/alux/internal/ask"
 	"github.com/alexbieg/alux/internal/llm"
 	llmanthropic "github.com/alexbieg/alux/internal/llm/anthropic"
-	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/option"
 )
 
 // The local mock validates no request shapes, so the exact request this agent sends — adaptive
@@ -262,19 +258,18 @@ func TestRealAPIAcceptsAStructuredClosingCall(t *testing.T) {
 		"additionalProperties": false,
 	}
 
-	messages := append([]anthropic.MessageParam(nil), run.History...)
+	messages := append([]llm.Message(nil), run.History...)
 	messages = append(messages, user("Report what you found.")...)
 
-	client := llmanthropic.Client()
-	msg, err := client.Messages.New(context.Background(), anthropic.MessageNewParams{
-		Model:     anthropic.Model(llm.Model()),
+	msg, err := llmanthropic.Default().Complete(context.Background(), llm.Request{
+		Model:     llm.Model(),
 		MaxTokens: 1000,
-		System:    []anthropic.TextBlockParam{{Text: a.System}},
+		System:    a.System,
 		// Both present deliberately: this is exactly what Finalize has to send.
-		Tools:        sdkTools(BuiltinTools()),
-		ToolChoice:   anthropic.ToolChoiceUnionParam{OfNone: &anthropic.ToolChoiceNoneParam{}},
-		Messages:     messages,
-		OutputConfig: anthropic.OutputConfigParam{Format: anthropic.JSONOutputFormatParam{Schema: schema}},
+		Tools:          BuiltinTools(),
+		ToolChoiceNone: true,
+		Messages:       messages,
+		OutputSchema:   schema,
 	})
 	if err != nil {
 		t.Fatalf("output_config with tools and tool_choice:none was rejected: %v", err)
@@ -282,14 +277,14 @@ func TestRealAPIAcceptsAStructuredClosingCall(t *testing.T) {
 
 	// Shape of the answer matters as much as its acceptance: the report path has to know which
 	// block to read and whether it needs parsing.
-	for i, block := range msg.Content {
+	for i, block := range msg.Blocks {
 		t.Logf("block %d: type=%s text=%q", i, block.Type, block.Text)
 	}
-	t.Logf("stop_reason=%s output_tokens=%d", msg.StopReason, msg.Usage.OutputTokens)
+	t.Logf("stop_reason=%s output_tokens=%d", msg.StopReason, msg.Usage.Output)
 
 	var text strings.Builder
-	for _, block := range msg.Content {
-		if block.Type == "text" {
+	for _, block := range msg.Blocks {
+		if block.Kind == llm.BlockText {
 			text.WriteString(block.Text)
 		}
 	}
@@ -324,30 +319,29 @@ func TestRealAPISchemaAlongsideToolUse(t *testing.T) {
 		"additionalProperties": false,
 	}
 
-	client := llmanthropic.Client()
-	msg, err := client.Messages.New(context.Background(), anthropic.MessageNewParams{
-		Model:     anthropic.Model(llm.Model()),
+	msg, err := llmanthropic.Default().Complete(context.Background(), llm.Request{
+		Model:     llm.Model(),
 		MaxTokens: 1000,
-		System:    []anthropic.TextBlockParam{{Text: "You are a research subagent."}},
-		Tools:     sdkTools(BuiltinTools()),
+		System:    "You are a research subagent.",
+		Tools:     BuiltinTools(),
 		// Left at its default, unlike the closing call: the point is whether the model may still
 		// reach for a tool while a schema is in force.
 		Messages:     user("Run `echo schema-and-tools` and report what it printed."),
-		OutputConfig: anthropic.OutputConfigParam{Format: anthropic.JSONOutputFormatParam{Schema: schema}},
+		OutputSchema: schema,
 	})
 	if err != nil {
 		t.Fatalf("output_config alongside an open tool_choice was rejected: %v", err)
 	}
 
 	var kinds []string
-	for _, block := range msg.Content {
-		kinds = append(kinds, string(block.Type))
+	for _, block := range msg.Blocks {
+		kinds = append(kinds, block.Type)
 	}
 	t.Logf("stop_reason=%s blocks=%v", msg.StopReason, kinds)
-	for i, block := range msg.Content {
+	for i, block := range msg.Blocks {
 		t.Logf("block %d: type=%s name=%s text=%q", i, block.Type, block.Name, block.Text)
 	}
-	if msg.StopReason == anthropic.StopReasonToolUse {
+	if msg.StopReason == llm.StopToolUse {
 		t.Log("VERDICT: tools still work under a schema — the report can ride the loop's own requests")
 	} else {
 		t.Log("VERDICT: the schema suppressed the tool call — a separate closing call is required")
@@ -551,19 +545,33 @@ func lookupHandlers(value string) map[string]Handler {
 	}}
 }
 
-// rejectingClient keeps the body of any failed response, because Finalize swallows its error and
+// rejecting keeps the error of any failed request, because Finalize swallows its error and
 // a probe that only sees an empty report cannot say what the API objected to.
-func rejectingClient(rejected *[]string) *anthropic.Client {
-	c := anthropic.NewClient(option.WithMiddleware(func(req *http.Request, next option.MiddlewareNext) (*http.Response, error) {
-		res, err := next(req)
-		if err == nil && res.StatusCode >= 300 {
-			body, _ := io.ReadAll(res.Body)
-			res.Body = io.NopCloser(bytes.NewReader(body))
-			*rejected = append(*rejected, fmt.Sprintf("%d %s", res.StatusCode, body))
-		}
-		return res, err
-	}))
-	return &c
+type rejecting struct {
+	llm.Provider
+	rejected *[]string
+}
+
+func (r rejecting) keep(err error) {
+	if err != nil {
+		*r.rejected = append(*r.rejected, err.Error())
+	}
+}
+
+func (r rejecting) Stream(ctx context.Context, req llm.Request, h llm.StreamHandler) (llm.Response, error) {
+	res, err := r.Provider.Stream(ctx, req, h)
+	r.keep(err)
+	return res, err
+}
+
+func (r rejecting) Complete(ctx context.Context, req llm.Request) (llm.Response, error) {
+	res, err := r.Provider.Complete(ctx, req)
+	r.keep(err)
+	return res, err
+}
+
+func rejectingProvider(rejected *[]string) llm.Provider {
+	return rejecting{Provider: llmanthropic.Default(), rejected: rejected}
 }
 
 // Finalize sends the context edits, clear_thinking among them, on a request that carries no
@@ -578,7 +586,7 @@ func TestRealAPIFinalizesWithClearingAndNoThinkingConfig(t *testing.T) {
 	a := &Agent{
 		Standing:         NewRuleInjector(""),
 		System:           "You are a research subagent. Be brief.",
-		Client:           rejectingClient(&rejected),
+		Provider:         rejectingProvider(&rejected),
 		Tools:            lookupTool,
 		Handlers:         lookupHandlers("the value under alpha is 7319"),
 		ClearToolResults: true,
@@ -600,11 +608,11 @@ func TestRealAPIFinalizesWithClearingAndNoThinkingConfig(t *testing.T) {
 	}
 	var thinking, toolUses int
 	for _, m := range run.History {
-		for _, b := range m.Content {
-			switch {
-			case b.OfThinking != nil || b.OfRedactedThinking != nil:
+		for _, b := range m.Blocks {
+			switch b.Kind {
+			case llm.BlockThinking:
 				thinking++
-			case b.OfToolUse != nil:
+			case llm.BlockToolUse:
 				toolUses++
 			}
 		}
@@ -636,7 +644,7 @@ func TestRealAPICachesASubagentToolLoop(t *testing.T) {
 	a := &Agent{
 		Standing:         NewRuleInjector(""),
 		System:           system.String(),
-		Client:           rejectingClient(&rejected),
+		Provider:         rejectingProvider(&rejected),
 		Tools:            lookupTool,
 		Handlers:         lookupHandlers("the value is 42"),
 		ClearToolResults: true,
@@ -692,7 +700,7 @@ func TestRealAPIReportsUsageAfterClearing(t *testing.T) {
 	a := &Agent{
 		Standing:         NewRuleInjector(""),
 		System:           "Be brief.",
-		Client:           rejectingClient(&rejected),
+		Provider:         rejectingProvider(&rejected),
 		Tools:            lookupTool,
 		Handlers:         lookupHandlers("unused"),
 		ClearToolResults: true,
@@ -708,33 +716,33 @@ func TestRealAPIReportsUsageAfterClearing(t *testing.T) {
 		}
 		id := fmt.Sprintf("toolu_probe_%02d", i)
 		history = append(history,
-			anthropic.NewAssistantMessage(anthropic.NewToolUseBlock(id, map[string]any{"key": fmt.Sprint(i)}, "lookup")),
-			anthropic.NewUserMessage(anthropic.NewToolResultBlock(id, filler.String(), false)),
+			llm.Message{Role: llm.RoleAssistant, Blocks: []llm.Block{
+				{Kind: llm.BlockToolUse, ID: id, Name: "lookup", Input: []byte(fmt.Sprintf(`{"key":"%d"}`, i))},
+			}},
+			llm.Message{Role: llm.RoleUser, Blocks: []llm.Block{llm.TextResult(id, filler.String(), false)}},
 		)
 	}
 	history = append(history,
-		anthropic.NewAssistantMessage(anthropic.NewTextBlock("I have all thirty records.")),
-		anthropic.NewUserMessage(anthropic.NewTextBlock("Reply with the single word ok.")),
+		llm.AssistantText("I have all thirty records."),
+		llm.UserText("Reply with the single word ok."),
 	)
 
-	client := llmanthropic.Client()
-	count := func(opts ...option.RequestOption) (int64, string) {
-		res, err := client.Messages.CountTokens(context.Background(), anthropic.MessageCountTokensParams{
-			Model:    anthropic.Model(llm.Model()),
-			System:   anthropic.MessageCountTokensParamsSystemUnion{OfTextBlockArray: []anthropic.TextBlockParam{{Text: a.System}}},
-			Tools:    []anthropic.MessageCountTokensToolUnionParam{{OfTool: sdkTools(lookupTool())[0].OfTool}},
-			Messages: history,
-		}, opts...)
+	count := func(edits *llm.ContextEdits) int64 {
+		n, err := llmanthropic.Default().CountTokens(context.Background(), llm.Request{
+			Model:        llm.Model(),
+			System:       a.System,
+			Tools:        lookupTool(),
+			Messages:     history,
+			ContextEdits: edits,
+		})
 		if err != nil {
 			t.Fatalf("count_tokens rejected: %v", err)
 		}
-		return res.InputTokens, res.RawJSON()
+		return n
 	}
-	original, _ := count()
-	cleared, raw := count(
-		option.WithHeaderAdd("anthropic-beta", contextManagementBeta),
-		option.WithJSONSet("context_management", a.contextEdits()))
-	t.Logf("count_tokens: no edits=%d, with edits=%d (%s)", original, cleared, raw)
+	original := count(nil)
+	cleared := count(a.contextEdits())
+	t.Logf("count_tokens: no edits=%d, with edits=%d", original, cleared)
 	if cleared >= original {
 		t.Fatalf("the edits cleared nothing (%d >= %d), so this probe cannot tell the two readings apart", cleared, original)
 	}
