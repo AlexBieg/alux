@@ -423,6 +423,11 @@ func (m *Model) onPickerKey(key string) tea.Cmd {
 		m.picker = nil
 		m.askAboutPR(p.rows[p.cursor].item)
 		return nil
+	case "c":
+		if len(p.rows) > 0 {
+			m.claimPR(p.rows[p.cursor].item)
+		}
+		return nil
 	case "g":
 		if len(p.rows) == 0 || p.loading != 0 {
 			return nil
@@ -463,6 +468,11 @@ func (m *Model) askAboutPR(it prs.Item) {
 	m.input.SetValue(fmt.Sprintf("About %s#%d %q (%s): ", it.Repo, it.Number, it.Title, it.URL) + m.input.Value())
 	m.input.MoveToEnd()
 	m.layout()
+}
+
+// claimPR sends /claim for the PR, which waits in the queue behind a running turn like any typed command.
+func (m *Model) claimPR(it prs.Item) {
+	m.session.Submit(fmt.Sprintf("/claim %s#%d", it.Repo, it.Number))
 }
 
 func (m *Model) onMergeCheck(msg mergeCheckMsg) tea.Cmd {
@@ -691,7 +701,7 @@ func (m *Model) renderPicker(width int) string {
 		b.WriteString("\n" + lipgloss.NewStyle().Foreground(pendingColor).Render(strings.Join(wrapPlain(o.ask, width), "\n")))
 		return b.String()
 	}
-	hint := "↑↓ move · ⏎ details · r review · l ask · g graph · e e2e · m merge · ⇧⏎ or o browser · esc close"
+	hint := "↑↓ move · ⏎ details · r review · l ask · c claim · g graph · e e2e · m merge · ⇧⏎ or o browser · esc close"
 	b.WriteString("\n" + dimStyle.Render(ellipsize(hint, width)))
 	return b.String()
 }

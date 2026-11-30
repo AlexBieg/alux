@@ -689,6 +689,21 @@ func TestLOnOneOfMyPRsPutsItInFrontOfTheDraftAndGivesTheKeysBack(t *testing.T) {
 	}
 }
 
+func TestCOnOneOfMyPRsClaimsItAndKeepsTheKeys(t *testing.T) {
+	m, _ := harness(t, 140, 30)
+	m.sidebarOpen = true
+	send(m, PRsMsg{States: []prs.RepoState{{Repo: "acme/web", Queue: prs.Queue{Mine: []prs.Item{pr(1, "first"), pr(2, "second")}}}}})
+	cmdE(m)
+	press(m, "down")
+	press(m, "c")
+	if got := submitted(t, m, "/claim"); got != "/claim acme/web#2" {
+		t.Errorf("c sent %q, want /claim acme/web#2", got)
+	}
+	if !m.sideFocused() {
+		t.Error("c gave the keys back")
+	}
+}
+
 func TestOOnOneOfMyPRsOpensItInTheBrowser(t *testing.T) {
 	var opened []string
 	was := openURL

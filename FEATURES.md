@@ -786,7 +786,7 @@ The larger skills are flows built from sub-skills (`dev-*`, `pr-review-*`,
 | `ctrl+c` / `ctrl+d` | Kill the session (confirms when agents are running); on a worker, only detach |
 
 **Sidebar**: `↑↓`/`jk` move, `enter` open or attach to a served session or
-worker, `x x` stop a session, `esc` back.
+worker, `x x` stop a session, `c` claim a PR, `esc` back.
 
 **Panels**: `esc`/`q` close, `jk` scroll, `space`/`pgdn` page, `g`/`G` top
 and bottom.
@@ -800,6 +800,7 @@ and bottom.
 | `enter` | Details |
 | `r` | Review |
 | `l` | Ask about the PR |
+| `c` | Claim it for this session |
 | `g` | File graph |
 | `e` | e2e check against the review app |
 | `m` | Merge check and label |

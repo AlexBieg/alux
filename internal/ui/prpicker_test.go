@@ -175,6 +175,19 @@ func TestLClosesThePickerAndPutsThePRInFrontOfTheDraft(t *testing.T) {
 	}
 }
 
+func TestCClaimsThePRUnderTheCursorAndKeepsThePickerOpen(t *testing.T) {
+	m, _ := pickerModel(t)
+	m.openPicker(false)
+	press(m, "down")
+	press(m, "c")
+	if got := submitted(t, m, "/claim"); got != "/claim acme/web#2" {
+		t.Errorf("c sent %q, want /claim acme/web#2", got)
+	}
+	if m.picker == nil {
+		t.Error("c closed the picker")
+	}
+}
+
 func TestPickerShowsSectionsAndMovesTheCursor(t *testing.T) {
 	m, _ := pickerModel(t)
 	runCmd(m, typeLine(m, "/prs"))
