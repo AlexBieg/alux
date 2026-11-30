@@ -580,7 +580,11 @@ func (a *Agent) RunTurn(ctx context.Context, history []llm.Message, cb Callbacks
 		msg, said, err := a.stream(ctx, messages, cb)
 		took := time.Since(sent)
 		if err != nil {
-			cb.request(failedRequest(ctx, a.requestOf(msg, a.usageOf(msg), took), err))
+			failure := failedRequest(ctx, a.requestOf(msg, a.usageOf(msg), took), err)
+			if strings.Contains(failure.Err, "400 Bad Request") {
+				failure.Err += " shape: " + shape(messages)
+			}
+			cb.request(failure)
 			if ctx.Err() != nil || errors.Is(err, context.Canceled) {
 				// Whatever the model had said stays in history as plain text. The thinking and
 				// half-built tool_use blocks around it cannot be replayed — no signature, and
@@ -679,6 +683,24 @@ func (a *Agent) RunTurn(ctx context.Context, history []llm.Message, cb Callbacks
 			return result(messages, Cancelled, replies, usage)
 		}
 	}
+}
+
+// shape is the role and block types of the last messages sent, without their content.
+func shape(messages []llm.Message) string {
+	const tail = 8
+	var b strings.Builder
+	fmt.Fprintf(&b, "%d messages", len(messages))
+	for _, m := range messages[max(0, len(messages)-tail):] {
+		types := make([]string, len(m.Blocks))
+		for i, blk := range m.Blocks {
+			types[i] = blk.Type
+			if types[i] == "" {
+				types[i] = string(blk.Kind)
+			}
+		}
+		fmt.Fprintf(&b, "; %s[%s]", m.Role, strings.Join(types, ","))
+	}
+	return b.String()
 }
 
 func asksForTools(msg llm.Response) bool {
