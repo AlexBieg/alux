@@ -503,7 +503,7 @@ func TestADetachedRunIsRefusedWhatOnlyAPersonCouldAllow(t *testing.T) {
 // set but whose dispatch ignored it would pass a field check and fail here.
 func TestEveryAgentDetachesByDefault(t *testing.T) {
 	root := t.TempDir()
-	for _, def := range []*Definition{Research(), coderDef(root, nil), pairedCoderDef(root, nil)} {
+	for _, def := range []*Definition{Research(nil), coderDef(root, nil), pairedCoderDef(root, nil)} {
 		if def == nil {
 			continue
 		}

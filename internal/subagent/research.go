@@ -7,6 +7,7 @@ import (
 	"github.com/alexbieg/alux/internal/agent"
 	"github.com/alexbieg/alux/internal/guardian"
 	"github.com/alexbieg/alux/internal/llm"
+	"github.com/alexbieg/alux/internal/mcpclient"
 	"github.com/alexbieg/alux/internal/project"
 )
 
@@ -14,21 +15,24 @@ import (
 // agent does to its own context: opening twenty files to find the three that mattered.
 //
 // It is read-only, and that is what makes it safe to run several at once without an answer to
-// where an approval prompt goes. Its tools are the editor in view mode, glob, grep and a shell
-// bounded by readOnlyShell and guardian.
+// where an approval prompt goes. Its tools are the editor in view mode, glob, grep, a shell
+// bounded by readOnlyShell and guardian, and the coder's read-only MCP lookups.
 
-// Research is the read-only agent.
-func Research() *Definition {
+// Research is the read-only agent; mcp may be nil, and it then has no MCP tools.
+func Research(mcp *mcpclient.Manager) *Definition {
+	policy := readOnlyShell("research")
+	policy.Tools = append(policy.Tools, readOnlyMCP()...)
 	return &Definition{
 		Name: "research",
 		Description: "reads and reports. Give it a question about the codebase and it answers in prose, having done the " +
 			"searching and reading itself — none of which costs you context. It can run commands that only look, but cannot " +
 			"build, test or change anything. Best for 'where is X handled', 'how does Y work', 'what would Z touch'.",
-		System:   researchPrompt,
-		Tools:    researchTools,
+		System:   func() string { return researchPrompt(mcp, policy) },
+		Tools:    func() []llm.ToolSpec { return append(researchTools(), agent.McpTools(mcp, policy)...) },
 		Handlers: researchHandlers(),
+		Fallback: agent.McpHandler(mcp),
 		Seedable: true,
-		Policy:   readOnlyShell("research"),
+		Policy:   policy,
 		// Detached by default: a question worth delegating is a question worth not waiting on,
 		// and the answer arrives mid-turn if the caller is still working. A caller that needs it
 		// before its next step says so with background: false.
@@ -41,7 +45,7 @@ func Research() *Definition {
 	}
 }
 
-func researchPrompt() string {
+func researchPrompt(mcp *mcpclient.Manager, rules *agent.Rules) string {
 	parts := []string{
 		"You are a research subagent. Another agent, working in the user's terminal, has handed you a question it does not want to spend its own context answering. You never talk to the user.",
 		"Working directory: " + project.Cwd(),
@@ -55,6 +59,9 @@ func researchPrompt() string {
 			"the answer is that the thing does not exist, say so and say how widely you looked — a negative finding that does not " +
 			"state its scope is worse than none.",
 		"Do not pad. No preamble, no restating the question, no offering to do more.",
+	}
+	if p := lookups(mcp, rules); p != "" {
+		parts = append(parts, "", strings.TrimSuffix(p, "\n"))
 	}
 	if len(agent.RecordReadTools()) > 0 {
 		parts = append(parts, "",

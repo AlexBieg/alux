@@ -16,7 +16,7 @@ func TestNoAgentIsOfferedAVaultReadOrMigrationTool(t *testing.T) {
 	}
 	lists := map[string][]llm.ToolSpec{
 		"main":        agent.BuiltinTools(),
-		"research":    Research().Tools(),
+		"research":    Research(nil).Tools(),
 		"verifier":    Verifier().Tools(),
 		"digest":      digestTools(),
 		"navigator":   Navigator().Tools(),

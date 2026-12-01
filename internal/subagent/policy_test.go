@@ -329,7 +329,7 @@ func TestNoSubagentHoldsBothAWebToolAndAWayToAct(t *testing.T) {
 	// The roster main.go registers, with the roots supplied so every definition exists whatever
 	// directory the test runs in.
 	root := t.TempDir()
-	defs := []*Definition{Research(), coderDef(root, nil), pairedCoderDef(root, nil), Verifier()}
+	defs := []*Definition{Research(nil), coderDef(root, nil), pairedCoderDef(root, nil), Verifier()}
 
 	offered := 0
 	for _, def := range defs {

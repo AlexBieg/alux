@@ -10,7 +10,7 @@ import (
 func TestEveryShippedSubagentCanBeNamedByATriggerAgentKey(t *testing.T) {
 	root := t.TempDir()
 	names := []string{ReviewerName, curatorName, WalkthroughName}
-	for _, def := range []*Definition{Research(), coderDef(root, nil), pairedCoderDef(root, nil), Verifier(),
+	for _, def := range []*Definition{Research(nil), coderDef(root, nil), pairedCoderDef(root, nil), Verifier(),
 		Navigator(), Planner(root)} {
 		names = append(names, def.Name)
 	}

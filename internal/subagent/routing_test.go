@@ -198,7 +198,7 @@ func TestLoadRoutingTurnsOffUnlessBothTiersAreNamed(t *testing.T) {
 func TestOnlyTheReviewerIsPinnedAmongTheWorkAgents(t *testing.T) {
 	root := t.TempDir()
 	for _, def := range []*Definition{
-		Research(), coderDef(root, nil), pairedCoderDef(root, nil), Navigator(), Verifier(),
+		Research(nil), coderDef(root, nil), pairedCoderDef(root, nil), Navigator(), Verifier(),
 		Reviewer([]llm.ToolSpec{strict("pr_detail", "x", map[string]any{}, nil)}, nil),
 	} {
 		if def.routed() != (def.Name != "review") {

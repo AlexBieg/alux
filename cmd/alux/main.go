@@ -301,7 +301,7 @@ func run() error {
 	// failure is in the code, and a capability gate that was configured wrongly must not run in a
 	// weakened form.
 	defs := []*subagent.Definition{
-		subagent.Research(), subagent.Coder(mcp), subagent.PairedCoder(mcp),
+		subagent.Research(mcp), subagent.Coder(mcp), subagent.PairedCoder(mcp),
 		subagent.Reviewer(reviewerTools, reviewerHandlers), subagent.Curator(), subagent.Digest(), subagent.Verifier(),
 	}
 	agents, err := subagent.NewManager(roster, defs...)

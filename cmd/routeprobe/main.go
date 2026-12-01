@@ -67,7 +67,7 @@ func run(model, out string, rewrite *strings.Replacer, ids []string) error {
 	if err := os.MkdirAll(out, 0o755); err != nil {
 		return err
 	}
-	agents, err := subagent.NewManager(subagent.NewRoster(nil), subagent.Research(), subagent.Coder(nil))
+	agents, err := subagent.NewManager(subagent.NewRoster(nil), subagent.Research(nil), subagent.Coder(nil))
 	if err != nil {
 		return err
 	}

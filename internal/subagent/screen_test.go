@@ -21,7 +21,7 @@ import (
 // Every agent alux ships, shell or not, says what its work involves, under its own name.
 func TestEveryShippedAgentDeclaresItsOwnCommandCriteria(t *testing.T) {
 	root := t.TempDir()
-	defs := []*Definition{Research(), coderDef(root, nil), pairedCoderDef(root, nil), Reviewer(nil, nil), Verifier()}
+	defs := []*Definition{Research(nil), coderDef(root, nil), pairedCoderDef(root, nil), Reviewer(nil, nil), Verifier()}
 	for _, def := range defs {
 		if def == nil {
 			continue

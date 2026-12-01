@@ -125,7 +125,7 @@ func TestCheckSkillAgentNamesTheToolTheAgentLacks(t *testing.T) {
 
 func TestTheBuiltInDevCycleChildSkillsLoadAndTheirAgentsCanRunThem(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	m, _ := managerWith(t, []*Definition{coderDef(repoWith(t, "go.mod"), nil), Research()})
+	m, _ := managerWith(t, []*Definition{coderDef(repoWith(t, "go.mod"), nil), Research(nil)})
 	for agentName, skill := range map[string]string{"coder": "coder-task", "research": "change-review"} {
 		if err := m.CheckSkillAgent(agentName, skill); err != nil {
 			t.Errorf("%s cannot run %s: %v", agentName, skill, err)
