@@ -128,17 +128,27 @@ func FetchReviewApp(ctx context.Context, gql GraphQL, conf ReviewAppConfig, owne
 	return ReviewApp{}, errors.New("prs: the PR environment is healthy, but the deploy bot's comment with the URLs was not found")
 }
 
-var envLine = regexp.MustCompile(`(?m)^\s*[*-]\s+\*\*(.+?)\*\*:\s*(\S+)`)
+var (
+	envLine   = regexp.MustCompile(`(?m)^\s*[*-]\s+\*\*(.+?)\*\*:\s*(\S+)`)
+	envAnchor = regexp.MustCompile(`<a\s+href="([^"]+)"[^>]*>([^<]+)</a>`)
+)
 
+// parseEnvApps reads "- **App**: url" list lines and <a href="url">App</a> links.
 func parseEnvApps(body, hostSuffix string) map[string]string {
 	apps := map[string]string{}
-	for _, m := range envLine.FindAllStringSubmatch(body, -1) {
-		u, err := url.Parse(m[2])
+	add := func(label, raw string) {
+		u, err := url.Parse(raw)
 		if err != nil || u.Scheme != "https" || u.User != nil || !strings.HasSuffix(strings.ToLower(u.Hostname()), hostSuffix) {
-			continue
+			return
 		}
-		key := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(m[1])), " ", "-")
+		key := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(label)), " ", "-")
 		apps[key] = "https://" + strings.ToLower(u.Host)
+	}
+	for _, m := range envLine.FindAllStringSubmatch(body, -1) {
+		add(m[1], m[2])
+	}
+	for _, m := range envAnchor.FindAllStringSubmatch(body, -1) {
+		add(m[2], m[1])
 	}
 	return apps
 }

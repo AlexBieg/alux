@@ -81,6 +81,23 @@ func TestReviewAppReadyParsesOriginsAndSlug(t *testing.T) {
 	}
 }
 
+func TestReviewAppReadsHTMLLinks(t *testing.T) {
+	comment := `<!-- links -->
+<table><tr><td><b>Previews</b></td><td><b>Apps</b> · <a href="https://web-4242-brave-otter.test.example.test">Web</a> · <a href="https://admin-portal-4242-brave-otter.test.example.test">Admin Portal</a><br><b>Tools</b> · <a href="https://dashboards.example.com/env/4242-brave-otter">Dashboards</a></td></tr>
+<tr><td>Workbench</td><td>[Open](https://web-4242.features.example.test)</td></tr></table>`
+	app, err := fetchEnv(t, envResponse([]string{testEnv.Label}, []envFakeComment{{"preview-bot", comment}}, healthyCheck))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"web":          "https://web-4242-brave-otter.test.example.test",
+		"admin-portal": "https://admin-portal-4242-brave-otter.test.example.test",
+	}
+	if app.State != EnvReady || app.Slug != "4242-brave-otter" || len(app.Apps) != len(want) || app.Apps["web"] != want["web"] || app.Apps["admin-portal"] != want["admin-portal"] {
+		t.Errorf("state=%q slug=%q apps=%v", app.State, app.Slug, app.Apps)
+	}
+}
+
 func TestReviewAppIgnoresCommentsItCannotTrust(t *testing.T) {
 	offHost := strings.NewReplacer(".test.example.test", ".example.com").Replace(envComment)
 	plain := strings.ReplaceAll(envComment, "https://", "http://")
