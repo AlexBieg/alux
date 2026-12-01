@@ -70,7 +70,7 @@ func cellOf(t *testing.T, row []uv.Cell, text string) uv.Cell {
 	return row[len([]rune(plain.String()[:at]))]
 }
 
-func TestAnAgentIsItsCropBesideItsNameKindAndAge(t *testing.T) {
+func TestAnAgentIsItsMiniBesideItsNameKindAndAge(t *testing.T) {
 	coder := running("a long task name here", 37, 40)
 	coder.Agent = "coder"
 	m, ids := tiledHarness(t, 140, running("btop style", 14, 40), coder)
@@ -81,7 +81,7 @@ func TestAnAgentIsItsCropBesideItsNameKindAndAge(t *testing.T) {
 	} {
 		_, row := boxLine(t, m, sideTarget{run: ids[i]})
 		head, under := box[row+1], box[row+2]
-		if !strings.Contains(head, "● "+runCrop(m.snap.Runs[i]).unripened().art[0]+" "+want.head) {
+		if !strings.Contains(head, "● "+runMini(m.snap.Runs[i]).art[0]+" "+want.head) {
 			t.Errorf("run %d's first line reads %q", i, head)
 		}
 		if !strings.Contains(under, " "+want.kind+" ") || !strings.HasSuffix(under, " 2m │") {
@@ -217,8 +217,8 @@ func TestARunningRowShimmersWithoutChangingItsText(t *testing.T) {
 	run := m.snap.Runs[0]
 	m.poseTick = 0
 	box, _ := m.sidebar()
-	text, crop := ansi.Strip(box), strings.Join(m.runCropRows(run, false), "")
-	nameLit, cropLit := false, false
+	text, mini := ansi.Strip(box), strings.Join(m.runMiniRows(run, false), "")
+	nameLit, miniLit := false, false
 	for tick := range 30 {
 		m.poseTick = tick
 		now, _ := m.sidebar()
@@ -226,16 +226,16 @@ func TestARunningRowShimmersWithoutChangingItsText(t *testing.T) {
 			t.Fatalf("tick %d changed the box's text", tick)
 		}
 		nameLit = nameLit || now != box
-		cropLit = cropLit || strings.Join(m.runCropRows(run, false), "") != crop
+		miniLit = miniLit || strings.Join(m.runMiniRows(run, false), "") != mini
 	}
-	if !nameLit || !cropLit {
-		t.Errorf("a running row never shimmered: row %v, crop %v", nameLit, cropLit)
+	if !nameLit || !miniLit {
+		t.Errorf("a running row never shimmered: row %v, mini %v", nameLit, miniLit)
 	}
 }
 
 func TestAnUnnamedRunIsTitledByItsAgent(t *testing.T) {
 	m, _ := tiledHarness(t, 140, subagent.Run{Agent: "research", State: subagent.Running, MaxSteps: 25})
-	if box := plainBox(m); !strings.Contains(box, "● "+cropSeed.art[0]+" research ") {
+	if box := plainBox(m); !strings.Contains(box, "● "+runMini(m.snap.Runs[0]).art[0]+" research ") {
 		t.Errorf("an unnamed run's row should read its agent alone: %q", box)
 	}
 }

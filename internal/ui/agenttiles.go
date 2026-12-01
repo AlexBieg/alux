@@ -33,9 +33,9 @@ func (m *Model) tileRuns() []subagent.Run {
 	return out
 }
 
-// runInk is a run row's dot colour, name paint and crop (two rows, then a one-row stand-in): muted
+// runInk is a run row's dot colour, name paint and mini (two rows, then a one-row stand-in): muted
 // while another run is viewed, bold while it is.
-func (m *Model) runInk(run subagent.Run) (tone color.Color, crop []string, paint func(...string) string, dim bool) {
+func (m *Model) runInk(run subagent.Run) (tone color.Color, mini []string, paint func(...string) string, dim bool) {
 	dim = m.runView != nil && !m.viewing(run)
 	tone = m.pillColor(run)
 	text := plainStyle
@@ -51,7 +51,7 @@ func (m *Model) runInk(run subagent.Run) (tone color.Color, crop []string, paint
 			return shimmer(strings.Join(name, ""), m.poseTick, headShimmerSpeed, text, rowShimmer)
 		}
 	}
-	return tone, m.runCropRows(run, dim), paint, dim
+	return tone, m.runMiniRows(run, dim), paint, dim
 }
 
 // viewing reports whether the run view on screen is this run's.

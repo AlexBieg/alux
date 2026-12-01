@@ -1,4 +1,4 @@
-//go:build cropdemo
+//go:build minidemo
 
 package ui
 
@@ -15,19 +15,19 @@ import (
 	"github.com/alexbieg/alux/internal/subagent"
 )
 
-// CropDemo is the running box over a roster of runs from seed to ripe, with alux and his crops
+// MiniDemo is the running box over a roster of runs from new to done, with alux and his minis
 // beneath it, as one frame of styled text.
-func CropDemo() string {
+func MiniDemo() string {
 	s := session.New(&agent.Agent{}, nil)
 	s.Roster = subagent.NewRoster(nil)
 	m := New(s)
 	m.Init()
 	m.Update(tea.WindowSizeMsg{Width: 140, Height: 60})
-	dir, _ := os.MkdirTemp("", "cropdemo")
+	dir, _ := os.MkdirTemp("", "minidemo")
 	defer os.RemoveAll(dir)
 	m.Registry = registry.New(dir, "alux", "/tmp/alux")
 	m.Update(SessionsMsg{Sessions: []registry.Info{
-		{PID: 101, Name: "alux", Topic: "sidebar crops", Session: "s1", State: registry.Working},
+		{PID: 101, Name: "alux", Topic: "sidebar minis", Session: "s1", State: registry.Working},
 		{PID: 102, Name: "app", Topic: "checkout retries", Session: "s2", State: registry.Waiting},
 		{PID: 103, Name: "dotfiles", Topic: "zsh startup time", Session: "s3", State: registry.Idle},
 		{PID: 104, Name: "api", Topic: "rate limiter", Session: "s4", State: registry.Working},
@@ -58,7 +58,7 @@ func CropDemo() string {
 	m.finished[done] = time.Now()
 	m.poseTick = 3
 	// After the last update, which publishes the session's own empty topic over this one.
-	topic := "show off the crops"
+	topic := "show off the minis"
 	m.Registry.Publish(registry.Patch{Topic: &topic})
 
 	box, _ := m.sidebar()
@@ -67,6 +67,6 @@ func CropDemo() string {
 		lipgloss.NewLayer(box),
 		lipgloss.NewLayer(strings.Join(m.aluxRows(), "\n")).X(m.alux.x).Y(top).Z(1),
 	}
-	layers = append(layers, m.fieldLayers(0, top+2)...)
+	layers = append(layers, m.miniLayers(0, top+2)...)
 	return lipgloss.NewCompositor(layers...).Render()
 }

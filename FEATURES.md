@@ -746,8 +746,8 @@ The larger skills are flows built from sub-skills (`dev-*`, `pr-review-*`,
 - An animated mascot that speaks in-app notices. While a turn runs he plays
   at random (walks, thinks, hammers, taps a foot, tips or doffs his hat); he
   signals a question, an error, a cancel, the turn's end and a nearly full
-  context, and dozes when idle. Each subagent run's crop grows along the
-  strip he walks, and he passes behind them.
+  context, and dozes when idle. Each subagent run stands along the strip he
+  walks as a mini alux in its own hat, and he passes behind them.
 
 ### Input
 

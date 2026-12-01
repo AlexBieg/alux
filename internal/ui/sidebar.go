@@ -784,7 +784,7 @@ func navigatorWord(state subagent.State) string {
 }
 
 func (m *Model) agentSideRow(run subagent.Run, width int) sideRow {
-	tone, crop, paint, _ := m.runInk(run)
+	tone, mini, paint, _ := m.runInk(run)
 	name, kind, title := run.Label(), run.Agent, tileTitle(run)
 	if name == "" {
 		name = run.Agent
@@ -799,8 +799,8 @@ func (m *Model) agentSideRow(run subagent.Run, width int) sideRow {
 		kind += "·" + family
 	}
 	top, bottom, short := aluxBlank, aluxBlank, ""
-	if crop != nil {
-		top, bottom, short = crop[0], crop[1], crop[2]
+	if mini != nil {
+		top, bottom, short = mini[0], mini[1], mini[2]
 	}
 	left := "  " + bottom + " " + dimStyle.Render(kind)
 	second := left + strings.Repeat(" ", max(1, width-ansi.StringWidth(left)-ansi.StringWidth(age))) + age

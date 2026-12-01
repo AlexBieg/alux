@@ -49,8 +49,8 @@ func finishing(t *testing.T, state subagent.State) (*Model, func(time.Duration))
 
 func TestAFinishedSubagentStaysABeatThenLeavesTheBox(t *testing.T) {
 	m, advance := finishing(t, subagent.Done)
-	if head, foot := runRows(m); !showsCrop(head, foot, runCrop(m.snap.Runs[0])) {
-		t.Fatalf("a run that just finished shows %q over %q, want its ripe crop", head, foot)
+	if head, foot := runRows(m); !showsMini(head, foot, runMini(m.snap.Runs[0]).cheering()) {
+		t.Fatalf("a run that just finished shows %q over %q, want its mini cheering", head, foot)
 	}
 	top := m.transcriptTop()
 
@@ -64,12 +64,12 @@ func TestAFinishedSubagentStaysABeatThenLeavesTheBox(t *testing.T) {
 	}
 }
 
-func TestAFailedSubagentWilts(t *testing.T) {
+func TestAFailedSubagentSlumps(t *testing.T) {
 	m, advance := finishing(t, subagent.Failed)
 	advance(flourishFor)
 	tick(m)
-	if head, foot := runRows(m); !strings.Contains(head, cropWilted.art[0]) || !strings.Contains(foot, cropWilted.art[1]) {
-		t.Errorf("a failed run still in the box shows %q over %q, want it wilted", head, foot)
+	if head, foot := runRows(m); !showsMini(head, foot, runMini(m.snap.Runs[0]).slumped()) {
+		t.Errorf("a failed run still in the box shows %q over %q, want its mini slumped", head, foot)
 	}
 }
 
@@ -94,98 +94,83 @@ func TestSessionsSideBySideDoNotGlanceTogether(t *testing.T) {
 	}
 }
 
-func TestAFinishedSubagentShowsNoCrop(t *testing.T) {
+func TestAFinishedSubagentShowsNoMini(t *testing.T) {
 	m := agentHarness(t, 100, subagent.Done)
 	if head, foot := runRows(m); strings.ContainsAny(head+foot, "▀▄█┃") {
 		t.Errorf("a run finished before the pane saw it live still shows %q over %q", head, foot)
 	}
 }
 
-func TestEveryCropRowIsOneWidthAndMasked(t *testing.T) {
-	all := []crop{cropSeed, cropSprout, cropWilted}
-	for _, c := range crops {
-		all = append(all, c, c.unripened())
-	}
-	for _, c := range all {
-		for row := range 2 {
-			if w := ansi.StringWidth(c.art[row]); w != aluxWide {
-				t.Errorf("%s row %d %q is %d cells wide", c.name, row, c.art[row], w)
-			}
-			if len([]rune(c.mask[row])) != len([]rune(c.art[row])) {
-				t.Errorf("%s row %d's mask %q does not cover its art %q", c.name, row, c.mask[row], c.art[row])
+func TestEveryMiniPoseIsOneWidthAndMasked(t *testing.T) {
+	hats := map[string]bool{}
+	for id := range 200 {
+		c := runMini(subagent.Run{ID: id})
+		hats[c.hatCells()] = true
+		for _, pose := range []mini{c, c.cheering(), c.slumped()} {
+			for row := range 2 {
+				if w := ansi.StringWidth(pose.art[row]); w != aluxWide {
+					t.Errorf("row %d %q is %d cells wide", row, pose.art[row], w)
+				}
+				if len([]rune(pose.mask[row])) != len([]rune(pose.art[row])) {
+					t.Errorf("row %d's mask %q does not cover its art %q", row, pose.mask[row], pose.art[row])
+				}
 			}
 		}
 	}
+	if len(hats) != len(miniHats) {
+		t.Errorf("200 runs wore %d of the %d mini hats", len(hats), len(miniHats))
+	}
 }
 
-func showsCrop(head, foot string, c crop) bool {
+func showsMini(head, foot string, c mini) bool {
 	return strings.Contains(head, c.art[0]) && strings.Contains(foot, c.art[1])
 }
 
-func TestANewRunGrowsFromSeedToItsUnripeCrop(t *testing.T) {
-	m, s := harness(t, 100, 24)
-	now := time.Now()
-	m.now = func() time.Time { return now }
-	roster := subagent.NewRoster(nil)
-	s.Roster = roster
-	s.ShowRunForTest(roster.AddForTest(subagent.Run{Agent: "research", Name: "code read", State: subagent.Running, Started: now}))
-	m.sidebarOpen = true
-	settle(m)
-	unripe := runCrop(m.snap.Runs[0]).unripened()
-	for _, stage := range []crop{cropSeed, cropSprout, unripe} {
-		if head, foot := runRows(m); !showsCrop(head, foot, stage) {
-			t.Errorf("at %s the run reads %q over %q, want %q over %q", now.Sub(m.snap.Runs[0].Started), head, foot, stage.art[0], stage.art[1])
-		}
-		now = now.Add(cropStage)
-		tick(m)
-	}
-}
-
-func TestTheCropSitsBetweenTheDotAndTheNameWithTheKindBesideItsFoot(t *testing.T) {
+func TestTheMiniSitsBetweenTheDotAndTheNameWithTheKindBesideItsFace(t *testing.T) {
 	m := agentHarness(t, 100, subagent.Running)
-	c := runCrop(m.snap.Runs[0]).unripened()
+	c := runMini(m.snap.Runs[0])
 	head, foot := runRows(m)
 	if !strings.Contains(head, "● "+c.art[0]+" code read") {
-		t.Errorf("the first row reads %q, want the %s's top between the dot and the name", head, c.name)
+		t.Errorf("the first row reads %q, want the mini's hat between the dot and the name", head)
 	}
 	if strings.Contains(foot, stepCount(m.snap.Runs[0])) {
 		t.Errorf("the second row still counts steps: %q", foot)
 	}
 	if !strings.Contains(foot, c.art[1]+" research") {
-		t.Errorf("the second row does not put the kind beside the %s's foot: %q", c.name, foot)
+		t.Errorf("the second row does not put the kind beside the mini's face: %q", foot)
 	}
 }
 
-func TestACropKeepsItsSlotWhenAnEarlierRunsCropGoesAway(t *testing.T) {
+func TestAMiniKeepsItsSlotWhenAnEarlierRunsMiniGoesAway(t *testing.T) {
 	m, _ := tiledHarness(t, 140, running("first", 1, 40), running("second", 1, 40))
 	first, second := m.snap.Runs[0], m.snap.Runs[1]
-	if cropSlot(second) == 0 || cropSlot(second) == cropSlot(first) {
-		t.Fatalf("slots %d and %d cannot tell a kept slot from a packed one", cropSlot(first), cropSlot(second))
+	if miniSlot(second) == 0 || miniSlot(second) == miniSlot(first) {
+		t.Fatalf("slots %d and %d cannot tell a kept slot from a packed one", miniSlot(first), miniSlot(second))
 	}
 	m.snap.Runs = m.snap.Runs[1:]
-	from := m.mainWidth() + cropSlot(second)*aluxWide
-	layers := m.fieldLayers(m.mainWidth(), 0)
+	from := m.mainWidth() + miniSlot(second)*aluxWide
+	layers := m.miniLayers(m.mainWidth(), 0)
 	if len(layers) == 0 {
-		t.Fatal("the second run shows no crop")
+		t.Fatal("the second run shows no mini")
 	}
 	for _, layer := range layers {
 		if x := layer.GetX(); x < from || x >= from+aluxWide {
-			t.Fatalf("the second run's crop has a cell at column %d, want it to stay in %d..%d", x, from, from+aluxWide-1)
+			t.Fatalf("the second run's mini has a cell at column %d, want it to stay in %d..%d", x, from, from+aluxWide-1)
 		}
 	}
 }
 
-func TestARunsCropGrowsAtTheFootInFrontOfTheAlux(t *testing.T) {
+func TestARunsMiniStandsAtTheFootInFrontOfTheAlux(t *testing.T) {
 	m, _ := tiledHarness(t, 140, running("first", 1, 40))
 	_, y := aluxCell(m)
-	x := m.mainWidth() + cropSlot(m.snap.Runs[0])*aluxWide
-	c := runCrop(m.snap.Runs[0]).unripened()
+	x := m.mainWidth() + miniSlot(m.snap.Runs[0])*aluxWide
+	c := runMini(m.snap.Runs[0])
 	lines := strings.Split(ansi.Strip(screen(m)), "\n")
 	for row := range 2 {
 		got := []rune(ansi.Cut(lines[y+1+row], x, x+aluxWide))
 		for i, cell := range []rune(c.art[row]) {
 			if cell != ' ' && got[i] != cell {
-				t.Errorf("row %d of his patch reads %q, want the %s's %q in front of him", row, string(got), c.name, c.art[row])
+				t.Errorf("row %d of his patch reads %q, want the mini's %q in front of him", row, string(got), c.art[row])
 				break
 			}
 		}
