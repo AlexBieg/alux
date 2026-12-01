@@ -321,7 +321,8 @@ Some tools are offered only when their feature is configured.
   with no model call. Older sentences that newer text already covers are
   dropped, judged by local embeddings.
 - **Numbered steps** (`@42`, `[120-135]`) that `recall` expands later, up to
-  40k characters per call.
+  40k characters per call; `recall` with a query lists the matching lines of
+  the full history by step.
 - **`/compact`** starts a new session seeded with the compacted history.
 - **`/context`** measures the next prompt part by part with count_tokens, as
   bars, with tools grouped by source.

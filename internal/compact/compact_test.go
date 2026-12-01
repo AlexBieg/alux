@@ -54,6 +54,18 @@ func TestRecallPastTheCapNamesTheStepToContinueFrom(t *testing.T) {
 	}
 }
 
+func TestSearchFindsToolOutputUnderTheStepNumberRecallTakes(t *testing.T) {
+	ev := []Event{
+		{Kind: "user", Text: "why does the build fail"},
+		{Kind: "tool", Name: "bash", Input: []byte(`{"command":"go build ./..."}`), Output: "ok\ninternal/x/y.go:12: undefined: FooBar\n[exit 1]"},
+		{Kind: "text", Text: "It fails."},
+	}
+	out := Search(ev, "foobar")
+	if !strings.HasPrefix(out, "@1 internal/x/y.go:12: undefined: FooBar\n") || strings.Count(out, "\n") != 1 {
+		t.Errorf("Search = %q, want only the matching output line under @1", out)
+	}
+}
+
 func TestWithoutEmbeddingTheViewIsStillBuiltAndOlderRepliesStayWhole(t *testing.T) {
 	t.Setenv("ALUX_RECORDS_EMBED", "off")
 	reply := "Intro.\nThe cache lives in compact.go. It is keyed by sentence.\nDone."

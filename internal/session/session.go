@@ -1342,7 +1342,8 @@ func (s *Session) handoff(toClipboard bool) {
 	s.update(func(snap *Snapshot) { snap.Draft = Draft{ID: snap.Draft.ID + 1, Text: note} })
 }
 
-const compactCoda = "\n\nThis session was compacted: the history above is everything said before it. " +
+const compactCoda = "\n\nThis session was compacted: the history above stands for everything said before it. " +
+	"When it lacks an exact detail you need, such as a path, id, command or output, find it with recall rather than guessing. " +
 	"Carry on where the last turn left off: finish it if it was still running, otherwise wait for the next message."
 
 // compact starts a new session whose first message is the code-built view of this one's transcript.
