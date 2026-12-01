@@ -117,46 +117,6 @@ func (c mini) cells(row, head int, dim bool) []string {
 	return out
 }
 
-// miniSlot is the slot a run's mini prefers along the foot, picked by its id.
-func miniSlot(run subagent.Run) int {
-	// The high bits, since mix's low bits barely spread over a handful of slots.
-	return int((mix(uint32(run.ID)) >> 16) % uint32(sidebarWide/aluxWide))
-}
-
-// miniLayers are the minis of the running box's runs along the foot from column x, each in the
-// first free slot from the one its id picks, their hat and face rows at y: one layer a filled
-// cell, so he shows through the gaps.
-func (m *Model) miniLayers(x, y int) []*lipgloss.Layer {
-	var layers []*lipgloss.Layer
-	taken := make([]bool, sidebarWide/aluxWide)
-	free := len(taken)
-	for _, run := range m.tileRuns() {
-		if free == 0 {
-			break
-		}
-		dim := m.runView != nil && !m.viewing(run)
-		c, head, ok := m.runMiniNow(run, dim)
-		if !ok {
-			continue
-		}
-		slot := miniSlot(run)
-		for taken[slot] {
-			slot = (slot + 1) % len(taken)
-		}
-		taken[slot] = true
-		free--
-		for row := range 2 {
-			art := []rune(c.art[row])
-			for i, cell := range c.cells(row, head-row, dim) {
-				if art[i] != ' ' {
-					layers = append(layers, lipgloss.NewLayer(cell).X(x+slot*aluxWide+i).Y(y+row).Z(2))
-				}
-			}
-		}
-	}
-	return layers
-}
-
 // lift moves a colour t of the way towards white.
 func lift(c color.Color, t float64) color.Color {
 	r, g, b, _ := c.RGBA()

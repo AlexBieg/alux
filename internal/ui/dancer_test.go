@@ -141,38 +141,12 @@ func TestTheMiniSitsBetweenTheDotAndTheNameWithTheKindBesideItsFace(t *testing.T
 	}
 }
 
-func TestAMiniKeepsItsSlotWhenAnEarlierRunsMiniGoesAway(t *testing.T) {
-	m, _ := tiledHarness(t, 140, running("first", 1, 40), running("second", 1, 40))
-	first, second := m.snap.Runs[0], m.snap.Runs[1]
-	if miniSlot(second) == 0 || miniSlot(second) == miniSlot(first) {
-		t.Fatalf("slots %d and %d cannot tell a kept slot from a packed one", miniSlot(first), miniSlot(second))
-	}
-	m.snap.Runs = m.snap.Runs[1:]
-	from := m.mainWidth() + miniSlot(second)*aluxWide
-	layers := m.miniLayers(m.mainWidth(), 0)
-	if len(layers) == 0 {
-		t.Fatal("the second run shows no mini")
-	}
-	for _, layer := range layers {
-		if x := layer.GetX(); x < from || x >= from+aluxWide {
-			t.Fatalf("the second run's mini has a cell at column %d, want it to stay in %d..%d", x, from, from+aluxWide-1)
-		}
-	}
-}
-
-func TestARunsMiniStandsAtTheFootInFrontOfTheAlux(t *testing.T) {
+func TestARunsMiniIsNotDrawnAtTheFoot(t *testing.T) {
 	m, _ := tiledHarness(t, 140, running("first", 1, 40))
 	_, y := aluxCell(m)
-	x := m.mainWidth() + miniSlot(m.snap.Runs[0])*aluxWide
 	c := runMini(m.snap.Runs[0])
 	lines := strings.Split(ansi.Strip(screen(m)), "\n")
-	for row := range 2 {
-		got := []rune(ansi.Cut(lines[y+1+row], x, x+aluxWide))
-		for i, cell := range []rune(c.art[row]) {
-			if cell != ' ' && got[i] != cell {
-				t.Errorf("row %d of his patch reads %q, want the mini's %q in front of him", row, string(got), c.art[row])
-				break
-			}
-		}
+	if foot := ansi.Cut(lines[y+1], m.mainWidth(), m.width); strings.Contains(foot, c.hatCells()) {
+		t.Errorf("the foot shows the run's hat %q: %q", c.hatCells(), foot)
 	}
 }

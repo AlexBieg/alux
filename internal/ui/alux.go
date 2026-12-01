@@ -300,7 +300,6 @@ func (m *Model) overlayAlux(body string) string {
 		lipgloss.NewLayer(body),
 		lipgloss.NewLayer(strings.Join(m.aluxRows(), "\n")).X(x).Y(top).Z(1),
 	}
-	layers = append(layers, m.miniLayers(m.mainWidth(), top+2)...)
 	if bubble := m.noticeCard(sidebarWide, top-1-m.sidebarTop()); bubble != "" {
 		// The tail leans from the bubble's middle down to his head, and moves with him.
 		head := x + aluxWide/2

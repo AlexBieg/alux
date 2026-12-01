@@ -15,8 +15,8 @@ import (
 	"github.com/alexbieg/alux/internal/subagent"
 )
 
-// MiniDemo is the running box over a roster of runs from new to done, with alux and his minis
-// beneath it, as one frame of styled text.
+// MiniDemo is the running box over a roster of runs from new to done, with alux beneath it, as one
+// frame of styled text.
 func MiniDemo() string {
 	s := session.New(&agent.Agent{}, nil)
 	s.Roster = subagent.NewRoster(nil)
@@ -63,10 +63,8 @@ func MiniDemo() string {
 
 	box, _ := m.sidebar()
 	top := lipgloss.Height(box)
-	layers := []*lipgloss.Layer{
+	return lipgloss.NewCompositor(
 		lipgloss.NewLayer(box),
 		lipgloss.NewLayer(strings.Join(m.aluxRows(), "\n")).X(m.alux.x).Y(top).Z(1),
-	}
-	layers = append(layers, m.miniLayers(0, top+2)...)
-	return lipgloss.NewCompositor(layers...).Render()
+	).Render()
 }
