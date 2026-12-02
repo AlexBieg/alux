@@ -1,6 +1,6 @@
 schema: 2
 skill: pr-review-work
-version: 3
+version: 4
 when: the work stage of the pr-review flow
 not_for: starting on its own; pr-review runs it
 # own comes before wait so the env deploys while the model reviews: a poll started before own.md is written does not count.
@@ -74,7 +74,7 @@ nodes:
     say: >
       Only after own.md is written, wait for the PR environment: poll
       'if [ -f ${PRENV} ]; then bash ${PRENV} <repo> <number>; else echo "PR env: none, no pr-env.sh"; fi'
-      for ${pr}, sandbox false, every 60, until "PR env: (ready|stale|failed|none)", seconds 3600. A poll started before own.md
+      for ${pr}, sandbox false, every 60, until "PR env: (ready|stale|failed|none|unknown)", seconds 3600. A poll started before own.md
       was written does not count. Never request or deploy an environment yourself. If it stops on
       "PR env: none, no pr-env.sh", there is no environment: waive this step with that reason without
       asking. If it stops on stale,
