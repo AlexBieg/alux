@@ -84,6 +84,19 @@ work. Either export `ANTHROPIC_API_KEY`, or write
 
 then `chmod 600 ~/.config/alux/auth.json`.
 
+To go through a gateway that takes a bearer token, such as OpenRouter, set
+the token instead; it replaces the API key. Use OpenRouter's model IDs:
+
+```sh
+export ANTHROPIC_BASE_URL=https://openrouter.ai/api
+export ANTHROPIC_AUTH_TOKEN=sk-or-...
+export ALUX_MODEL=anthropic/claude-opus-5.5
+export ALUX_ALIAS_MODEL=anthropic/claude-haiku-4.5
+```
+
+This route hasn't been checked live yet; see
+[docs/openrouter.md](docs/openrouter.md) for what to test and the known gaps.
+
 ## Modes
 
 shift+tab cycles the mode, shown in the status line. alux starts in auto.

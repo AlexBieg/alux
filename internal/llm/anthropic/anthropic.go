@@ -29,9 +29,13 @@ func NewClient(extra ...option.RequestOption) sdk.Client {
 	if base := os.Getenv("ANTHROPIC_BASE_URL"); base != "" {
 		opts = append(opts, option.WithBaseURL(base))
 	}
-	// Left unset when nothing resolved, so a missing credential fails inside the SDK the way it
-	// always has rather than as an empty key.
-	if key := llm.APIKey(); key != "" {
+	// The SDK adds x-api-key from ANTHROPIC_API_KEY on its own, which a gateway would read as a
+	// second, conflicting credential, so the header is dropped once a token is in use.
+	if token := llm.AuthToken(); token != "" {
+		opts = append(opts, option.WithAuthToken(token), option.WithHeaderDel("X-Api-Key"))
+	} else if key := llm.APIKey(); key != "" {
+		// Left unset when nothing resolved, so a missing credential fails inside the SDK the way it
+		// always has rather than as an empty key.
 		opts = append(opts, option.WithAPIKey(key))
 	}
 	return sdk.NewClient(append(opts, extra...)...)

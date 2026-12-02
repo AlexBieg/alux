@@ -36,13 +36,16 @@ type authFile struct {
 	} `json:"anthropic"`
 }
 
-// KeyError is nil when a key resolves, else what to do about it.
+// KeyError is nil when a key or auth token resolves, else what to do about it.
 func KeyError() error {
-	if apiKey() != "" {
+	if AuthToken() != "" || apiKey() != "" {
 		return nil
 	}
-	return fmt.Errorf("no Anthropic API key found. Either export ANTHROPIC_API_KEY, or write ~/%s containing {\"anthropic\": {\"type\": \"api_key\", \"key\": \"sk-ant-...\"}}", AuthFile)
+	return fmt.Errorf("no Anthropic API key found. Either export ANTHROPIC_API_KEY, or write ~/%s containing {\"anthropic\": {\"type\": \"api_key\", \"key\": \"sk-ant-...\"}}, or for a gateway such as OpenRouter export ANTHROPIC_AUTH_TOKEN and ANTHROPIC_BASE_URL", AuthFile)
 }
+
+// AuthToken is a gateway credential sent as a bearer token. When set it replaces the API key.
+func AuthToken() string { return strings.TrimSpace(os.Getenv("ANTHROPIC_AUTH_TOKEN")) }
 
 // APIKey is the key alux itself would use, for tools that call the API without the SDK client.
 func APIKey() string { return apiKey() }

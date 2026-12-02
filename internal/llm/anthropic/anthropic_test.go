@@ -29,6 +29,31 @@ func modelsStub(t *testing.T, status int, body string) (sdk.Client, *string) {
 	), &asked
 }
 
+// OpenRouter authenticates by bearer only, and a stray x-api-key would be a competing credential.
+func TestAnAuthTokenIsSentAsABearerInPlaceOfTheAPIKey(t *testing.T) {
+	var auth, apiKey string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth, apiKey = r.Header.Get("Authorization"), r.Header.Get("X-Api-Key")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"m","type":"model","display_name":"m","max_input_tokens":1}`))
+	}))
+	t.Cleanup(server.Close)
+	t.Setenv("ANTHROPIC_BASE_URL", server.URL)
+	t.Setenv("ANTHROPIC_API_KEY", "sk-ant-should-not-appear")
+	t.Setenv("ANTHROPIC_AUTH_TOKEN", "sk-or-token")
+
+	if _, err := ModelWindow(context.Background(), NewClient(option.WithMaxRetries(0)), "m"); err != nil {
+		t.Fatal(err)
+	}
+
+	if auth != "Bearer sk-or-token" {
+		t.Errorf("Authorization = %q, want the bearer token", auth)
+	}
+	if apiKey != "" {
+		t.Errorf("X-Api-Key = %q, want none beside the token", apiKey)
+	}
+}
+
 // The window is the gauge's denominator, and it differs fivefold across the lineup.
 func TestContextWindowIsReadFromTheModelsEndpoint(t *testing.T) {
 	client, asked := modelsStub(t, http.StatusOK,

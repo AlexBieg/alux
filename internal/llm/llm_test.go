@@ -55,6 +55,17 @@ func TestAnOAuthCredentialInTheAuthFileIsRefused(t *testing.T) {
 	}
 }
 
+// A gateway user has no Anthropic key at all, so startup must not refuse them.
+func TestAnAuthTokenAloneSatisfiesTheKeyCheck(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("ANTHROPIC_API_KEY", "")
+	t.Setenv("ANTHROPIC_AUTH_TOKEN", "sk-or-token")
+
+	if err := KeyError(); err != nil {
+		t.Errorf("KeyError() = %v, want nil with only a token", err)
+	}
+}
+
 // The override exists for a model the endpoint reports wrongly, so it must beat discovery too.
 func TestTheEnvOverrideBeatsTheDiscoveredWindow(t *testing.T) {
 	discovered.Store(1_000_000)
